@@ -1,4 +1,12 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
+val cerberusJava = JavaVersion.current()
+if (cerberusJava > JavaVersion.VERSION_21) {
+    throw GradleException(
+        "Cerberus compiles with JDK 21. The Android Studio JBR is " +
+            "C:\\Program Files\\Android Studio\\jbr. This process is $cerberusJava.",
+    )
+}
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.compose.compiler) apply false

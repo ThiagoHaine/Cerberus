@@ -2,6 +2,7 @@ package app.gamenative.ui.screen.sources
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.gamenative.ui.screen.cerberus.CerberusEmptyState
+import app.gamenative.ui.screen.cerberus.CerberusTokens
 import app.gamenative.R
 import app.gamenative.sources.DownloadSource
 import app.gamenative.sources.SourceCandidate
@@ -51,7 +54,7 @@ fun SourceScreen(onBack: () -> Unit) {
     var candidates by remember { mutableStateOf<List<SourceCandidate>>(emptyList()) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxSize().background(CerberusTokens.ink).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cancel))
@@ -104,7 +107,12 @@ fun SourceScreen(onBack: () -> Unit) {
         }) { Text(stringResource(R.string.sources_add)) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (sources.isEmpty()) item { Text(stringResource(R.string.sources_empty)) }
+            if (sources.isEmpty()) item {
+                CerberusEmptyState(
+                    title = stringResource(R.string.sources_empty),
+                    body = stringResource(R.string.cerberus_settings_body),
+                )
+            }
             items(sources, key = { it.id }) { source ->
                 Button(onClick = {
                     scope.launch {

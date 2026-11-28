@@ -3711,6 +3711,9 @@
     <string name="cerberus_reset_profile">Reset runtime profile</string>
     <string name="cerberus_install_failed">The installation did not finish. You can try again.</string>
     <string name="cerberus_download_rates">%1$d B/s down · %2$d B/s up · %3$d peers</string>
+    <string name="cerberus_settings_body">Sources, the Windows runtime, and the licenses of the components in this build.</string>
+    <string name="cerberus_advanced_settings">Advanced settings</string>
+    <string name="cerberus_licenses">Licenses</string>
     <string name="cerberus_ignore_file">Skip %1$s</string>
     <string name="cerberus_ignored_file">Skipped: %1$s</string>
     <string name="cerberus_export_saves">Export saves</string>

@@ -45,6 +45,9 @@ import app.gamenative.library.LibraryRepository
 import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceRepository
 import app.gamenative.torrent.TorrentService
+import app.gamenative.ui.screen.cerberus.CerberusEmptyState
+import app.gamenative.ui.screen.cerberus.CerberusErrorState
+import app.gamenative.ui.screen.cerberus.CerberusSkeleton
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import kotlinx.coroutines.launch
@@ -155,17 +158,22 @@ fun CatalogueScreen(onBack: () -> Unit, initialIdentity: String? = null) {
             }
         }
         if (loading) {
-            CircularProgressIndicator(modifier = Modifier.padding(top = 12.dp).size(24.dp))
+            CerberusSkeleton()
         }
         message?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+            CerberusErrorState(message = it)
         }
         LazyColumn(
             contentPadding = PaddingValues(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (games.isEmpty() && !loading) {
-                item { Text(stringResource(R.string.catalogue_empty)) }
+                item {
+                    CerberusEmptyState(
+                        title = stringResource(R.string.catalogue_empty),
+                        body = stringResource(R.string.cerberus_home_lead),
+                    )
+                }
             }
             items(games, key = { it.appId }) { game ->
                 Row(

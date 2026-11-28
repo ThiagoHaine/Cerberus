@@ -1,0 +1,37 @@
+Cerberus component notices
+
+The app is GPL-3.0 because it derives from GameNative. It is not an official Steam, Valve, Hydra, or GameNative product.
+
+jlibtorrent 2.1.2.1
+  SPDX: MIT
+  https://github.com/frostwire/frostwire-jlibtorrent/blob/master/LICENSE.md
+
+libtorrent 2.1.2, commit 2fdc87690889d1d150e66d7c929585b5699c7498
+  SPDX: BSD-3-Clause
+  https://github.com/arvidn/libtorrent/blob/2fdc87690889d1d150e66d7c929585b5699c7498/COPYING
+
+libdatachannel, commit a02b751917ac8afc8c58dc6f4461d25ff9465d48
+  Pinned by libtorrent deps/libdatachannel at that revision.
+  SPDX: MPL-2.0
+  https://github.com/paullouisageneau/libdatachannel/blob/a02b751917ac8afc8c58dc6f4461d25ff9465d48/LICENSE
+
+libjuice, commit 5948a4162d37bc213d6051b67ee2876ccc5a99a6
+  Pinned by libdatachannel deps/libjuice.
+  SPDX: MPL-2.0
+  https://github.com/paullouisageneau/libjuice/blob/5948a4162d37bc213d6051b67ee2876ccc5a99a6/LICENSE
+
+usrsctp, commit fec583d54493f879d2ae44a743423bf8a04371ab
+  Pinned by libdatachannel deps/usrsctp. This fork is BSD-3-Clause.
+  Copyright (c) 2015, Randall Stewart and Michael Tuexen
+  https://github.com/paullouisageneau/usrsctp/blob/fec583d54493f879d2ae44a743423bf8a04371ab/LICENSE.md
+
+plog, commit 94899e0b926ac1b0f4750bfbd495167b4a6ae9ef
+  Pinned by libdatachannel deps/plog.
+  SPDX: MIT
+  Copyright (c) 2022 Sergey Podobry
+  https://github.com/SergiusTheBest/plog/blob/94899e0b926ac1b0f4750bfbd495167b4a6ae9ef/LICENSE
+
+libarchive Android binding me.zhanghai.android.libarchive
+  SPDX: BSD-2-Clause
+
+These notices identify the revisions linked by jlibtorrent 2.1.2.1. They do not authorize redistribution of proprietary blobs such as libredirect.so.

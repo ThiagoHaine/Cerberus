@@ -7,27 +7,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,11 +30,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -68,7 +65,22 @@ import app.gamenative.utils.CustomGameScanner
 import java.io.File
 import kotlinx.coroutines.launch
 
-private enum class CerberusSection { Home, Explore, Library, Downloads, Sources }
+private enum class CerberusSection { Home, Explore, Library, Downloads, Sources, Settings }
+
+private fun CerberusSection.destination(): CerberusDestination? = when (this) {
+    CerberusSection.Home -> CerberusDestination.Home
+    CerberusSection.Explore -> CerberusDestination.Explore
+    CerberusSection.Library -> CerberusDestination.Library
+    CerberusSection.Downloads -> CerberusDestination.Downloads
+    else -> null
+}
+
+private fun CerberusDestination.section(): CerberusSection = when (this) {
+    CerberusDestination.Home -> CerberusSection.Home
+    CerberusDestination.Explore -> CerberusSection.Explore
+    CerberusDestination.Library -> CerberusSection.Library
+    CerberusDestination.Downloads -> CerberusSection.Downloads
+}
 
 @Composable
 fun CerberusShell(
@@ -79,7 +91,8 @@ fun CerberusShell(
     val context = LocalContext.current
     val repository = remember { LibraryRepository.create(context) }
     val games by repository.observe().collectAsStateWithLifecycle(emptyList())
-    var section by remember { mutableStateOf(CerberusSection.Home) }
+    var sectionName by rememberSaveable { mutableStateOf(CerberusSection.Home.name) }
+    val section = CerberusSection.valueOf(sectionName)
     var showRuntime by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -94,7 +107,7 @@ fun CerberusShell(
             result.onSuccess { path ->
                 val folder = File(path)
                 repository.recordInstall(folder.name, null, GameInstaller.inspect(folder))
-                section = CerberusSection.Library
+                sectionName = CerberusSection.Library.name
             }.onFailure { error -> notice = error.message }
             busy = false
         }
@@ -121,97 +134,50 @@ fun CerberusShell(
     }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val returnFocus = remember { FocusRequester() }
+    LaunchedEffect(showRuntime) {
+        if (!showRuntime) runCatching { returnFocus.requestFocus() }
+    }
+    val destination = section.destination()
     Scaffold(
         containerColor = CerberusTokens.ink,
         topBar = {
             Row(Modifier.fillMaxWidth().background(CerberusTokens.panel).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.cerberus_title), color = CerberusTokens.paper, modifier = Modifier.padding(top = 12.dp))
-                IconButton(onClick = { onNavigateRoute("settings") }) {
+                IconButton(onClick = { sectionName = CerberusSection.Settings.name }) {
                     Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.cerberus_settings), tint = CerberusTokens.paper)
                 }
             }
         },
         bottomBar = {
-            if (!landscape) NavigationBar(containerColor = CerberusTokens.panel) {
-                CerberusSection.entries.filter { it != CerberusSection.Sources }.forEach { item ->
-                    NavigationBarItem(
-                        selected = section == item,
-                        onClick = { section = item },
-                        icon = {
-                            Icon(
-                                when (item) {
-                                    CerberusSection.Home -> Icons.Default.Home
-                                    CerberusSection.Explore -> Icons.Default.Search
-                                    CerberusSection.Library -> Icons.Default.Star
-                                    else -> Icons.Default.Download
-                                },
-                                contentDescription = item.name,
-                                tint = if (section == item) CerberusTokens.accent else CerberusTokens.muted,
-                            )
-                        },
-                        label = {
-                            Text(
-                                stringResource(
-                                    when (item) {
-                                        CerberusSection.Home -> R.string.cerberus_home
-                                        CerberusSection.Explore -> R.string.cerberus_explore
-                                        CerberusSection.Library -> R.string.cerberus_library
-                                        else -> R.string.cerberus_downloads
-                                    },
-                                ),
-                                color = CerberusTokens.paper,
-                            )
-                        },
-                    )
-                }
+            if (!landscape) {
+                CerberusDestinationBar(
+                    selected = destination ?: CerberusDestination.Home,
+                    landscape = false,
+                    onSelect = { sectionName = it.section().name },
+                    focusRequester = returnFocus,
+                )
             }
         },
     ) { padding ->
         Row(Modifier.fillMaxSize().padding(padding)) {
         if (landscape) {
-            NavigationRail(containerColor = CerberusTokens.panel) {
-                CerberusSection.entries.filter { it != CerberusSection.Sources }.forEach { item ->
-                    NavigationRailItem(
-                        selected = section == item,
-                        onClick = { section = item },
-                        icon = {
-                            Icon(
-                                when (item) {
-                                    CerberusSection.Home -> Icons.Default.Home
-                                    CerberusSection.Explore -> Icons.Default.Search
-                                    CerberusSection.Library -> Icons.Default.Star
-                                    else -> Icons.Default.Download
-                                },
-                                contentDescription = item.name,
-                                tint = if (section == item) CerberusTokens.accent else CerberusTokens.muted,
-                            )
-                        },
-                        label = {
-                            Text(
-                                stringResource(
-                                    when (item) {
-                                        CerberusSection.Home -> R.string.cerberus_home
-                                        CerberusSection.Explore -> R.string.cerberus_explore
-                                        CerberusSection.Library -> R.string.cerberus_library
-                                        else -> R.string.cerberus_downloads
-                                    },
-                                ),
-                                color = CerberusTokens.paper,
-                            )
-                        },
-                    )
-                }
-            }
+            CerberusDestinationBar(
+                selected = destination ?: CerberusDestination.Home,
+                landscape = true,
+                onSelect = { sectionName = it.section().name },
+                focusRequester = returnFocus,
+            )
         }
         Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             notice?.let { Text(it, color = CerberusTokens.accent) }
             if (busy) CircularProgressIndicator(color = CerberusTokens.accent)
             when (section) {
-                CerberusSection.Home -> HomePane(games, { section = CerberusSection.Explore }, { section = CerberusSection.Library }, { showRuntime = true })
+                CerberusSection.Home -> HomePane(games, { sectionName = CerberusSection.Explore.name }, { sectionName = CerberusSection.Library.name }, { showRuntime = true })
                 CerberusSection.Explore -> CatalogueScreen(
                     onBack = {
                         sheetIdentity = null
-                        section = CerberusSection.Home
+                        sectionName = CerberusSection.Home.name
                     },
                     initialIdentity = sheetIdentity,
                 )
@@ -220,7 +186,7 @@ fun CerberusShell(
                     onImport = { importFolder.launch(null) },
                     onOpenSheet = { identity ->
                         sheetIdentity = identity
-                        section = CerberusSection.Explore
+                        sectionName = CerberusSection.Explore.name
                     },
                     onAction = { game ->
                         scope.launch {
@@ -229,7 +195,7 @@ fun CerberusShell(
                             when (libraryAction(game.installState)) {
                                 LibraryAction.OBTAIN -> {
                                     sheetIdentity = game.catalogueIdentity
-                                    section = CerberusSection.Explore
+                                    sectionName = CerberusSection.Explore.name
                                 }
                                 LibraryAction.PLAY, LibraryAction.RUN_INSTALLER -> launchGame(context, repository, game, onClickPlay) { notice = it }
                                 LibraryAction.CONFIRM -> notice = context.getString(R.string.cerberus_choose_exe)
@@ -256,10 +222,15 @@ fun CerberusShell(
                     onRemove = { game, deleteFiles -> scope.launch { repository.remove(game.id, deleteFiles) } },
                 )
                 CerberusSection.Downloads -> DownloadsPane(onInstalled = { notice = it })
-                CerberusSection.Sources -> SourceScreen(onBack = { section = CerberusSection.Home })
+                CerberusSection.Sources -> SourceScreen(onBack = { sectionName = CerberusSection.Home.name })
+                CerberusSection.Settings -> SettingsPane(
+                    onAdvanced = { onNavigateRoute("settings") },
+                    onSources = { sectionName = CerberusSection.Sources.name },
+                    onRuntime = { showRuntime = true },
+                )
             }
             if (section == CerberusSection.Home) {
-                Button(onClick = { section = CerberusSection.Sources }, modifier = Modifier.heightIn(min = CerberusTokens.touch)) {
+                Button(onClick = { sectionName = CerberusSection.Sources.name }, modifier = Modifier.heightIn(min = CerberusTokens.touch)) {
                     Text(stringResource(R.string.sources_title))
                 }
             }
@@ -275,19 +246,39 @@ private fun HomePane(
     onLibrary: () -> Unit,
     onRuntime: () -> Unit,
 ) {
-    Text(stringResource(R.string.cerberus_home_lead), color = CerberusTokens.paper)
-    Button(onClick = onExplore, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(stringResource(R.string.cerberus_explore))
-    }
+    CerberusHero(
+        title = stringResource(R.string.cerberus_title),
+        body = stringResource(R.string.cerberus_home_lead),
+        action = stringResource(R.string.cerberus_explore),
+        onAction = onExplore,
+    )
     Text(stringResource(R.string.cerberus_recent), color = CerberusTokens.muted)
-    if (games.isEmpty()) Text(stringResource(R.string.cerberus_library_empty), color = CerberusTokens.muted)
-    games.take(3).forEach { game ->
-        Text(game.title, color = CerberusTokens.paper)
+    if (games.isEmpty()) {
+        CerberusEmptyState(
+            title = stringResource(R.string.cerberus_library_empty),
+            body = stringResource(R.string.cerberus_home_lead),
+            action = stringResource(R.string.cerberus_explore),
+            onAction = onExplore,
+        )
+    } else {
+        games.take(6).forEach { game ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = CerberusTokens.touch),
+                horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CerberusCover(game.title, game.coverUrl, Modifier.size(72.dp, 96.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(game.title, color = CerberusTokens.paper, maxLines = 2)
+                    Text(game.installState, color = CerberusTokens.muted)
+                }
+            }
+        }
     }
-    TextButton(onClick = onLibrary, modifier = Modifier.heightIn(min = 48.dp)) {
+    TextButton(onClick = onLibrary, modifier = Modifier.heightIn(min = CerberusTokens.touch)) {
         Text(stringResource(R.string.cerberus_library), color = CerberusTokens.accent)
     }
-    TextButton(onClick = onRuntime, modifier = Modifier.heightIn(min = 48.dp)) {
+    TextButton(onClick = onRuntime, modifier = Modifier.heightIn(min = CerberusTokens.touch)) {
         Text(stringResource(R.string.cerberus_runtime), color = CerberusTokens.muted)
     }
 }
@@ -373,7 +364,14 @@ private fun LibraryPane(
         Text(stringResource(R.string.cerberus_import_folder))
     }
     saveMessage?.let { Text(it, color = CerberusTokens.accent) }
-    if (games.isEmpty()) Text(stringResource(R.string.cerberus_library_empty), color = CerberusTokens.muted)
+    if (games.isEmpty()) {
+        CerberusEmptyState(
+            title = stringResource(R.string.cerberus_library_empty),
+            body = stringResource(R.string.cerberus_home_lead),
+            action = stringResource(R.string.cerberus_import_folder),
+            onAction = onImport,
+        )
+    }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         items(games, key = { it.id }) { game ->
             val action = libraryAction(game.installState)
@@ -384,7 +382,8 @@ private fun LibraryPane(
                 Modifier.fillMaxWidth().background(CerberusTokens.panel).padding(12.dp).cerberusFocusRing(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(game.title, color = CerberusTokens.paper)
+                CerberusCover(game.title, game.coverUrl, Modifier.fillMaxWidth().height(140.dp))
+                Text(game.title, color = CerberusTokens.paper, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(game.installState, color = CerberusTokens.muted)
                 Text(stringResource(R.string.cerberus_play_time, game.playTimeSeconds / 60), color = CerberusTokens.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -475,20 +474,21 @@ private fun DownloadsPane(onInstalled: (String) -> Unit) {
     LaunchedEffect(Unit) {
         runCatching { jobs = TorrentEngine.snapshot(context) }.onFailure { failed = true }
     }
-    if (failed) Text(stringResource(R.string.cerberus_downloads_error), color = CerberusTokens.accent)
-    if (jobs.isEmpty() && !failed) Text(stringResource(R.string.cerberus_downloads_empty), color = CerberusTokens.muted)
+    if (failed) {
+        CerberusErrorState(message = stringResource(R.string.cerberus_downloads_error))
+    } else if (jobs.isEmpty()) {
+        CerberusEmptyState(
+            title = stringResource(R.string.cerberus_downloads_empty),
+            body = stringResource(R.string.cerberus_home_lead),
+        )
+    }
     jobs.forEach { job ->
-        Column(Modifier.fillMaxWidth().background(CerberusTokens.panel).padding(12.dp)) {
-            Text(job.name, color = CerberusTokens.paper)
-            Text("${job.state} · ${job.downloadedBytes}/${job.totalBytes}", color = CerberusTokens.muted)
-            Text(
-                stringResource(R.string.cerberus_download_rates, job.downloadRate, job.uploadRate, job.peers),
-                color = CerberusTokens.muted,
-            )
-            LinearProgressIndicator(
-                progress = { if (job.totalBytes > 0) job.downloadedBytes.toFloat() / job.totalBytes else 0f },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                color = CerberusTokens.accent,
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CerberusDownloadRow(
+                name = job.name,
+                detail = "${job.state} · ${job.downloadedBytes}/${job.totalBytes} · " +
+                    stringResource(R.string.cerberus_download_rates, job.downloadRate, job.uploadRate, job.peers),
+                progress = if (job.totalBytes > 0) job.downloadedBytes.toFloat() / job.totalBytes else 0f,
             )
             val entries = remember(job.uri) {
                 val file = File(job.uri)
@@ -534,5 +534,33 @@ private fun DownloadsPane(onInstalled: (String) -> Unit) {
                 }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), color = CerberusTokens.paper) }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsPane(
+    onAdvanced: () -> Unit,
+    onSources: () -> Unit,
+    onRuntime: () -> Unit,
+) {
+    val context = LocalContext.current
+    var notices by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.cerberus_settings_body), color = CerberusTokens.muted)
+        Button(onClick = onAdvanced, modifier = Modifier.fillMaxWidth().heightIn(min = CerberusTokens.touch)) {
+            Text(stringResource(R.string.cerberus_advanced_settings))
+        }
+        Button(onClick = onSources, modifier = Modifier.fillMaxWidth().heightIn(min = CerberusTokens.touch)) {
+            Text(stringResource(R.string.sources_title))
+        }
+        Button(onClick = onRuntime, modifier = Modifier.fillMaxWidth().heightIn(min = CerberusTokens.touch)) {
+            Text(stringResource(R.string.cerberus_runtime))
+        }
+        Button(onClick = {
+            notices = context.assets.open("cerberus/NOTICES.txt").bufferedReader().use { it.readText() }
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = CerberusTokens.touch)) {
+            Text(stringResource(R.string.cerberus_licenses))
+        }
+        notices?.let { Text(it, color = CerberusTokens.paper) }
     }
 }
