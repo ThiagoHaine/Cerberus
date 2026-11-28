@@ -3679,6 +3679,7 @@
     <string name="cerberus_back">Back</string>
     <string name="cerberus_home_lead">Find a game, download it from a source you trust, and keep it in your library.</string>
     <string name="cerberus_recent">Recent</string>
+    <string name="cerberus_no_recent">No recent games yet.</string>
     <string name="cerberus_library_empty">The library is empty.</string>
     <string name="cerberus_runtime">Windows runtime</string>
     <string name="cerberus_play">Play</string>
@@ -3691,6 +3692,7 @@
     <string name="cerberus_play_time">%1$d min played</string>
     <string name="cerberus_not_ready">This game is not ready to play.</string>
     <string name="cerberus_downloads_empty">No downloads.</string>
+    <string name="cerberus_downloads_empty_body">Progress shows up here after a download starts.</string>
     <string name="cerberus_downloads_error">Downloads could not be read.</string>
     <string name="cerberus_pause">Pause</string>
     <string name="cerberus_resume">Resume</string>

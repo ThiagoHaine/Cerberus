@@ -86,7 +86,7 @@ fun CerberusHero(title: String, body: String, action: String, onAction: () -> Un
         verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
     ) {
         Text(title, color = CerberusTokens.paper)
-        Text(body, color = CerberusTokens.muted)
+        if (body.isNotBlank()) Text(body, color = CerberusTokens.muted)
         Button(onClick = onAction, modifier = Modifier.fillMaxWidth().heightIn(min = CerberusTokens.touch)) {
             Text(action)
         }

@@ -3423,6 +3423,7 @@
     <string name="cerberus_back">Voltar</string>
     <string name="cerberus_home_lead">Encontre um jogo, baixe de uma fonte autorizada e guarde na biblioteca.</string>
     <string name="cerberus_recent">Recentes</string>
+    <string name="cerberus_no_recent">Nenhum jogo recente.</string>
     <string name="cerberus_library_empty">A biblioteca está vazia.</string>
     <string name="cerberus_runtime">Runtime Windows</string>
     <string name="cerberus_play">Jogar</string>
@@ -3435,6 +3436,7 @@
     <string name="cerberus_play_time">%1$d min jogados</string>
     <string name="cerberus_not_ready">Este jogo ainda não está pronto para jogar.</string>
     <string name="cerberus_downloads_empty">Nenhum download.</string>
+    <string name="cerberus_downloads_empty_body">O progresso aparece aqui depois que um download começa.</string>
     <string name="cerberus_downloads_error">Não foi possível ler os downloads.</string>
     <string name="cerberus_pause">Pausar</string>
     <string name="cerberus_resume">Retomar</string>

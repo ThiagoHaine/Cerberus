@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -114,14 +115,20 @@ fun CatalogueScreen(onBack: () -> Unit, initialIdentity: String? = null) {
             singleLine = true,
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = appIdText,
-            onValueChange = { appIdText = it.filter { char -> char.isDigit() } },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.catalogue_app_id_hint)) },
-            singleLine = true,
-        )
-        Spacer(Modifier.height(8.dp))
+        var showAppId by remember { mutableStateOf(false) }
+        TextButton(onClick = { showAppId = !showAppId }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.catalogue_app_id_hint))
+        }
+        if (showAppId) {
+            OutlinedTextField(
+                value = appIdText,
+                onValueChange = { appIdText = it.filter { char -> char.isDigit() } },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.catalogue_app_id_hint)) },
+                singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 scope.launch {
@@ -132,9 +139,10 @@ fun CatalogueScreen(onBack: () -> Unit, initialIdentity: String? = null) {
                     cursor = page.nextCursor
                     loading = false
                 }
-            }) {
+            }            ) {
                 Text(stringResource(R.string.catalogue_search))
             }
+            if (showAppId) {
             Button(
                 enabled = appIdText.isNotBlank() && !loading,
                 onClick = {
@@ -155,6 +163,7 @@ fun CatalogueScreen(onBack: () -> Unit, initialIdentity: String? = null) {
                 },
             ) {
                 Text(stringResource(R.string.catalogue_fetch))
+            }
             }
         }
         if (loading) {
