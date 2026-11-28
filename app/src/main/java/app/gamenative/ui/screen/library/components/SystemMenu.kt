@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.StarHalf
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -280,6 +281,7 @@ fun SystemMenu(
     onNavigateRoute: (String) -> Unit,
     onDownloadsClick: () -> Unit = {},
     onCatalogueClick: () -> Unit = {},
+    onSourcesClick: () -> Unit = {},
     onLogout: () -> Unit,
     onGoOnline: () -> Unit,
     isOffline: Boolean = false,
@@ -583,6 +585,15 @@ fun SystemMenu(
                             icon = Icons.Default.Search,
                             onClick = {
                                 onCatalogueClick()
+                                onDismiss()
+                            },
+                        )
+
+                        SystemMenuItem(
+                            text = stringResource(R.string.sources_title),
+                            icon = Icons.Default.Folder,
+                            onClick = {
+                                onSourcesClick()
                                 onDismiss()
                             },
                         )

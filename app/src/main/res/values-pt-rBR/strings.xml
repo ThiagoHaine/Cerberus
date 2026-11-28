@@ -3406,4 +3406,11 @@
     <string name="catalogue_fetch">Buscar ficha</string>
     <string name="catalogue_empty">Nenhum jogo no cache. Informe um AppID.</string>
     <string name="catalogue_more">Mais</string>
+    <string name="sources_title">Fontes</string>
+    <string name="sources_name_hint">Nome da fonte</string>
+    <string name="sources_url_hint">URL do JSON, opcional</string>
+    <string name="sources_document_hint">Documento JSON, opcional</string>
+    <string name="sources_add">Adicionar fonte</string>
+    <string name="sources_empty">Nenhuma fonte ainda.</string>
+    <string name="sources_torrent_pending">O motor torrent ainda não está ligado. A URI escolhida ficou salva.</string>
 </resources>

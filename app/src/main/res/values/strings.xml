@@ -3662,4 +3662,11 @@
     <string name="catalogue_fetch">Fetch sheet</string>
     <string name="catalogue_empty">No cached games yet. Enter an AppID.</string>
     <string name="catalogue_more">More</string>
+    <string name="sources_title">Sources</string>
+    <string name="sources_name_hint">Source name</string>
+    <string name="sources_url_hint">JSON URL, optional</string>
+    <string name="sources_document_hint">JSON document, optional</string>
+    <string name="sources_add">Add source</string>
+    <string name="sources_empty">No sources yet.</string>
+    <string name="sources_torrent_pending">The torrent engine is not connected yet. The chosen URI is saved.</string>
 </resources>

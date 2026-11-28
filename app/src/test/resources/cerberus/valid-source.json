@@ -1,0 +1,22 @@
+{
+  "downloads": [
+    {
+      "title": "Open Game",
+      "fileSize": "12 MB",
+      "uploadDate": "2026-01-02",
+      "steamAppId": 570,
+      "uris": [
+        "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+        "https://example.test/open.torrent"
+      ]
+    },
+    {
+      "title": "Same Name",
+      "uris": ["magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    },
+    {
+      "title": "Same Name",
+      "uris": ["magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+    }
+  ]
+}

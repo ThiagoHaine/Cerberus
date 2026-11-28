@@ -264,6 +264,7 @@ private fun LibraryScreenContent(
     var recDisclosureShown by remember { mutableStateOf(PrefManager.recDisclosureShown) }
     var showRecTeaserDialog by remember { mutableStateOf(false) }
     var showCatalogue by remember { mutableStateOf(false) }
+    var showSources by remember { mutableStateOf(false) }
     val onRecTeaserTapped = {
         showRecTeaserDialog = true
     }
@@ -1440,6 +1441,7 @@ private fun LibraryScreenContent(
                 onAmazonLoginClick = {},
                 onAmazonLogoutClick = {},
                 onCatalogueClick = { showCatalogue = true },
+                onSourcesClick = { showSources = true },
             )
 
         }
@@ -1562,6 +1564,15 @@ private fun LibraryScreenContent(
                     .background(androidx.compose.material3.MaterialTheme.colorScheme.background),
             ) {
                 app.gamenative.ui.screen.catalogue.CatalogueScreen(onBack = { showCatalogue = false })
+            }
+        }
+        if (showSources) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.material3.MaterialTheme.colorScheme.background),
+            ) {
+                app.gamenative.ui.screen.sources.SourceScreen(onBack = { showSources = false })
             }
         }
     }
