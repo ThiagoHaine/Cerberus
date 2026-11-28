@@ -67,6 +67,34 @@ class CatalogueTest {
     }
 
     @Test
+    fun storeSearchIndexesNamesAndAFailedSearchKeepsTheDetailedSheet() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(MockResponse().setBody(complete))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"total":1,"items":[{"type":"app","name":"Pokémon Legends","id":570,"tiny_image":"https://example.test/tiny.jpg"}]}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(500))
+        val client = SteamStoreClient(
+            http = OkHttpClient(),
+            baseUrl = server.url("/").toString().trimEnd('/'),
+            minIntervalMs = 0,
+        )
+        val repository = memoryRepository(client)
+        val detailed = repository.refresh(570)
+        assertTrue(detailed.detailsFetched)
+        val found = repository.search("pokemon")
+        assertEquals(listOf(570), found.games.map { it.appId })
+        assertTrue(repository.details(570).description.contains("Battle"))
+        val kept = repository.search("pokemon")
+        assertEquals("Pokémon Legends", kept.games.single().name)
+        assertTrue(kept.games.single().detailsFetched)
+        server.shutdown()
+    }
+
+    @Test
     fun searchFoldsAccentsAndEmptyQueryPagesTheCache() = runBlocking {
         val repository = memoryRepository(failingClient())
         val dao = repositoryDao(repository)

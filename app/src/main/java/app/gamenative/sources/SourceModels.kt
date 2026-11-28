@@ -6,6 +6,7 @@ data class DownloadSource(
     val location: String?,
     val revision: Long,
     val updatedAt: Long,
+    val enabled: Boolean = true,
 )
 
 data class SourceCandidate(

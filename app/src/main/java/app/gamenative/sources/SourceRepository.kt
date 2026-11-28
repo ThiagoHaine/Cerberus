@@ -2,7 +2,9 @@ package app.gamenative.sources
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
 import androidx.room.withTransaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.gamenative.catalogue.CatalogueText
 import app.gamenative.sources.db.DownloadSourceEntity
 import app.gamenative.sources.db.SourceCandidateEntity
@@ -54,17 +56,33 @@ class SourceRepository internal constructor(
         replace(sourceId, body)
     }
 
-    suspend fun replace(sourceId: Long, document: String) {
+    suspend fun setEnabled(sourceId: Long, enabled: Boolean) {
+        if (dao.source(sourceId) == null) throw SourceException.NotFound(sourceId)
+        dao.setEnabled(sourceId, enabled)
+    }
+
+    suspend fun optionsFor(identity: String): List<SourceCandidate> =
+        dao.forIdentity(identity).map { it.toModel() }
+
+    suspend fun replace(
+        sourceId: Long,
+        document: String,
+        catalogueNames: Map<String, String> = emptyMap(),
+    ) {
         val parsed = SourceDocumentParser.parse(document)
         lock(sourceId).withLock {
             val current = dao.source(sourceId) ?: throw SourceException.Removed(sourceId)
-            val foldedCounts = parsed.filter { it.steamAppId == null }
-                .groupingBy { CatalogueText.fold(it.title) }
-                .eachCount()
+            val foldedCounts = parsed.groupingBy { CatalogueText.fold(it.title) }.eachCount()
             val revision = current.revision + 1
             val rows = parsed.map { item ->
-                val identity = item.steamAppId?.let { "steam:$it" }
-                val ambiguous = identity == null && (foldedCounts[CatalogueText.fold(item.title)] ?: 0) > 1
+                val folded = CatalogueText.fold(item.title)
+                val duplicated = (foldedCounts[folded] ?: 0) > 1
+                val identity = when {
+                    item.steamAppId != null -> "steam:${item.steamAppId}"
+                    duplicated -> null
+                    else -> catalogueNames[folded]
+                }
+                val ambiguous = identity == null && duplicated
                 SourceCandidateEntity(
                     sourceId = sourceId,
                     title = item.title,
@@ -135,14 +153,22 @@ class SourceRepository internal constructor(
             }
         }
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE download_source ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun create(context: Context, fetch: suspend (String) -> String = ::fetchDocument): SourceRepository {
-            val database = Room.databaseBuilder(context, SourceDatabase::class.java, "cerberus-sources.db").build()
+            val database = Room.databaseBuilder(context, SourceDatabase::class.java, "cerberus-sources.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
             return SourceRepository(database, fetch)
         }
     }
 }
 
-private fun DownloadSourceEntity.toModel() = DownloadSource(id, name, location, revision, updatedAt)
+private fun DownloadSourceEntity.toModel() = DownloadSource(id, name, location, revision, updatedAt, enabled)
 
 private fun SourceCandidateEntity.toModel() = SourceCandidate(
     id = id,

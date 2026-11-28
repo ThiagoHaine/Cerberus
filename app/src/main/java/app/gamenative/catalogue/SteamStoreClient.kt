@@ -30,14 +30,23 @@ internal class SteamStoreClient(
 
     fun sourceUrl(appId: Int): String = "$baseUrl/api/appdetails?appids=$appId&l=english"
 
-    suspend fun fetchAppDetails(appId: Int): String {
+    fun searchUrl(term: String, start: Int): String {
+        val encoded = java.net.URLEncoder.encode(term, Charsets.UTF_8.name())
+        return "$baseUrl/api/storesearch/?term=$encoded&l=english&cc=US&start=$start"
+    }
+
+    suspend fun fetchAppDetails(appId: Int): String = get(sourceUrl(appId))
+
+    suspend fun fetchStoreSearch(term: String, start: Int): String = get(searchUrl(term, start))
+
+    private suspend fun get(url: String): String {
         gate.withLock {
             val wait = minIntervalMs - (clock() - lastRequestAt)
             if (wait > 0) delay(wait)
             lastRequestAt = clock()
         }
         val request = Request.Builder()
-            .url(sourceUrl(appId))
+            .url(url)
             .header("Accept", "application/json")
             .header("User-Agent", USER_AGENT)
             .build()

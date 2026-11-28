@@ -37,6 +37,8 @@ import app.gamenative.R
 import app.gamenative.catalogue.CatalogueException
 import app.gamenative.catalogue.CatalogueGame
 import app.gamenative.catalogue.CatalogueRepository
+import app.gamenative.sources.SourceCandidate
+import app.gamenative.sources.SourceRepository
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import kotlinx.coroutines.launch
@@ -45,12 +47,14 @@ import kotlinx.coroutines.launch
 fun CatalogueScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { CatalogueRepository.get(context) }
+    val sources = remember { SourceRepository.create(context) }
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var appIdText by remember { mutableStateOf("") }
     var games by remember { mutableStateOf<List<CatalogueGame>>(emptyList()) }
     var cursor by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<CatalogueGame?>(null) }
+    var options by remember { mutableStateOf<List<SourceCandidate>>(emptyList()) }
     var message by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
 
@@ -69,7 +73,7 @@ fun CatalogueScreen(onBack: () -> Unit) {
         }
         val open = selected
         if (open != null) {
-            CatalogueDetail(open)
+            CatalogueDetail(open, options)
             return
         }
         OutlinedTextField(
@@ -138,7 +142,22 @@ fun CatalogueScreen(onBack: () -> Unit) {
             }
             items(games, key = { it.appId }) { game ->
                 Button(
-                    onClick = { selected = game },
+                    onClick = {
+                        scope.launch {
+                            loading = true
+                            message = null
+                            try {
+                                val sheet = repository.details(game.appId)
+                                selected = sheet
+                                options = sources.optionsFor(sheet.identity)
+                            } catch (error: CatalogueException) {
+                                message = error.message
+                                selected = game
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(game.name)
@@ -163,7 +182,7 @@ fun CatalogueScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun CatalogueDetail(game: CatalogueGame) {
+private fun CatalogueDetail(game: CatalogueGame, options: List<SourceCandidate>) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             game.headerUrl?.let { url ->
@@ -193,6 +212,10 @@ private fun CatalogueDetail(game: CatalogueGame) {
             }
             if (game.requirements.isNotBlank()) {
                 Text(game.requirements)
+            }
+            options.forEach { option ->
+                Text("${option.title} · ${option.fileSize ?: ""}")
+                Text(option.uris.first())
             }
         }
     }

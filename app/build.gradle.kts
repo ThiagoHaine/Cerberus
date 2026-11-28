@@ -383,6 +383,7 @@ dependencies {
     implementation(libs.zstd.jni) { artifact { type = "aar" } }
     implementation(libs.xz)
     implementation(libs.jzlib)
+    implementation("com.frostwire:jlibtorrent-android:2.1.2.1")
 
     // Jetpack Compose
     implementation(platform(libs.androidx.compose.bom))

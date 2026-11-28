@@ -23,6 +23,7 @@ data class CatalogueGameEntity(
     val requirements: String,
     val sourceUrl: String,
     val fetchedAt: Long,
+    val detailsFetched: Boolean,
 ) {
     fun toModel(): CatalogueGame = CatalogueGame(
         appId = appId,
@@ -39,6 +40,7 @@ data class CatalogueGameEntity(
         requirements = requirements,
         sourceUrl = sourceUrl,
         fetchedAt = fetchedAt,
+        detailsFetched = detailsFetched,
     )
 
     companion object {
@@ -60,6 +62,7 @@ data class CatalogueGameEntity(
             requirements = game.requirements,
             sourceUrl = game.sourceUrl,
             fetchedAt = game.fetchedAt,
+            detailsFetched = game.detailsFetched,
         )
     }
 }

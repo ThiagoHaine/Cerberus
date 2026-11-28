@@ -16,6 +16,7 @@ data class DownloadSourceEntity(
     val location: String?,
     val revision: Long,
     val updatedAt: Long,
+    val enabled: Boolean = true,
 )
 
 @Entity(tableName = "source_candidate")
@@ -51,6 +52,19 @@ interface SourceDao {
 
     @Query("SELECT * FROM download_source ORDER BY name COLLATE NOCASE")
     suspend fun sources(): List<DownloadSourceEntity>
+
+    @Query("UPDATE download_source SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean)
+
+    @Query(
+        """
+        SELECT source_candidate.* FROM source_candidate
+        INNER JOIN download_source ON download_source.id = source_candidate.sourceId
+        WHERE source_candidate.catalogueIdentity = :identity AND download_source.enabled = 1
+        ORDER BY source_candidate.title COLLATE NOCASE
+        """,
+    )
+    suspend fun forIdentity(identity: String): List<SourceCandidateEntity>
 
     @Query("DELETE FROM download_source WHERE id = :id")
     suspend fun deleteSource(id: Long)
@@ -88,7 +102,7 @@ interface SourceDao {
 
 @Database(
     entities = [DownloadSourceEntity::class, SourceCandidateEntity::class, SourceSelectionEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class SourceDatabase : RoomDatabase() {

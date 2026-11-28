@@ -2,6 +2,8 @@ package app.gamenative.catalogue
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.gamenative.catalogue.db.CatalogueDatabase
 import app.gamenative.catalogue.db.CatalogueGameEntity
 import java.io.IOException
@@ -9,8 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /**
- * Cache local das fichas públicas. A busca não chama a rede.
- * Uma falha de rede ou de parsing não apaga linhas já gravadas.
+ * A busca por nome consulta o storesearch público uma vez e grava só o nome.
+ * A ficha completa vem depois, sob demanda. Uma falha não apaga o índice.
  */
 class CatalogueRepository internal constructor(
     private val dao: app.gamenative.catalogue.db.CatalogueDao,
@@ -21,7 +23,8 @@ class CatalogueRepository internal constructor(
     fun observe(appId: Int): Flow<CatalogueGame?> = dao.observe(appId).map { it?.toModel() }
 
     suspend fun details(appId: Int): CatalogueGame {
-        dao.get(appId)?.let { return it.toModel() }
+        val cached = dao.get(appId)?.toModel()
+        if (cached != null && cached.detailsFetched) return cached
         return refresh(appId)
     }
 
@@ -38,19 +41,49 @@ class CatalogueRepository internal constructor(
             throw failure
         }
         val game = SteamAppDetailsParser.parse(appId, body, clock(), client.sourceUrl(appId))
+            .copy(detailsFetched = true)
         dao.upsert(CatalogueGameEntity.from(game))
         return game
     }
 
+    /**
+     * A non-empty query asks the public store search once, indexes names, then reads SQLite.
+     * A network or parse failure leaves the previous index in place and still returns the local page.
+     */
     suspend fun search(query: String, cursor: String? = null): CataloguePage {
         val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val folded = CatalogueText.fold(query.trim())
+        val trimmed = query.trim()
+        val folded = CatalogueText.fold(trimmed)
+        if (trimmed.isNotEmpty() && offset == 0) {
+            try {
+                val body = client.fetchStoreSearch(trimmed, 0)
+                SteamStoreSearchParser.parse(body, clock(), client.searchUrl(trimmed, 0)).forEach { indexHit(it) }
+            } catch (_: Exception) {
+                // The local index stays. The page below is whatever was already stored.
+            }
+        }
         val rows = dao.search(folded, pageSize, offset)
         val next = if (rows.size == pageSize) (offset + pageSize).toString() else null
         return CataloguePage(rows.map { it.toModel() }, next)
     }
 
+    private suspend fun indexHit(hit: CatalogueGame) {
+        val existing = dao.get(hit.appId)
+        if (existing?.detailsFetched == true) {
+            dao.updateName(hit.appId, hit.name, hit.searchName)
+        } else {
+            dao.upsert(CatalogueGameEntity.from(hit))
+        }
+    }
+
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE catalogue_game ADD COLUMN detailsFetched INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE catalogue_game SET detailsFetched = 1 WHERE sourceUrl LIKE '%appdetails%'")
+            }
+        }
+
         @Volatile private var instance: CatalogueRepository? = null
 
         fun get(context: Context): CatalogueRepository {
@@ -69,7 +102,7 @@ class CatalogueRepository internal constructor(
                 context,
                 CatalogueDatabase::class.java,
                 "cerberus-catalogue.db",
-            ).build()
+            ).addMigrations(MIGRATION_1_2).build()
             return CatalogueRepository(database.catalogueDao(), client, clock)
         }
     }

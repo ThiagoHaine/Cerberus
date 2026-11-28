@@ -16,6 +16,9 @@ interface CatalogueDao {
     @Upsert
     suspend fun upsert(entity: CatalogueGameEntity)
 
+    @Query("UPDATE catalogue_game SET name = :name, searchName = :searchName WHERE appId = :appId")
+    suspend fun updateName(appId: Int, name: String, searchName: String)
+
     @Query("SELECT COUNT(*) FROM catalogue_game")
     suspend fun count(): Int
 

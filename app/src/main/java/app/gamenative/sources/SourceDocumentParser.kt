@@ -49,8 +49,13 @@ internal object SourceDocumentParser {
                 ?: throw SourceException.InvalidSchema("A download entry is not an object")
             val title = item.string("title")?.trim().orEmpty()
             if (title.isEmpty()) throw SourceException.InvalidSchema("A download has no title")
-            val rawUris = item["uris"] as? JsonArray
-                ?: throw SourceException.InvalidSchema("A download has no URIs")
+            val grouped = item["uriGroups"] as? JsonArray
+            val rawUris = buildList {
+                (item["uris"] as? JsonArray)?.forEach { add(it) }
+                grouped?.forEach { group ->
+                    (group as? JsonArray)?.forEach { add(it) }
+                }
+            }
             if (rawUris.isEmpty()) throw SourceException.InvalidSchema("A download has no URIs")
             val uris = rawUris.map { uriElement ->
                 val uri = uriElement.jsonPrimitive.contentOrNull?.trim().orEmpty()

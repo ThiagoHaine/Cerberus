@@ -3400,11 +3400,11 @@
     <string name="html5_diagnostic_write_error">Falha ao gravar o log de diagnóstico.</string>
     <string name="html5_electron_missing_product_name">Perfil HTML5: título Electron sem productName/name em package.json</string>
     <string name="catalogue_title">Catálogo</string>
-    <string name="catalogue_search_hint">Nome no cache local</string>
+    <string name="catalogue_search_hint">Nome do jogo</string>
     <string name="catalogue_app_id_hint">AppID da Steam</string>
     <string name="catalogue_search">Pesquisar</string>
     <string name="catalogue_fetch">Buscar ficha</string>
-    <string name="catalogue_empty">Nenhum jogo no cache. Informe um AppID.</string>
+    <string name="catalogue_empty">Pesquise um jogo pelo nome. O campo de AppID é só um atalho de desenvolvimento.</string>
     <string name="catalogue_more">Mais</string>
     <string name="sources_title">Fontes</string>
     <string name="sources_name_hint">Nome da fonte</string>

@@ -19,6 +19,7 @@ data class CatalogueGame(
     val requirements: String,
     val sourceUrl: String,
     val fetchedAt: Long,
+    val detailsFetched: Boolean = false,
 ) {
     val identity: String get() = "steam:$appId"
 }

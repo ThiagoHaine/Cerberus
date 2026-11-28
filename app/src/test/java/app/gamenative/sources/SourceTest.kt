@@ -81,6 +81,28 @@ class SourceTest {
         assertNull(repository.sources().firstOrNull())
     }
 
+    @Test
+    fun uniqueTitleLinksToCatalogueAndADisabledSourceHidesItsOptions() = runBlocking {
+        val repository = repository()
+        val document = """
+            {"downloads":[
+              {"title":"Open Game","uploadDate":"2026-01-02","fileSize":"1 MB","uris":["magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd"]},
+              {"title":"Same Name","uriGroups":[["magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]],"uploadDate":"2026-01-03","fileSize":"2 MB"},
+              {"title":"Same Name","uris":["magnet:?xt=urn:btih:ffffffffffffffffffffffffffffffffffffffff"],"uploadDate":"2026-01-04","fileSize":"3 MB"}
+            ]}
+        """.trimIndent()
+        val source = repository.add("Hydra shape", document = document)
+        repository.replace(source.id, document, catalogueNames = mapOf("open game" to "steam:570"))
+        val linked = repository.candidates(source.id).first { it.title == "Open Game" }
+        assertEquals("steam:570", linked.catalogueIdentity)
+        assertFalse(linked.ambiguous)
+        assertTrue(repository.candidates(source.id).filter { it.title == "Same Name" }.all { it.catalogueIdentity == null && it.ambiguous })
+        assertEquals(1, repository.optionsFor("steam:570").size)
+        repository.setEnabled(source.id, false)
+        assertTrue(repository.optionsFor("steam:570").isEmpty())
+        assertFalse(repository.sources().single().enabled)
+    }
+
     private fun repository(fetch: suspend (String) -> String = { error("unused") }): SourceRepository {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.inMemoryDatabaseBuilder(context, SourceDatabase::class.java)
