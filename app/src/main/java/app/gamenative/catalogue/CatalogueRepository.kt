@@ -47,17 +47,23 @@ class CatalogueRepository internal constructor(
     }
 
     /**
-     * A non-empty query asks the public store search once, indexes names, then reads SQLite.
-     * A network or parse failure leaves the previous index in place and still returns the local page.
+     * A non-empty query asks the public store search for this page (`start` equals the cursor).
+     * Each hit is stored locally. The next cursor exists when the source returned a full page.
+     * A network or parse failure leaves the previous index and returns the local page instead.
+     * storesearch and appdetails do not use an API key. The on-device cache is for this user's
+     * own lookups. See https://steamcommunity.com/dev/apiterms
      */
     suspend fun search(query: String, cursor: String? = null): CataloguePage {
         val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val trimmed = query.trim()
         val folded = CatalogueText.fold(trimmed)
-        if (trimmed.isNotEmpty() && offset == 0) {
+        if (trimmed.isNotEmpty()) {
             try {
-                val body = client.fetchStoreSearch(trimmed, 0)
-                SteamStoreSearchParser.parse(body, clock(), client.searchUrl(trimmed, 0)).forEach { indexHit(it) }
+                val body = client.fetchStoreSearch(trimmed, offset)
+                val hits = SteamStoreSearchParser.parse(body, clock(), client.searchUrl(trimmed, offset))
+                hits.forEach { indexHit(it) }
+                val next = if (hits.size >= pageSize) (offset + hits.size).toString() else null
+                return CataloguePage(hits, next)
             } catch (_: Exception) {
                 // The local index stays. The page below is whatever was already stored.
             }

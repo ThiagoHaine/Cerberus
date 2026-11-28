@@ -32,6 +32,7 @@ import app.gamenative.sources.DownloadSource
 import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceException
 import app.gamenative.sources.SourceRepository
+import app.gamenative.torrent.TorrentService
 import kotlinx.coroutines.launch
 
 @Composable
@@ -45,7 +46,6 @@ fun SourceScreen(onBack: () -> Unit) {
     var sources by remember { mutableStateOf<List<DownloadSource>>(emptyList()) }
     var candidates by remember { mutableStateOf<List<SourceCandidate>>(emptyList()) }
     var message by remember { mutableStateOf<String?>(null) }
-    val pending = stringResource(R.string.sources_torrent_pending)
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -100,7 +100,9 @@ fun SourceScreen(onBack: () -> Unit) {
                     Button(onClick = {
                         scope.launch {
                             val selection = repository.select(candidate.id)
-                            message = "$pending ${selection.uri}"
+                            repository.markHandedToTorrent(selection.candidateId)
+                            TorrentService.enqueue(context, selection.uri, candidate.title, candidate.catalogueIdentity)
+                            message = candidate.title
                         }
                     }) { Text(candidate.fileSize ?: candidate.title) }
                 }

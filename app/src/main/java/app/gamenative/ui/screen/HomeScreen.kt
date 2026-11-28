@@ -19,6 +19,7 @@ import app.gamenative.ui.component.barBlurSource
 import app.gamenative.ui.component.rememberBarBlurState
 import app.gamenative.ui.enums.HomeDestination
 import app.gamenative.ui.model.HomeViewModel
+import app.gamenative.ui.screen.cerberus.CerberusShell
 import app.gamenative.ui.screen.library.HomeLibraryScreen
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.theme.ThemeBackdrop
@@ -50,21 +51,24 @@ fun HomeScreen(
     }
 
     val content: @Composable () -> Unit = {
-        when (homeState.currentDestination) {
-            HomeDestination.Library -> HomeLibraryScreen(
-                onClickPlay = onClickPlay,
-                onTestGraphics = onTestGraphics,
-                onPlayWithDiagnostics = onPlayWithDiagnostics,
-                onAiDebugRun = onAiDebugRun,
-                onNavigateRoute = onNavigateRoute,
-                onLogout = onLogout,
-                onGoOnline = onGoOnline,
-                onDownloadsClick = { viewModel.onDestination(HomeDestination.Downloads) },
-                isOffline = isOffline,
-                isSteamConnected = isSteamConnected,
-            )
-            HomeDestination.Downloads -> Box(Modifier.fillMaxSize())
-        }
+        CerberusShell(
+            onClickPlay = onClickPlay,
+            onNavigateRoute = onNavigateRoute,
+            runtime = { _ ->
+                HomeLibraryScreen(
+                    onClickPlay = onClickPlay,
+                    onTestGraphics = onTestGraphics,
+                    onPlayWithDiagnostics = onPlayWithDiagnostics,
+                    onAiDebugRun = onAiDebugRun,
+                    onNavigateRoute = onNavigateRoute,
+                    onLogout = onLogout,
+                    onGoOnline = onGoOnline,
+                    onDownloadsClick = { viewModel.onDestination(HomeDestination.Downloads) },
+                    isOffline = isOffline,
+                    isSteamConnected = isSteamConnected,
+                )
+            },
+        )
     }
     val barBlur = rememberBarBlurState()
     if (PluviaTheme.hasBackdrop) {

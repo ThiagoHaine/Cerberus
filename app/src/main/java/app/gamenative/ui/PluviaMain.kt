@@ -2282,6 +2282,7 @@ fun preLaunchApp(
             return@launch
         }
 
+        app.gamenative.install.GameInstaller.applyLaunchPreferences(container)
         container.clearSessionMetadata()
         try {
             GameFixesRegistry.applyFor(context, appId, container)

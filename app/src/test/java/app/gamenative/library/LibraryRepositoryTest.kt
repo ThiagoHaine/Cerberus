@@ -1,0 +1,55 @@
+package app.gamenative.library
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class LibraryRepositoryTest {
+    @Test
+    fun playTimeSurvivesAKillAndRemovalCanKeepTheFiles() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        var now = 1_000L
+        val deleted = mutableListOf<Boolean>()
+        val repository = LibraryRepository(database.libraryDao(), clock = { now }, uninstall = { _, deleteFiles -> deleted += deleteFiles })
+        val folder = File("build/library-game").apply { deleteRecursively(); mkdirs() }
+        File(folder, "Game.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+
+        val game = repository.addFolder(folder, "Probe")
+        assertEquals("READY", game.installState)
+        repository.setFavorite(game.id, true)
+        repository.startSession(game.id)
+        now = 31_000L
+        repository.heartbeat(game.id)
+        now = 200_000L
+        repository.finishOpenSessions()
+
+        val stored = database.libraryDao().get(game.id)!!
+        assertEquals(30L, stored.playTimeSeconds)
+        assertNull(stored.sessionStartedAt)
+        assertTrue(stored.favorite)
+
+        File(folder, "Game.exe").delete()
+        repository.markMissingIfNeeded(game.id)
+        assertEquals("MISSING", database.libraryDao().get(game.id)!!.installState)
+
+        val sheet = repository.addCatalogue("steam:570", "Open", null)
+        assertEquals("CATALOGUE", sheet.installState)
+
+        repository.remove(game.id, deleteFiles = false)
+        assertEquals(listOf(false), deleted)
+        assertNull(database.libraryDao().get(game.id))
+        assertEquals("Open", database.libraryDao().get("steam:570")!!.title)
+    }
+}

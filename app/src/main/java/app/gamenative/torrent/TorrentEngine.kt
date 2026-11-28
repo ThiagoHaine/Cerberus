@@ -125,6 +125,11 @@ class TorrentEngine internal constructor(
     private suspend fun requireJob(id: Long) = dao.get(id)?.toModel() ?: throw TorrentException.SessionDead()
 
     companion object {
+        suspend fun snapshot(context: Context): List<TorrentJob> {
+            val database = Room.databaseBuilder(context, TorrentDatabase::class.java, "cerberus-torrents.db").build()
+            return database.torrentDao().all().map { it.toModel() }
+        }
+
         fun create(context: Context, session: TorrentSession = JlibtorrentSession()): TorrentEngine {
             val database = Room.databaseBuilder(context, TorrentDatabase::class.java, "cerberus-torrents.db").build()
             val root = File(context.getExternalFilesDir(null) ?: context.filesDir, "torrents")

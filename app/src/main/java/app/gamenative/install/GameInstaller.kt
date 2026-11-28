@@ -2,7 +2,9 @@ package app.gamenative.install
 
 import android.content.Context
 import app.gamenative.PrefManager
+import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.CustomGameScanner
+import com.winlator.container.Container
 import java.io.File
 
 enum class InstallState { PENDING, INSTALLING, READY, FAILED, REMOVING }
@@ -11,42 +13,112 @@ data class InstallInspection(
     val state: InstallState,
     val folder: String,
     val executable: String?,
+    val executables: List<String>,
     val message: String,
+    val workingDirectory: String = "",
+    val launchArgs: String = "",
 )
 
 /**
- * Turns a finished download folder into a custom game the existing runtime can launch.
- * Wine, Proton and the container stay in the GameNative path.
+ * Prepares a Windows game folder for the existing custom-game runtime.
+ * Several executables stay pending until the user picks one.
  */
 object GameInstaller {
+    const val MARKER = ".cerberus-launch.txt"
+
+    fun scanExecutables(folder: File): List<String> {
+        if (!folder.isDirectory) return emptyList()
+        val root = folder.canonicalFile
+        return root.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".exe", ignoreCase = true) && !it.name.startsWith("unins", ignoreCase = true) }
+            .map { file ->
+                file.canonicalFile.path.removePrefix(root.path).trimStart('\\', '/').replace('\\', '/')
+            }
+            .distinct()
+            .sorted()
+            .toList()
+    }
+
     fun inspect(folder: File): InstallInspection {
         if (!folder.isDirectory) {
-            return InstallInspection(InstallState.FAILED, folder.absolutePath, null, "The download folder is missing")
+            return inspection(InstallState.FAILED, folder, emptyList(), null, "The download folder is missing")
         }
-        val executable = CustomGameScanner.findUniqueExeRelativeToFolder(folder)
-        return if (executable.isNullOrBlank()) {
-            InstallInspection(InstallState.FAILED, folder.absolutePath, null, "The folder needs exactly one Windows executable")
-        } else {
-            InstallInspection(InstallState.READY, folder.absolutePath, executable, "Ready")
+        val executables = scanExecutables(folder)
+        val saved = readMarker(folder)
+        val chosen = saved?.executable?.takeIf { it in executables }
+        return when {
+            executables.isEmpty() -> inspection(InstallState.FAILED, folder, executables, null, "No Windows executable was found")
+            chosen != null -> inspection(InstallState.READY, folder, executables, chosen, "Ready", saved.workingDirectory, saved.launchArgs)
+            executables.size == 1 -> inspection(InstallState.READY, folder, executables, executables.single(), "Ready")
+            else -> inspection(InstallState.PENDING, folder, executables, null, "Choose the executable")
         }
+    }
+
+    fun choose(folder: File, executable: String, workingDirectory: String = "", launchArgs: String = ""): InstallInspection {
+        val current = inspect(folder)
+        if (executable !in current.executables) {
+            return current.copy(state = InstallState.FAILED, message = "That executable is not in the folder")
+        }
+        writeMarker(folder, executable, workingDirectory, launchArgs)
+        return inspect(folder)
     }
 
     fun install(context: Context, folder: File): InstallInspection {
         val inspection = inspect(folder)
         if (inspection.state != InstallState.READY) return inspection
-        val normalized = folder.absolutePath
         val folders = PrefManager.customGameManualFolders.toMutableSet()
-        folders.add(normalized)
+        folders.add(folder.absolutePath)
         PrefManager.customGameManualFolders = folders
         CustomGameScanner.invalidateCache()
         return inspection
     }
 
-    fun uninstall(context: Context, folder: File): InstallInspection {
+    fun uninstall(folder: File, deleteFiles: Boolean): InstallInspection {
         val folders = PrefManager.customGameManualFolders.toMutableSet()
         folders.remove(folder.absolutePath)
         PrefManager.customGameManualFolders = folders
         CustomGameScanner.invalidateCache()
-        return InstallInspection(InstallState.REMOVING, folder.absolutePath, null, "Removed from the library")
+        if (deleteFiles) folder.deleteRecursively()
+        return inspection(InstallState.REMOVING, folder, emptyList(), null, if (deleteFiles) "Files deleted" else "Removed from the library")
     }
+
+    fun applyLaunchPreferences(container: Container) {
+        val folderPath = ContainerUtils.getADrivePath(container.drives) ?: return
+        val saved = readMarker(File(folderPath)) ?: return
+        val exe = File(folderPath, saved.executable.replace('/', File.separatorChar))
+        if (!exe.isFile) return
+        container.executablePath = saved.executable.replace('/', '\\')
+        container.execArgs = saved.launchArgs
+        container.saveData()
+    }
+
+    private fun writeMarker(folder: File, executable: String, workingDirectory: String, launchArgs: String) {
+        File(folder, MARKER).writeText(
+            "executable=$executable\nworkdir=$workingDirectory\nargs=$launchArgs\n",
+        )
+    }
+
+    private fun readMarker(folder: File): SavedLaunch? {
+        val file = File(folder, MARKER)
+        if (!file.isFile) return null
+        val values = file.readLines().mapNotNull { line ->
+            val cut = line.indexOf('=')
+            if (cut <= 0) null else line.substring(0, cut) to line.substring(cut + 1)
+        }.toMap()
+        val executable = values["executable"]?.trim().orEmpty()
+        if (executable.isEmpty()) return null
+        return SavedLaunch(executable, values["workdir"].orEmpty(), values["args"].orEmpty())
+    }
+
+    private fun inspection(
+        state: InstallState,
+        folder: File,
+        executables: List<String>,
+        executable: String?,
+        message: String,
+        workingDirectory: String = "",
+        launchArgs: String = "",
+    ) = InstallInspection(state, folder.absolutePath, executable, executables, message, workingDirectory, launchArgs)
+
+    private data class SavedLaunch(val executable: String, val workingDirectory: String, val launchArgs: String)
 }
