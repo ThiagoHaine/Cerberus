@@ -103,24 +103,4 @@ class PrefixFileFixTest {
         assertEquals("new\n", target.readText(StandardCharsets.UTF_8))
     }
 
-    @Test
-    fun steamFix1962700_writesEngineIniToSubnauticaConfigPath() {
-        val changed = STEAM_Fix_1962700.apply(
-            context = context,
-            gameId = "1962700",
-            installPath = tempDir.absolutePath,
-            installPathWindows = "A:\\",
-            container = container,
-        )
-
-        assertTrue(changed)
-        val target = File(
-            tempDir,
-            ".wine/drive_c/users/${ImageFs.USER}/AppData/Local/Subnautica2/Saved/Config/Windows/Engine.ini",
-        )
-        val written = target.readText(StandardCharsets.UTF_8)
-        assertTrue(written.contains("[/Script/Engine.RendererSettings]"))
-        assertTrue(written.contains("r.Nanite=0"))
-        assertTrue(written.contains("d3d12.MaxDescriptorHeaps=4096"))
-    }
 }

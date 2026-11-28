@@ -3655,4 +3655,11 @@
     <string name="support_wait_stop">Stop</string>
     <string name="support_reply_ready_tap">Tap to read it.</string>
     <string name="support_notify_me">Notify me when the reply arrives</string>
+    <string name="catalogue_title">Catalogue</string>
+    <string name="catalogue_search_hint">Name in the local cache</string>
+    <string name="catalogue_app_id_hint">Steam AppID</string>
+    <string name="catalogue_search">Search</string>
+    <string name="catalogue_fetch">Fetch sheet</string>
+    <string name="catalogue_empty">No cached games yet. Enter an AppID.</string>
+    <string name="catalogue_more">More</string>
 </resources>

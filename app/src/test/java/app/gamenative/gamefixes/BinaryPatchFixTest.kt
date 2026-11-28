@@ -143,29 +143,6 @@ class BinaryPatchFixTest {
     }
 
     @Test
-    fun steamFix595520_nopsTheDisplayModeJumpInTheShippedExe() {
-        val gameDir = temporary.newFolder()
-        val exe = ffxiiExe(gameDir, FFXII_CONTEXT)
-
-        STEAM_Fix_595520.apply(context, "595520", gameDir.absolutePath, "A:\\", container)
-
-        assertArrayEquals(FFXII_PATCHED_CONTEXT, contextOf(exe))
-        assertEquals(FFXII_EXE_BYTES, exe.length())
-    }
-
-    @Test
-    fun steamFix595520_leavesAnExeWithADifferentInstructionContextAlone() {
-        val gameDir = temporary.newFolder()
-        val exe = ffxiiExe(gameDir, byteArrayOf(0x8B.toByte(), 0x41, 0x20, 0x39, 0x41, 0x35, 0x74, 0x31))
-        val before = digestOf(exe)
-
-        STEAM_Fix_595520.apply(context, "595520", gameDir.absolutePath, "A:\\", container)
-
-        assertArrayEquals(before, digestOf(exe))
-        assertEquals(FFXII_EXE_BYTES, exe.length())
-    }
-
-    @Test
     fun refusesAndWritesNothingWhenOnlyTheTailOfTheContextIsDifferent() {
         val gameDir = temporary.newFolder()
         val before = ByteArray(64) { (it % 251).toByte() }

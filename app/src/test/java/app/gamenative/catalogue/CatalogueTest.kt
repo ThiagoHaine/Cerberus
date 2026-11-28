@@ -1,0 +1,148 @@
+package app.gamenative.catalogue
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.gamenative.catalogue.db.CatalogueDatabase
+import app.gamenative.catalogue.db.CatalogueGameEntity
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class CatalogueTest {
+    private val complete = """
+        {"570":{"success":true,"data":{
+          "type":"game","name":"Pokémon Legends","steam_appid":570,
+          "short_description":"A short sheet",
+          "detailed_description":"<p>Battle &amp; explore</p><br>Second line",
+          "header_image":"https://example.test/header.jpg",
+          "capsule_imagev5":"https://example.test/capsule.jpg",
+          "background_raw":"https://example.test/bg.jpg",
+          "genres":[{"description":"Adventure"}],
+          "screenshots":[{"path_full":"https://example.test/shot.jpg"}],
+          "movies":[{"mp4":{"max":"https://example.test/trailer.mp4"}}],
+          "pc_requirements":{"minimum":"<strong>OS:</strong> Windows 10"}
+        }}}
+    """.trimIndent()
+
+    @Test
+    fun completeSheetKeepsTextMediaAndTrailer() {
+        val game = SteamAppDetailsParser.parse(570, complete, 10L, "https://example.test/570")
+        assertEquals("steam:570", game.identity)
+        assertEquals("Pokémon Legends", game.name)
+        assertEquals("pokemon legends", game.searchName)
+        assertTrue(game.description.contains("Battle & explore"))
+        assertTrue(game.description.contains("Second line"))
+        assertEquals("https://example.test/header.jpg", game.headerUrl)
+        assertEquals(listOf("https://example.test/shot.jpg"), game.screenshots)
+        assertEquals(listOf("https://example.test/trailer.mp4"), game.trailers)
+        assertTrue(game.requirements.contains("Windows 10"))
+    }
+
+    @Test
+    fun sheetWithoutMediaIsStillValid() {
+        val body = """{"10":{"success":true,"data":{"name":"Quiet","steam_appid":10}}}"""
+        val game = SteamAppDetailsParser.parse(10, body, 1L, "https://example.test/10")
+        assertTrue(game.screenshots.isEmpty())
+        assertTrue(game.trailers.isEmpty())
+        assertNull(game.headerUrl)
+        assertEquals("", game.description)
+    }
+
+    @Test
+    fun unknownAndIncompleteSheetsFailWithoutAName() {
+        val unknown = """{"42":{"success":false}}"""
+        val incomplete = """{"42":{"success":true,"data":{"short_description":"no name"}}}"""
+        assertTrue(runCatching { SteamAppDetailsParser.parse(42, unknown, 1L, "u") }.exceptionOrNull() is CatalogueException.Unknown)
+        assertTrue(runCatching { SteamAppDetailsParser.parse(42, incomplete, 1L, "u") }.exceptionOrNull() is CatalogueException.Incomplete)
+    }
+
+    @Test
+    fun searchFoldsAccentsAndEmptyQueryPagesTheCache() = runBlocking {
+        val repository = memoryRepository(failingClient())
+        val dao = repositoryDao(repository)
+        repeat(25) { index ->
+            dao.upsert(entity(index + 1, if (index == 0) "Pokémon Legends" else "Game $index", index.toLong()))
+        }
+        val accent = repository.search("pokemon")
+        assertEquals(listOf(1), accent.games.map { it.appId })
+        val first = repository.search("")
+        assertEquals(20, first.games.size)
+        assertEquals("20", first.nextCursor)
+        val second = repository.search("", first.nextCursor)
+        assertEquals(5, second.games.size)
+        assertNull(second.nextCursor)
+    }
+
+    @Test
+    fun failedRefreshKeepsThePreviousIndexAndOfflineReopenUsesSqlite() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(MockResponse().setBody(complete))
+        server.enqueue(MockResponse().setResponseCode(500))
+        val client = SteamStoreClient(
+            http = OkHttpClient(),
+            baseUrl = server.url("/").toString().trimEnd('/'),
+            minIntervalMs = 0,
+        )
+        val repository = memoryRepository(client)
+        val stored = repository.refresh(570)
+        assertEquals("Pokémon Legends", stored.name)
+        val kept = repository.refresh(570)
+        assertEquals("Pokémon Legends", kept.name)
+        assertEquals(1, repositoryDao(repository).count())
+        server.shutdown()
+        val offline = repository.details(570)
+        assertEquals("steam:570", offline.identity)
+        assertEquals("Pokémon Legends", offline.name)
+    }
+
+    private fun memoryRepository(client: SteamStoreClient): CatalogueRepository {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, CatalogueDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        return CatalogueRepository(database.catalogueDao(), client, clock = { 50L }, pageSize = 20)
+    }
+
+    private fun repositoryDao(repository: CatalogueRepository) =
+        repository.javaClass.getDeclaredField("dao").apply { isAccessible = true }
+            .get(repository) as app.gamenative.catalogue.db.CatalogueDao
+
+    private fun failingClient() = SteamStoreClient(
+        http = OkHttpClient(),
+        baseUrl = "http://127.0.0.1:9",
+        minIntervalMs = 0,
+    )
+
+    private fun entity(appId: Int, name: String, fetchedAt: Long) = CatalogueGameEntity.from(
+        CatalogueGame(
+            appId = appId,
+            name = name,
+            searchName = CatalogueText.fold(name),
+            shortDescription = "",
+            description = "",
+            headerUrl = null,
+            capsuleUrl = null,
+            backgroundUrl = null,
+            genres = emptyList(),
+            screenshots = emptyList(),
+            trailers = emptyList(),
+            requirements = "",
+            sourceUrl = "local",
+            fetchedAt = fetchedAt,
+        ),
+    )
+
+    @Suppress("unused")
+    private fun ignore(error: IOException) = error
+}

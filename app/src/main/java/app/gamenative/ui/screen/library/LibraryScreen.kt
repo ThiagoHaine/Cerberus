@@ -263,6 +263,7 @@ private fun LibraryScreenContent(
     val shelfShown = currentPaneType == PaneType.ROW
     var recDisclosureShown by remember { mutableStateOf(PrefManager.recDisclosureShown) }
     var showRecTeaserDialog by remember { mutableStateOf(false) }
+    var showCatalogue by remember { mutableStateOf(false) }
     val onRecTeaserTapped = {
         showRecTeaserDialog = true
     }
@@ -1438,6 +1439,7 @@ private fun LibraryScreenContent(
                 onEpicLogoutClick = {},
                 onAmazonLoginClick = {},
                 onAmazonLogoutClick = {},
+                onCatalogueClick = { showCatalogue = true },
             )
 
         }
@@ -1552,6 +1554,15 @@ private fun LibraryScreenContent(
                 titleContentColor = PluviaTheme.dialogTitleColor,
                 textContentColor = PluviaTheme.dialogTextColor,
             )
+        }
+        if (showCatalogue) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.material3.MaterialTheme.colorScheme.background),
+            ) {
+                app.gamenative.ui.screen.catalogue.CatalogueScreen(onBack = { showCatalogue = false })
+            }
         }
     }
 }
