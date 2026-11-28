@@ -3406,6 +3406,7 @@
     <string name="catalogue_fetch">Buscar ficha</string>
     <string name="catalogue_empty">Pesquise um jogo pelo nome. O campo de AppID é só um atalho de desenvolvimento.</string>
     <string name="catalogue_more">Mais</string>
+    <string name="catalogue_download">Baixar</string>
     <string name="sources_title">Fontes</string>
     <string name="sources_name_hint">Nome da fonte</string>
     <string name="sources_url_hint">URL do JSON, opcional</string>
@@ -3437,6 +3438,8 @@
     <string name="cerberus_downloads_error">Não foi possível ler os downloads.</string>
     <string name="cerberus_pause">Pausar</string>
     <string name="cerberus_resume">Retomar</string>
+    <string name="cerberus_enable">Ativar</string>
+    <string name="cerberus_disable">Desativar</string>
     <string name="cerberus_save">Guardar na biblioteca</string>
     <string name="cerberus_saved">Guardado na biblioteca.</string>
 </resources>

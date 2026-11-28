@@ -6,7 +6,11 @@ internal object TorrentUri {
     fun infoHash(uri: String): String {
         val match = magnet.find(uri)
         if (match != null) return match.groupValues[1].lowercase()
-        if (uri.endsWith(".torrent", ignoreCase = true)) return "file:${uri.hashCode().toUInt().toString(16)}"
+        if (uri.endsWith(".torrent", ignoreCase = true)) {
+            val file = java.io.File(uri)
+            if (file.isFile) return TorrentFiles.infoHashOf(file.readBytes())
+            return "file:${uri.hashCode().toUInt().toString(16)}"
+        }
         throw TorrentException.InvalidUri(uri)
     }
 

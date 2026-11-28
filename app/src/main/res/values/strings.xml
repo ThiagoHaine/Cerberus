@@ -3662,6 +3662,7 @@
     <string name="catalogue_fetch">Fetch sheet</string>
     <string name="catalogue_empty">Search for a game by name. The AppID field is only a developer shortcut.</string>
     <string name="catalogue_more">More</string>
+    <string name="catalogue_download">Download</string>
     <string name="sources_title">Sources</string>
     <string name="sources_name_hint">Source name</string>
     <string name="sources_url_hint">JSON URL, optional</string>
@@ -3693,6 +3694,8 @@
     <string name="cerberus_downloads_error">Downloads could not be read.</string>
     <string name="cerberus_pause">Pause</string>
     <string name="cerberus_resume">Resume</string>
+    <string name="cerberus_enable">Enable</string>
+    <string name="cerberus_disable">Disable</string>
     <string name="cerberus_save">Save to library</string>
     <string name="cerberus_saved">Saved to the library.</string>
 </resources>

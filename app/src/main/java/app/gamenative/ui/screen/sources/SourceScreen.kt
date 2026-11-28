@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +91,26 @@ fun SourceScreen(onBack: () -> Unit) {
                         }
                     }
                 }, modifier = Modifier.fillMaxWidth()) {
-                    Text("${source.name} · r${source.revision}")
+                    Text("${source.name} · r${source.revision}${if (source.enabled) "" else " · off"}")
+                }
+                Row {
+                    TextButton(onClick = {
+                        scope.launch {
+                            repository.setEnabled(source.id, !source.enabled)
+                            sources = repository.sources()
+                        }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(if (source.enabled) R.string.cerberus_disable else R.string.cerberus_enable))
+                    }
+                    TextButton(onClick = {
+                        scope.launch {
+                            repository.remove(source.id)
+                            candidates = emptyList()
+                            sources = repository.sources()
+                        }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.cerberus_remove))
+                    }
                 }
             }
             items(candidates, key = { "c${it.id}" }) { candidate ->

@@ -1,5 +1,7 @@
 package app.gamenative.ui.screen.catalogue
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +43,7 @@ import app.gamenative.catalogue.CatalogueRepository
 import app.gamenative.library.LibraryRepository
 import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceRepository
+import app.gamenative.torrent.TorrentService
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import kotlinx.coroutines.launch
@@ -148,8 +152,8 @@ fun CatalogueScreen(onBack: () -> Unit) {
                 item { Text(stringResource(R.string.catalogue_empty)) }
             }
             items(games, key = { it.appId }) { game ->
-                Button(
-                    onClick = {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                         scope.launch {
                             loading = true
                             message = null
@@ -165,9 +169,19 @@ fun CatalogueScreen(onBack: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(game.name)
+                    if (game.headerUrl != null) {
+                        CoilImage(
+                            imageModel = { game.headerUrl },
+                            imageOptions = ImageOptions(contentScale = ContentScale.Crop, contentDescription = game.name),
+                            modifier = Modifier.size(72.dp, 40.dp),
+                        )
+                    } else {
+                        Spacer(Modifier.size(72.dp, 40.dp).background(MaterialTheme.colorScheme.surfaceVariant))
+                    }
+                    Text(game.name, style = MaterialTheme.typography.titleMedium)
                 }
             }
             if (cursor != null) {
@@ -190,6 +204,7 @@ fun CatalogueScreen(onBack: () -> Unit) {
 
 @Composable
 private fun CatalogueDetail(game: CatalogueGame, options: List<SourceCandidate>, onSave: () -> Unit) {
+    val context = LocalContext.current
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             game.headerUrl?.let { url ->
@@ -224,6 +239,9 @@ private fun CatalogueDetail(game: CatalogueGame, options: List<SourceCandidate>,
             options.forEach { option ->
                 Text("${option.title} · ${option.fileSize ?: ""}")
                 Text(option.uris.first())
+                Button(onClick = {
+                    TorrentService.enqueue(context, option.uris.first(), option.title, option.catalogueIdentity)
+                }) { Text(stringResource(R.string.catalogue_download)) }
             }
         }
     }

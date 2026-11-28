@@ -23,8 +23,11 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,8 +38,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.content.res.Configuration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -89,6 +94,7 @@ fun CerberusShell(
         return
     }
 
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Scaffold(
         containerColor = Ink,
         topBar = {
@@ -100,7 +106,7 @@ fun CerberusShell(
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = Panel) {
+            if (!landscape) NavigationBar(containerColor = Panel) {
                 CerberusSection.entries.filter { it != CerberusSection.Sources }.forEach { item ->
                     NavigationBarItem(
                         selected = section == item,
@@ -135,7 +141,43 @@ fun CerberusShell(
             }
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxSize().padding(padding)) {
+        if (landscape) {
+            NavigationRail(containerColor = Panel) {
+                CerberusSection.entries.filter { it != CerberusSection.Sources }.forEach { item ->
+                    NavigationRailItem(
+                        selected = section == item,
+                        onClick = { section = item },
+                        icon = {
+                            Icon(
+                                when (item) {
+                                    CerberusSection.Home -> Icons.Default.Home
+                                    CerberusSection.Explore -> Icons.Default.Search
+                                    CerberusSection.Library -> Icons.Default.Star
+                                    else -> Icons.Default.Download
+                                },
+                                contentDescription = item.name,
+                                tint = if (section == item) Accent else Muted,
+                            )
+                        },
+                        label = {
+                            Text(
+                                stringResource(
+                                    when (item) {
+                                        CerberusSection.Home -> R.string.cerberus_home
+                                        CerberusSection.Explore -> R.string.cerberus_explore
+                                        CerberusSection.Library -> R.string.cerberus_library
+                                        else -> R.string.cerberus_downloads
+                                    },
+                                ),
+                                color = Paper,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             notice?.let { Text(it, color = Accent) }
             if (busy) CircularProgressIndicator(color = Accent)
             when (section) {
@@ -172,6 +214,7 @@ fun CerberusShell(
                     Text(stringResource(R.string.sources_title))
                 }
             }
+        }
         }
     }
 }
@@ -270,6 +313,11 @@ private fun DownloadsPane() {
         Column(Modifier.fillMaxWidth().background(Panel).padding(12.dp)) {
             Text(job.name, color = Paper)
             Text("${job.state} · ${job.downloadedBytes}/${job.totalBytes}", color = Muted)
+            LinearProgressIndicator(
+                progress = { if (job.totalBytes > 0) job.downloadedBytes.toFloat() / job.totalBytes else 0f },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                color = Accent,
+            )
             Row {
                 TextButton(onClick = {
                     TorrentService.command(context, TorrentService.ACTION_PAUSE, job.id)

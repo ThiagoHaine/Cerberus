@@ -19,7 +19,17 @@ class TorrentEngine internal constructor(
         catalogueIdentity: String? = null,
         totalBytes: Long = 0,
     ): TorrentJob {
-        val hash = TorrentUri.infoHash(uri)
+        val localUri = try {
+            if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                val (incoming, _) = directories("incoming")
+                TorrentFiles.materialize(uri, java.io.File(incoming))
+            } else {
+                uri
+            }
+        } catch (error: Exception) {
+            throw TorrentException.InvalidUri(uri)
+        }
+        val hash = TorrentUri.infoHash(localUri)
         TorrentUri.requireSpace(totalBytes, availableBytes())
         dao.byHash(hash)?.toModel()?.let { existing ->
             if (existing.state != TorrentState.CANCELLED && existing.state != TorrentState.FAILED) return existing
@@ -29,7 +39,7 @@ class TorrentEngine internal constructor(
             id = 0,
             infoHash = hash,
             name = name,
-            uri = uri,
+            uri = localUri,
             saveDir = saveDir,
             resumePath = resumePath,
             state = TorrentState.QUEUED,
