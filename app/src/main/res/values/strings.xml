@@ -3693,4 +3693,6 @@
     <string name="cerberus_downloads_error">Downloads could not be read.</string>
     <string name="cerberus_pause">Pause</string>
     <string name="cerberus_resume">Resume</string>
+    <string name="cerberus_save">Save to library</string>
+    <string name="cerberus_saved">Saved to the library.</string>
 </resources>

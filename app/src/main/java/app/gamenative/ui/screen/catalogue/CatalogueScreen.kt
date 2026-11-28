@@ -37,6 +37,7 @@ import app.gamenative.R
 import app.gamenative.catalogue.CatalogueException
 import app.gamenative.catalogue.CatalogueGame
 import app.gamenative.catalogue.CatalogueRepository
+import app.gamenative.library.LibraryRepository
 import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceRepository
 import com.skydoves.landscapist.ImageOptions
@@ -73,7 +74,13 @@ fun CatalogueScreen(onBack: () -> Unit) {
         }
         val open = selected
         if (open != null) {
-            CatalogueDetail(open, options)
+            CatalogueDetail(open, options, onSave = {
+                scope.launch {
+                    LibraryRepository.create(context).addCatalogue(open.identity, open.name, open.headerUrl)
+                    message = context.getString(R.string.cerberus_saved)
+                }
+            })
+            message?.let { Text(it) }
             return
         }
         OutlinedTextField(
@@ -182,7 +189,7 @@ fun CatalogueScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun CatalogueDetail(game: CatalogueGame, options: List<SourceCandidate>) {
+private fun CatalogueDetail(game: CatalogueGame, options: List<SourceCandidate>, onSave: () -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             game.headerUrl?.let { url ->
@@ -194,6 +201,7 @@ private fun CatalogueDetail(game: CatalogueGame, options: List<SourceCandidate>)
             }
             Text(game.name, style = MaterialTheme.typography.headlineSmall)
             Text(game.identity, style = MaterialTheme.typography.labelMedium)
+            Button(onClick = onSave) { Text(stringResource(R.string.cerberus_save)) }
             if (game.genres.isNotEmpty()) {
                 Text(game.genres.joinToString(" · "))
             }

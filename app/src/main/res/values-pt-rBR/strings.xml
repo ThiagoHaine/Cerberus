@@ -3437,4 +3437,6 @@
     <string name="cerberus_downloads_error">Não foi possível ler os downloads.</string>
     <string name="cerberus_pause">Pausar</string>
     <string name="cerberus_resume">Retomar</string>
+    <string name="cerberus_save">Guardar na biblioteca</string>
+    <string name="cerberus_saved">Guardado na biblioteca.</string>
 </resources>
