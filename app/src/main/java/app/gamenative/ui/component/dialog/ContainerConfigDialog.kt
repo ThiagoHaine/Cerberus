@@ -99,6 +99,7 @@ import app.gamenative.ui.theme.ThemedDropdownMenuItem
 import app.gamenative.ui.theme.ThemedExposedDropdownMenu
 import app.gamenative.ui.theme.hasMenuFocusFill
 import app.gamenative.ui.util.SnackbarManager
+import timber.log.Timber
 import app.gamenative.ui.component.dialog.state.MessageDialogState
 import app.gamenative.ui.component.settings.SettingsCPUList
 import app.gamenative.ui.component.settings.SettingsCenteredLabel
@@ -116,8 +117,6 @@ import app.gamenative.utils.ManifestContentTypes
 import app.gamenative.utils.ManifestData
 import app.gamenative.utils.ManifestEntry
 import app.gamenative.utils.ManifestInstaller
-import app.gamenative.service.SteamService
-import app.gamenative.service.download.SteamDownloadMode
 import app.gamenative.utils.ManifestComponentHelper.VersionOptionList
 import app.gamenative.utils.ManifestRepository
 import app.gamenative.utils.PaddingUtils
@@ -689,38 +688,8 @@ fun ContainerConfigDialog(
             )
 
         fun launchSteamAppDownload(appId: Int, label: String, onDownloaded: () -> Unit) {
-            if (manifestInstallInProgress) return
-            val downloadInfo = SteamService.downloadApp(appId, SteamDownloadMode.UPDATE) ?: run {
-                onDownloaded()
-                return
-            }
-            manifestInstallInProgress = true
-            showManifestDownloadDialog = true
-            manifestDownloadProgress = downloadInfo.getProgress().coerceIn(0f, 1f)
-            manifestDownloadLabel = label
-            SnackbarManager.show(context.getString(R.string.manifest_downloading_item, label))
-
-            val progressListener: (Float) -> Unit = { progress ->
-                installScope.launch(Dispatchers.Main.immediate) {
-                    manifestDownloadProgress = progress.coerceIn(0f, 1f)
-                }
-            }
-            downloadInfo.addProgressListener(progressListener)
-
-            installScope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        downloadInfo.awaitCompletion(timeoutMs = 7L * 24L * 60L * 60L * 1000L)
-                    }
-                    onDownloaded()
-                } finally {
-                    downloadInfo.removeProgressListener(progressListener)
-                    manifestInstallInProgress = false
-                    showManifestDownloadDialog = false
-                    manifestDownloadProgress = -1f
-                    manifestDownloadLabel = ""
-                }
-            }
+            Timber.w("Store app download is not available: %s (%d)", label, appId)
+            SnackbarManager.show(context.getString(R.string.launch_dependency_failed_title))
         }
         // Vortek/Adreno graphics driver config (vkMaxVersion, imageCacheSize, exposedDeviceExtensions)
         val vkMaxVersionIndexRef = rememberSaveable { mutableIntStateOf(3) }
@@ -1136,7 +1105,6 @@ fun ContainerConfigDialog(
 
         val folderPicker = rememberCustomGameFolderPicker(
             onPathSelected = { path ->
-                SteamService.keepAlive = false
                 val letter = pendingDriveLetter.uppercase(Locale.ENGLISH)
                 if (letter.isBlank()) {
                     SnackbarManager.show(context.getString(R.string.container_config_drive_letter_missing))
@@ -1167,11 +1135,9 @@ fun ContainerConfigDialog(
                 pendingDriveLetter = ""
             },
             onFailure = { message ->
-                SteamService.keepAlive = false
                 SnackbarManager.show(message)
             },
             onCancel = {
-                SteamService.keepAlive = false
             },
         )
 
@@ -1334,7 +1300,6 @@ fun ContainerConfigDialog(
             launchFolderPicker = {
                 showAddDriveDialogRef.value = false
                 pendingDriveLetterRef.value = selectedDriveLetterRef.value
-                SteamService.keepAlive = true
                 folderPicker.launchPicker()
             },
             getVersionsForDriver = { getVersionsForDriver() },

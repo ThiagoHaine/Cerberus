@@ -1,7 +1,6 @@
 package app.gamenative.data
 
 import app.gamenative.enums.PathType
-import app.gamenative.utils.SteamUtils
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.io.path.pathString
@@ -29,12 +28,12 @@ data class UserFileInfo(
                 cloudPath.isBlank() || cloudPath == "." -> ""
                 else -> cloudPath.replace("\\", "/").removeSuffix("/.")
             }
-            return SteamUtils.substituteSteamIdPlaceholders(Paths.get("%${cloudRoot.name}%$pathForPrefix").pathString)
+            return keepPath(Paths.get("%${cloudRoot.name}%$pathForPrefix").pathString)
         }
 
     // Bare placeholder (%GameInstall%) expects no slash before filename; path with folder uses Paths.get.
     val prefixPath: String
-        get() = SteamUtils.substituteSteamIdPlaceholders(
+        get() = keepPath(
             when {
                 cloudPath.isBlank() || cloudPath == "." -> "$prefix$filename"
                 else -> Paths.get(prefix, filename).pathString
@@ -42,9 +41,11 @@ data class UserFileInfo(
         )
 
     val substitutedPath: String
-        get() = SteamUtils.substituteSteamIdPlaceholders(path).replace("\\", File.separator)
+        get() = keepPath(path).replace("\\", File.separator)
 
     fun getAbsPath(prefixToPath: (String) -> String): Path {
         return Paths.get(prefixToPath(root.toString()), substitutedPath, filename)
     }
 }
+
+private fun keepPath(value: String): String = value

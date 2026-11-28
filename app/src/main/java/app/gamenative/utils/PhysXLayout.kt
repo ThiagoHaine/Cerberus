@@ -1,7 +1,6 @@
 package app.gamenative.utils
 
 import app.gamenative.data.GameSource
-import app.gamenative.service.SteamService
 import com.winlator.container.Container
 import com.winlator.core.WineRegistryEditor
 import java.io.File
@@ -127,14 +126,10 @@ object PhysXLayout {
         try {
             val gameDir = PreInstallSteps.getGameDir(container)?.takeIf { it.isDirectory } ?: return
             val source = runCatching { ContainerUtils.extractGameSourceFromContainerId(container.id) }.getOrNull()
-            val installScript = if (source == GameSource.STEAM) {
-                runCatching { SteamService.getAppInfoOf(ContainerUtils.extractGameIdFromContainerId(container.id))?.installScript }.getOrNull()
-            } else {
-                null
-            }
+            val installScript: String? = null
             if (!hasInstaller(candidateInstallers(source, gameDir, installScript))) return
             val current = container.winComponents.orEmpty()
-            val merged = SteamRedistDepots.mergeComponents(current, setOf(COMPONENT))
+            val merged = mergeWinComponents(current, setOf(COMPONENT))
             if (merged == current) return
             Timber.i("PhysX redistributable found in ${gameDir.absolutePath}, enabling wincomponents: $merged")
             container.winComponents = merged
@@ -143,4 +138,12 @@ object PhysXLayout {
             Timber.e(e, "Failed to enable PhysX for ${container.id}")
         }
     }
+}
+
+private fun mergeWinComponents(winComponents: String, required: Set<String>): String {
+    val entries = winComponents.split(",").filter { it.isNotBlank() }
+    val present = entries.mapTo(hashSetOf()) { it.substringBefore("=") }
+    val added = required.filter { it !in present }.map { "$it=1" }
+    if (added.isEmpty()) return winComponents
+    return (entries + added).joinToString(",")
 }

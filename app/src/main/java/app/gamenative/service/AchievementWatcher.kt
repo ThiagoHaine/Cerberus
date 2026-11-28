@@ -127,25 +127,8 @@ class AchievementWatcher(
             return
         }
 
-        if (!SteamService.isConnected) {
-            Timber.tag("achievements").w("Not connected to Steam, skipping real-time achievement upload for appId=$appId")
-            SteamService.instance?.addPendingSyncApp(appId)
-            return
-        }
-
-        // Get unlocked and stats
-        val (allUnlocked, gseStatsDir) = SteamService.collectGseUnlocksAndStats(watchDirs)
-
-        val newToUpload = allUnlocked.keys - uploadedNames
-
-        Timber.tag("achievements").d("Real-time uploading ${newToUpload.size} new achievements (${allUnlocked.size} total) for appId=$appId")
-        val result = SteamService.storeAchievementUnlocks(appId, configDirectory, allUnlocked, gseStatsDir ?: watchDirs.first().resolve("stats"))
-        result.onSuccess {
-            uploadedNames.addAll(allUnlocked.keys)
-            Timber.tag("achievements").i("Real-time achievement upload succeeded for appId=$appId")
-        }.onFailure { e ->
-            Timber.tag("achievements").e(e, "Real-time achievement upload failed for appId=$appId, will retry on next unlock or at exit")
-        }
+        Timber.tag("achievements").i("Store achievement upload is not available in this build for appId=$appId")
+        return
     }
 
     companion object {

@@ -3,7 +3,6 @@ package app.gamenative.ui.screen.support
 import android.content.Context
 import app.gamenative.api.SupportFilesRequest
 import app.gamenative.data.GameSource
-import app.gamenative.service.SteamService
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.CustomGameScanner
 import com.winlator.xenvironment.ImageFs
@@ -22,7 +21,6 @@ object SupportGameFiles {
 
     fun installRoot(context: Context, appId: String): File? {
         val path = when (ContainerUtils.extractGameSourceFromContainerId(appId)) {
-            GameSource.STEAM -> SteamService.getAppDirPath(ContainerUtils.extractGameIdFromContainerId(appId))
             GameSource.CUSTOM_GAME -> CustomGameScanner.getFolderPathFromAppId(appId)
             else -> if (ContainerUtils.hasContainer(context, appId)) {
                 ContainerUtils.getADrivePath(ContainerUtils.getContainer(context, appId).drives)

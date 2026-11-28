@@ -1,39 +1,13 @@
 package app.gamenative.utils
 
-import app.gamenative.data.libraryAppId
-import app.gamenative.data.gameSource
-import app.gamenative.service.store.StoreGames
 import android.content.Context
-import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
-import app.gamenative.data.SteamApp
-import app.gamenative.data.AppInfo
-import app.gamenative.db.dao.AmazonGameDao
-import app.gamenative.db.dao.AppInfoDao
-import app.gamenative.db.dao.EpicGameDao
-import app.gamenative.db.dao.GOGGameDao
-import app.gamenative.db.dao.SteamAppDao
-import app.gamenative.enums.AppType
-import app.gamenative.enums.OSArch
-import app.gamenative.events.AndroidEvent
 import app.gamenative.inputcontrols.ControlProfileService
-import app.gamenative.service.DownloadService
-import app.gamenative.service.SteamService
-import app.gamenative.service.amazon.AmazonConstants
-import app.gamenative.service.amazon.AmazonService
-import app.gamenative.service.epic.EpicConstants
-import app.gamenative.service.epic.EpicService
-import app.gamenative.service.gog.GOGConstants
-import app.gamenative.service.gog.GOGService
 import com.winlator.core.FileUtils
 import com.winlator.xenvironment.ImageFs
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
-import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -45,16 +19,6 @@ import org.json.JSONObject
 import timber.log.Timber
 
 object ContainerStorageManager {
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface StorageManagerDaoEntryPoint {
-        fun steamAppDao(): SteamAppDao
-        fun appInfoDao(): AppInfoDao
-        fun gogGameDao(): GOGGameDao
-        fun epicGameDao(): EpicGameDao
-        fun amazonGameDao(): AmazonGameDao
-    }
-
     enum class Status {
         READY,
         NO_CONTAINER,
@@ -160,11 +124,7 @@ object ContainerStorageManager {
         val dirs = homeDir.listFiles()
             ?.filter { it.isDirectory && it.name.startsWith(prefix) }
             .orEmpty()
-        val entryPoint = EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            StorageManagerDaoEntryPoint::class.java,
-        )
-        val installedGames = loadInstalledGames(context, entryPoint)
+        val installedGames = loadInstalledGames(context)
         val claimedInstallPaths = installedGames.values
             .mapNotNull { it.installPath?.let(::normalizePath) }
             .toSet()
@@ -271,48 +231,11 @@ object ContainerStorageManager {
             )
         }
 
-        val entryPoint = EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            StorageManagerDaoEntryPoint::class.java,
-        )
-
-        val steamGameId = if (gameSource == GameSource.STEAM) {
-            extractGameId(normalizedContainerId)
-                ?: return@withContext Result.failure(IllegalArgumentException("Invalid Steam game id"))
-        } else {
-            null
+        if (gameSource != GameSource.CUSTOM_GAME) {
+            return@withContext Result.failure(
+                UnsupportedOperationException("This build only manages a local Windows game"),
+            )
         }
-        val gogGame = if (gameSource == GameSource.GOG) {
-            val gameId = extractGameId(normalizedContainerId)?.toString()
-                ?: return@withContext Result.failure(IllegalArgumentException("Invalid GOG game id"))
-            entryPoint.gogGameDao().getById(gameId)
-                ?: return@withContext Result.failure(IllegalStateException("GOG game not found in database"))
-        } else {
-            null
-        }
-        val epicGame = if (gameSource == GameSource.EPIC) {
-            val gameId = extractGameId(normalizedContainerId)
-                ?: return@withContext Result.failure(IllegalArgumentException("Invalid Epic game id"))
-            entryPoint.epicGameDao().getById(gameId)
-                ?: return@withContext Result.failure(IllegalStateException("Epic game not found in database"))
-        } else {
-            null
-        }
-        val amazonGame = if (gameSource == GameSource.AMAZON) {
-            val gameId = extractGameId(normalizedContainerId)
-                ?: return@withContext Result.failure(IllegalArgumentException("Invalid Amazon game id"))
-            entryPoint.amazonGameDao().getByAppId(gameId)
-                ?: return@withContext Result.failure(IllegalStateException("Amazon game not found in database"))
-        } else {
-            null
-        }
-
-        Timber.tag("ContainerStorageManager").i(
-            "Moving game %s from %s to %s",
-            entry.containerId,
-            sourceDir.absolutePath,
-            targetDir.absolutePath,
-        )
 
         val moveResult = StorageUtils.moveDirectory(
             sourceDir = sourceDir.absolutePath,
@@ -321,72 +244,6 @@ object ContainerStorageManager {
         )
         if (moveResult.isFailure) {
             return@withContext moveResult
-        }
-
-        val installSize = entry.gameInstallSizeBytes ?: StorageUtils.getFolderSize(targetDir.absolutePath)
-        when (gameSource) {
-            GameSource.STEAM -> {
-                steamGameId?.let { PluviaApp.events.emitJava(AndroidEvent.LibraryInstallStatusChanged(it, GameSource.STEAM)) }
-            }
-
-            GameSource.GOG -> {
-                gogGame?.let {
-                    entryPoint.gogGameDao().update(it.copy(installPath = targetDir.absolutePath, installSize = installSize))
-                }
-            }
-
-            GameSource.EPIC -> {
-                epicGame?.let {
-                    entryPoint.epicGameDao().update(it.copy(installPath = targetDir.absolutePath, installSize = installSize))
-                }
-            }
-
-            GameSource.AMAZON -> {
-                amazonGame?.let {
-                    entryPoint.amazonGameDao().markAsInstalled(it.productId, targetDir.absolutePath, installSize, it.versionId)
-                }
-            }
-
-            GameSource.CUSTOM_GAME -> {
-                return@withContext Result.failure(UnsupportedOperationException("Custom games are not supported"))
-            }
-
-            else -> extractGameId(normalizedContainerId)?.let { StoreGames.updateInstallPath(it, targetDir.absolutePath) }
-        }
-
-        // WebViewContainer.installPath is baked at fingerprint time. left stale, the moved game fails to load
-        // and opt-in re-runs with a NEW slug, hence a NEW origin, and the user's saves appear reset.
-        // slug by appId, not store install path, so this doesn't depend on the store DB update landing first.
-        runCatching {
-            val containerConfig = File(
-                File(ImageFs.find(context).rootDir, "home"),
-                "${ImageFs.USER}-$normalizedContainerId/.container",
-            )
-            if (readConfig(containerConfig)?.optString("runtime") != com.winlator.container.Container.RUNTIME_WEBVIEW) {
-                return@runCatching
-            }
-            val slug = app.gamenative.html5.host.WebViewScreenViewModel.slugFromAppId(normalizedContainerId)
-            if (slug != null) {
-                val existing = app.gamenative.runtime.WebViewContainer.load(slug)
-                if (existing != null && existing.installPath != targetDir.absolutePath) {
-                    app.gamenative.runtime.WebViewContainer.save(
-                        slug,
-                        existing.copy(installPath = targetDir.absolutePath),
-                    )
-                    Timber.tag("ContainerStorageManager").i(
-                        "Updated html5 sidecar installPath: slug=%s old=%s new=%s",
-                        slug,
-                        existing.installPath,
-                        targetDir.absolutePath,
-                    )
-                }
-            }
-        }.onFailure {
-            Timber.tag("ContainerStorageManager").w(
-                it,
-                "Failed to update html5 sidecar installPath for %s — game will fail to launch in html5 path",
-                normalizedContainerId,
-            )
         }
 
         Timber.tag("ContainerStorageManager").i(
@@ -537,54 +394,17 @@ object ContainerStorageManager {
         )
 
         try {
-            val result = when (gameSource) {
-                GameSource.STEAM -> {
-                    val deleted = SteamService.deleteApp(gameId)
-                    if (!deleted) {
-                        Result.failure(Exception("Failed to uninstall Steam game"))
-                    } else {
-                        if (entry.hasContainer) {
-                            removeContainer(context, entry.containerId)
-                        }
-                        PluviaApp.events.emitJava(AndroidEvent.LibraryInstallStatusChanged(gameId, GameSource.STEAM))
-                        Result.success(Unit)
-                    }
+            val result = if (gameSource == GameSource.CUSTOM_GAME) {
+                if (entry.hasContainer) removeContainer(context, entry.containerId)
+                val folder = entry.installPath
+                if (!folder.isNullOrBlank()) {
+                    val manual = PrefManager.customGameManualFolders.toMutableSet()
+                    if (manual.remove(folder)) PrefManager.customGameManualFolders = manual
+                    CustomGameScanner.invalidateCache()
                 }
-
-                GameSource.GOG -> {
-                    val result = GOGService.deleteGame(
-                        context,
-                        LibraryItem(
-                            appId = normalizedContainerId,
-                            name = entry.displayName,
-                            gameSource = GameSource.GOG,
-                        ),
-                    )
-                    if (result.isSuccess && entry.hasContainer) removeContainer(context, entry.containerId)
-                    result
-                }
-
-                GameSource.EPIC -> {
-                    val result = EpicService.deleteGame(context, gameId)
-                    if (result.isSuccess && entry.hasContainer) removeContainer(context, entry.containerId)
-                    result
-                }
-
-                GameSource.AMAZON -> {
-                    val productId = AmazonService.getProductIdByAppId(gameId)
-                        ?: return@withContext Result.failure(Exception("Amazon product id not found"))
-                    val result = AmazonService.deleteGame(context, productId)
-                    if (result.isSuccess && entry.hasContainer) removeContainer(context, entry.containerId)
-                    result
-                }
-
-                GameSource.CUSTOM_GAME -> Result.failure(UnsupportedOperationException("Custom games are not supported"))
-
-                else -> {
-                    val result = StoreGames.uninstall(context, gameId)
-                    if (result.isSuccess && entry.hasContainer) removeContainer(context, entry.containerId)
-                    result
-                }
+                Result.success(Unit)
+            } else {
+                Result.failure(UnsupportedOperationException("This build only manages a local Windows game"))
             }
 
             if (result.isSuccess) {
@@ -604,102 +424,8 @@ object ContainerStorageManager {
         }
     }
 
-    private suspend fun loadInstalledGames(
-        context: Context,
-        entryPoint: StorageManagerDaoEntryPoint,
-    ): Map<String, InstalledGame> {
+    private suspend fun loadInstalledGames(context: Context): Map<String, InstalledGame> {
         val installedGames = linkedMapOf<String, InstalledGame>()
-
-        runCatching {
-            loadSteamInstalledGames(entryPoint.steamAppDao(), entryPoint.appInfoDao())
-        }.onSuccess { games ->
-            games.forEach { installedGames[it.appId] = it }
-        }.onFailure { e ->
-            Timber.tag("ContainerStorageManager").w(e, "Failed to load installed Steam games")
-        }
-
-        runCatching {
-            entryPoint.gogGameDao().getAllAsList()
-                .asSequence()
-                .filter { it.isInstalled && it.installPath.isNotBlank() }
-                .mapNotNull { game ->
-                    val installDir = File(game.installPath)
-                    if (!installDir.exists()) return@mapNotNull null
-                    InstalledGame(
-                        appId = "${GameSource.GOG.name}_${game.id}",
-                        displayName = game.title.ifBlank { game.id },
-                        gameSource = GameSource.GOG,
-                        installPath = installDir.absolutePath,
-                        iconUrl = game.iconUrl.ifEmpty { game.imageUrl },
-                        installSizeBytes = game.installSize.takeIf { it > 0L },
-                    )
-                }
-                .toList()
-        }.onSuccess { games ->
-            games.forEach { installedGames[it.appId] = it }
-        }.onFailure { e ->
-            Timber.tag("ContainerStorageManager").w(e, "Failed to load installed GOG games")
-        }
-
-        runCatching {
-            entryPoint.epicGameDao().getAllAsList()
-                .asSequence()
-                .filter { it.isInstalled && it.installPath.isNotBlank() }
-                .mapNotNull { game ->
-                    val installDir = File(game.installPath)
-                    if (!installDir.exists()) return@mapNotNull null
-                    InstalledGame(
-                        appId = "${GameSource.EPIC.name}_${game.id}",
-                        displayName = game.title.ifBlank { game.appName.ifBlank { game.id.toString() } },
-                        gameSource = GameSource.EPIC,
-                        installPath = installDir.absolutePath,
-                        iconUrl = game.iconUrl,
-                        installSizeBytes = game.installSize.takeIf { it > 0L },
-                    )
-                }
-                .toList()
-        }.onSuccess { games ->
-            games.forEach { installedGames[it.appId] = it }
-        }.onFailure { e ->
-            Timber.tag("ContainerStorageManager").w(e, "Failed to load installed Epic games")
-        }
-
-        runCatching {
-            entryPoint.amazonGameDao().getAllAsList()
-                .asSequence()
-                .filter { it.isInstalled && it.installPath.isNotBlank() }
-                .mapNotNull { game ->
-                    val installDir = File(game.installPath)
-                    if (!installDir.exists()) return@mapNotNull null
-                    InstalledGame(
-                        appId = "${GameSource.AMAZON.name}_${game.appId}",
-                        displayName = game.title.ifBlank { game.productId },
-                        gameSource = GameSource.AMAZON,
-                        installPath = installDir.absolutePath,
-                        iconUrl = game.artUrl,
-                        installSizeBytes = game.installSize.takeIf { it > 0L },
-                    )
-                }
-                .toList()
-        }.onSuccess { games ->
-            games.forEach { installedGames[it.appId] = it }
-        }.onFailure { e ->
-            Timber.tag("ContainerStorageManager").w(e, "Failed to load installed Amazon games")
-        }
-
-        StoreGames.all.value
-            .filter { it.isInstalled && it.installPath.isNotBlank() && File(it.installPath).exists() }
-            .forEach { game ->
-                installedGames[game.libraryAppId()] = InstalledGame(
-                    appId = game.libraryAppId(),
-                    displayName = game.title.ifBlank { game.productId },
-                    gameSource = game.gameSource(),
-                    installPath = File(game.installPath).absolutePath,
-                    iconUrl = game.iconUrl,
-                    installSizeBytes = game.installSize.takeIf { it > 0L },
-                )
-            }
-
         runCatching {
             CustomGameScanner.scanAsLibraryItems(query = "")
                 .mapNotNull { item ->
@@ -716,86 +442,10 @@ object ContainerStorageManager {
                 }
         }.onSuccess { games ->
             games.forEach { installedGames[it.appId] = it }
-        }.onFailure { e ->
-            Timber.tag("ContainerStorageManager").w(e, "Failed to load installed Custom games")
+        }.onFailure { err ->
+            Timber.tag("ContainerStorageManager").w(err, "Failed to load installed Custom games")
         }
-
         return installedGames
-    }
-
-    private suspend fun loadSteamInstalledGames(steamAppDao: SteamAppDao, appInfoDao: AppInfoDao): List<InstalledGame> {
-        val appInfosById = appInfoDao.getAll().associateBy { it.id }
-        val recoveredAppInfos = mutableListOf<AppInfo>()
-
-        val ownerByPath = steamAppDao.getAllOwnedAppsAsList()
-            .mapNotNull { app -> resolveSteamInstallPath(app)?.let { app to it } }
-            .groupBy { (_, path) -> normalizePath(path) }
-            .mapValues { (_, group) ->
-                group.minWith(
-                    compareBy(
-                        { (app, _) -> if (app.type == AppType.game) 0 else 1 },
-                        { (app, _) -> if (appInfosById[app.id]?.downloadedDepots?.isNotEmpty() == true) 0 else 1 },
-                        { (app, _) -> app.id },
-                    ),
-                )
-            }
-
-        val installedGames = ownerByPath.values.map { (app, installPath) ->
-            val appInfo = appInfosById[app.id]
-            val installSizeBytes = estimateSteamInstallSize(app)
-                ?: appInfo?.recoveredInstallSizeBytes?.takeIf { it > 0L }
-                ?: getDirectorySizeIfPresent(installPath)?.also { recoveredSizeBytes ->
-                    buildRecoveredSteamInstallSizeAppInfo(appInfo, app.id, recoveredSizeBytes)?.let { updatedAppInfo ->
-                        recoveredAppInfos += updatedAppInfo
-                    }
-                    Timber.tag("ContainerStorageManager").i(
-                        "Recovered and cached on-disk Steam size for %s (%s) because installed depot metadata is unavailable",
-                        app.id,
-                        installPath,
-                    )
-                }
-            InstalledGame(
-                appId = "${GameSource.STEAM.name}_${app.id}",
-                displayName = app.name.ifBlank { app.id.toString() },
-                gameSource = GameSource.STEAM,
-                installPath = installPath,
-                iconUrl = app.clientIconUrl.takeIf { app.clientIconHash.isNotEmpty() }.orEmpty(),
-                installSizeBytes = installSizeBytes,
-            )
-        }
-
-        if (recoveredAppInfos.isNotEmpty()) {
-            appInfoDao.insertAll(recoveredAppInfos)
-        }
-
-        return installedGames
-    }
-
-    private fun resolveSteamInstallPath(app: SteamApp): String? {
-        val installNames = listOf(
-            SteamService.getAppDirName(app),
-            app.name,
-        )
-            .filter { SteamService.isSafeAppDirName(it) }
-            .distinct()
-
-        if (installNames.isEmpty()) return null
-
-        val searchRoots = buildList {
-            add(SteamService.internalAppInstallPath)
-            add(SteamService.externalAppInstallPath)
-            addAll(
-                DownloadService.externalVolumePaths.map { volumePath ->
-                    Paths.get(volumePath, "Steam", "steamapps", "common").toString()
-                },
-            )
-        }
-            .distinct()
-
-        return searchRoots.asSequence()
-            .flatMap { root -> installNames.asSequence().map { name -> File(root, name) } }
-            .firstOrNull { it.exists() && it.isDirectory }
-            ?.absolutePath
     }
 
     private suspend fun buildContainerEntry(
@@ -972,90 +622,18 @@ object ContainerStorageManager {
             !entry.installPath.isNullOrBlank()
     }
 
-    private fun resolveTargetInstallRoot(context: Context, gameSource: GameSource, target: MoveTarget): String? {
-        return when (gameSource) {
-            GameSource.STEAM -> when (target) {
-                MoveTarget.INTERNAL -> SteamService.internalAppInstallPath
-                MoveTarget.EXTERNAL -> SteamService.externalAppInstallPath
-            }
+    private fun resolveTargetInstallRoot(context: Context, gameSource: GameSource, target: MoveTarget): String? = null
 
-            GameSource.GOG -> when (target) {
-                MoveTarget.INTERNAL -> GOGConstants.internalGOGGamesPath
-                MoveTarget.EXTERNAL -> GOGConstants.externalGOGGamesPath
-            }
-
-            GameSource.EPIC -> when (target) {
-                MoveTarget.INTERNAL -> EpicConstants.internalEpicGamesPath(context)
-                MoveTarget.EXTERNAL -> EpicConstants.externalEpicGamesPath()
-            }
-
-            GameSource.AMAZON -> when (target) {
-                MoveTarget.INTERNAL -> AmazonConstants.internalAmazonGamesPath(context)
-                MoveTarget.EXTERNAL -> AmazonConstants.externalAmazonGamesPath()
-            }
-
-            GameSource.CUSTOM_GAME -> null
-
-            else -> when (target) {
-                MoveTarget.INTERNAL -> StoreGames.internalRoot(context, gameSource).path
-                MoveTarget.EXTERNAL -> StoreGames.externalRoot(gameSource).path
-            }
-        }
-    }
-
-    /**
-     * True when [installPath] resolves to a removable/external volume. Defaults to
-     * false on any resolution failure so callers fall back to internal-storage behavior.
-     */
     fun isOnExternalStorage(context: Context, gameSource: GameSource, installPath: String): Boolean =
         runCatching { getStorageLocation(context, gameSource, installPath) == StorageLocation.EXTERNAL }
             .getOrDefault(false)
 
     fun getStorageLocation(context: Context, gameSource: GameSource, installPath: String): StorageLocation {
         val normalizedPath = normalizePath(installPath)
-
-        val internalRoots = when (gameSource) {
-            GameSource.STEAM -> listOf(SteamService.internalAppInstallPath)
-            GameSource.GOG -> listOf(GOGConstants.internalGOGGamesPath)
-            GameSource.EPIC -> listOf(EpicConstants.internalEpicGamesPath(context))
-            GameSource.AMAZON -> listOf(AmazonConstants.internalAmazonGamesPath(context))
-            GameSource.CUSTOM_GAME -> emptyList()
-            else -> listOf(StoreGames.internalRoot(context, gameSource).path)
-        }
-
-        if (internalRoots.any { root -> isPathWithin(normalizedPath, root) }) {
-            return StorageLocation.INTERNAL
-        }
-
-        val externalRoots = buildList {
-            when (gameSource) {
-                GameSource.STEAM -> {
-                    if (PrefManager.externalStoragePath.isNotBlank()) {
-                        add(SteamService.externalAppInstallPath)
-                    }
-                    addAll(
-                        DownloadService.externalVolumePaths.map { volumePath ->
-                            Paths.get(volumePath, "Steam", "steamapps", "common").toString()
-                        },
-                    )
-                }
-
-                GameSource.GOG -> if (PrefManager.externalStoragePath.isNotBlank()) add(GOGConstants.externalGOGGamesPath)
-                GameSource.EPIC -> if (PrefManager.externalStoragePath.isNotBlank()) add(EpicConstants.externalEpicGamesPath())
-                GameSource.AMAZON -> if (PrefManager.externalStoragePath.isNotBlank()) add(AmazonConstants.externalAmazonGamesPath())
-                GameSource.CUSTOM_GAME -> Unit
-                else -> if (PrefManager.externalStoragePath.isNotBlank()) add(StoreGames.externalRoot(gameSource).path)
-            }
-
-            inferExternalInstallRoot(gameSource, normalizedPath)?.let(::add)
-        }
-            .filter { it.isNotBlank() }
-            .distinct()
-
-        if (externalRoots.any { root -> isPathWithin(normalizedPath, root) }) {
-            return StorageLocation.EXTERNAL
-        }
-
+        val internalRoot = context.filesDir.absolutePath
+        if (isPathWithin(normalizedPath, internalRoot)) return StorageLocation.INTERNAL
+        val external = PrefManager.externalStoragePath
+        if (external.isNotBlank() && isPathWithin(normalizedPath, external)) return StorageLocation.EXTERNAL
         return StorageLocation.UNKNOWN
     }
 
@@ -1108,33 +686,10 @@ object ContainerStorageManager {
         return persistedSize?.takeIf { it > 0L }
     }
 
-    private fun estimateSteamInstallSize(app: SteamApp): Long? {
-        val installedDepotIds = SteamService.getInstalledDepotsOf(app.id).orEmpty().toSet()
-        if (installedDepotIds.isEmpty()) return null
-
-        return app.depots.values
-            .filter { depot -> installedDepotIds.contains(depot.depotId) }
-            .sumOf { depot -> depot.manifests["public"]?.size ?: depot.manifests.values.firstOrNull()?.size ?: 0L }
-            .takeIf { it > 0L }
-    }
-
     private fun getDirectorySizeIfPresent(path: String): Long? {
         val dir = File(path)
         if (!dir.exists() || !dir.isDirectory) return null
         return getContainerDirectorySize(dir.toPath()).takeIf { it > 0L }
-    }
-
-    private fun buildRecoveredSteamInstallSizeAppInfo(
-        existingAppInfo: AppInfo?,
-        appId: Int,
-        recoveredSizeBytes: Long,
-    ): AppInfo? {
-        if (recoveredSizeBytes <= 0L || existingAppInfo?.recoveredInstallSizeBytes == recoveredSizeBytes) return null
-
-        return existingAppInfo?.copy(
-            isDownloaded = true,
-            recoveredInstallSizeBytes = recoveredSizeBytes,
-        )
     }
 
     private fun readConfig(configFile: File): JSONObject? {
@@ -1162,72 +717,20 @@ object ContainerStorageManager {
         gameId: Int,
         normalizedContainerId: String,
     ): ResolvedGame {
-        return when (gameSource) {
-            GameSource.STEAM -> {
-                val app = SteamService.getAppInfoOf(gameId)
-                ResolvedGame(
-                    name = app?.name,
-                    installPath = SteamService.getAppDirPath(gameId),
-                    iconUrl = app?.clientIconUrl?.takeIf { app.clientIconHash.isNotEmpty() }.orEmpty(),
-                    known = app != null,
-                )
-            }
-
-            GameSource.CUSTOM_GAME -> {
-                val folderPath = CustomGameScanner.getFolderPathFromAppId(normalizedContainerId)
-                ResolvedGame(
-                    name = folderPath?.let { File(it).name },
-                    installPath = folderPath,
-                    iconUrl = if (folderPath != null) {
-                        LibraryItem(appId = normalizedContainerId, gameSource = GameSource.CUSTOM_GAME).clientIconUrl
-                    } else {
-                        ""
-                    },
-                    known = folderPath != null,
-                )
-            }
-
-            GameSource.GOG -> {
-                val game = GOGService.getGOGGameOf(gameId.toString())
-                ResolvedGame(
-                    name = game?.title,
-                    installPath = game?.installPath,
-                    iconUrl = game?.iconUrl?.ifEmpty { game.imageUrl }.orEmpty(),
-                    known = game != null,
-                )
-            }
-
-            GameSource.EPIC -> {
-                val game = EpicService.getEpicGameOf(gameId)
-                ResolvedGame(
-                    name = game?.title,
-                    installPath = game?.installPath,
-                    iconUrl = game?.iconUrl.orEmpty(),
-                    known = game != null,
-                )
-            }
-
-            GameSource.AMAZON -> {
-                val productId = AmazonService.getProductIdByAppId(gameId)
-                val game = productId?.let { AmazonService.getAmazonGameOf(it) }
-                ResolvedGame(
-                    name = game?.title,
-                    installPath = game?.installPath,
-                    iconUrl = game?.artUrl.orEmpty(),
-                    known = game != null,
-                )
-            }
-
-            else -> {
-                val game = StoreGames.game(gameId)
-                ResolvedGame(
-                    name = game?.title,
-                    installPath = game?.installPath?.ifEmpty { null },
-                    iconUrl = game?.iconUrl.orEmpty(),
-                    known = game != null,
-                )
-            }
+        if (gameSource != GameSource.CUSTOM_GAME) {
+            return ResolvedGame(name = null, known = false)
         }
+        val folderPath = CustomGameScanner.getFolderPathFromAppId(normalizedContainerId)
+        return ResolvedGame(
+            name = folderPath?.let { File(it).name },
+            installPath = folderPath,
+            iconUrl = if (folderPath != null) {
+                LibraryItem(appId = normalizedContainerId, gameSource = GameSource.CUSTOM_GAME).clientIconUrl
+            } else {
+                ""
+            },
+            known = folderPath != null,
+        )
     }
 
     private fun relinkActiveSymlinkIfNeeded(homeDir: File, deletedContainerDir: File) {

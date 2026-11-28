@@ -1,8 +1,8 @@
 package app.gamenative.utils.launchdependencies
+import app.gamenative.service.RuntimeDownloads
 
 import android.content.Context
 import app.gamenative.data.GameSource
-import app.gamenative.service.SteamService
 import app.gamenative.utils.LOADING_PROGRESS_UNKNOWN
 import com.winlator.container.Container
 import com.winlator.core.TarCompressorUtils
@@ -54,10 +54,10 @@ object BionicDefaultProtonDependency : LaunchDependency {
             else -> return@coroutineScope
         }
 
-        if (!withContext(Dispatchers.IO) { SteamService.isFileInstallable(context, archiveName) }) {
+        if (!withContext(Dispatchers.IO) { RuntimeDownloads.isFileInstallable(context, archiveName) }) {
             callbacks.setLoadingMessage("Downloading $protonVersion")
             withContext(Dispatchers.IO) {
-                SteamService.downloadFile(
+                RuntimeDownloads.downloadFile(
                     onDownloadProgress = { callbacks.setLoadingProgress(it) },
                     parentScope = this@coroutineScope,
                     context = context,

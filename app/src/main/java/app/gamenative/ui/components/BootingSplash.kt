@@ -49,7 +49,6 @@ import app.gamenative.data.localizedLoseBody
 import app.gamenative.data.isPlayable
 import app.gamenative.utils.BootAdView
 import app.gamenative.utils.LaunchSkip
-import com.posthog.PostHog
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1000,16 +999,6 @@ private fun BootQuizCard(
     LaunchedEffect(resolved) {
         if (resolved) BootAdView.quizResolved(correct = won, timedOut = timedOut)
         if (resolved && PrefManager.usageAnalyticsEnabled) {
-            PostHog.capture(
-                event = "boot_quiz_answered",
-                properties = mapOf(
-                    "campaign_id" to ad.campaignId,
-                    "correct" to won,
-                    "timed_out" to timedOut,
-                    "answer_index" to (selected ?: -1),
-                    "time_left_ms" to remainingMs,
-                ),
-            )
         }
     }
 
@@ -1224,7 +1213,6 @@ private fun ProgressBar(
         }
     }
 }
-
 
 @Preview(name = "BootingSplash - Indeterminate")
 @Composable

@@ -9,7 +9,6 @@ import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.theme.ThemedAlertDialog
-import com.posthog.PostHog
 
 @Composable
 fun RecommendationDisclosureDialog(
@@ -19,7 +18,6 @@ fun RecommendationDisclosureDialog(
 ) {
     fun capture(event: String) {
         if (PrefManager.usageAnalyticsEnabled) {
-            PostHog.capture(event = event, properties = mapOf("source" to source))
         }
     }
     LaunchedEffect(Unit) {

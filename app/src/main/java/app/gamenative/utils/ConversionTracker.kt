@@ -4,7 +4,6 @@ import android.os.SystemClock
 import app.gamenative.PrefManager
 import app.gamenative.data.BootAdItem
 import app.gamenative.data.BootAdRepository
-import com.posthog.PostHog
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -60,20 +59,14 @@ object ConversionTracker {
         val props = properties.entries
             .filter { it.value != null }
             .associate { it.key to it.value!! }
-        runCatching { PostHog.capture(event = event, properties = props) }
+        runCatching {  }
             .onFailure { Timber.w(it, "Failed to capture %s", event) }
     }
 
     private fun capture(event: String, properties: MutableMap<String, Any>) {
         if (PrefManager.usageAnalyticsEnabled) {
-            PostHog.capture(event = event, properties = properties)
         } else {
             properties["\$process_person_profile"] = false
-            PostHog.capture(
-                event = event,
-                distinctId = UUID.randomUUID().toString(),
-                properties = properties,
-            )
         }
     }
 

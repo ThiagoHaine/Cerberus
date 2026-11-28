@@ -23,9 +23,9 @@ object IntentLaunchManager {
     private const val EXTRA_CONTAINER_CONFIG = "container_config"
     private const val EXTRA_EXEC_ARGS = "exec_args"
     private const val EXTRA_EXE = "exe"
-    private const val ACTION_LAUNCH_GAME = "app.gamenative.LAUNCH_GAME"
+    private const val ACTION_LAUNCH_GAME = "app.cerberus.LAUNCH_GAME"
     private const val ACTION_VIEW = "android.intent.action.VIEW"
-    private const val URI_SCHEME = "gamenative"
+    private const val URI_SCHEME = "cerberus"
     private const val URI_HOST = "run"
     private const val MAX_CONFIG_JSON_SIZE = 50000 // 50KB limit to prevent memory exhaustion
 

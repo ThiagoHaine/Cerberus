@@ -1,8 +1,8 @@
 package app.gamenative.utils.downloader
+import app.gamenative.service.RuntimeDownloads
 
 import android.content.Context
 import app.gamenative.BuildConfig
-import app.gamenative.service.SteamService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -76,7 +76,7 @@ object WinComponentDownloader {
         destFile.parentFile?.mkdirs()
 
         try {
-            SteamService.Companion.fetchFileWithFallback(
+            RuntimeDownloads.fetchFileWithFallback(
                 fileName = "wincomponents/$componentId.tzst",
                 dest = destFile,
                 context = context,

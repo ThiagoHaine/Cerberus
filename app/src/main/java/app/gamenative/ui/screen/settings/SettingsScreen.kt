@@ -172,15 +172,6 @@ private fun SettingsScreenContent(
                     SettingsGroupGameNativeAccount()
                 }
 
-                // Game launcher accounts section
-                SettingsSection(
-                    title = stringResource(R.string.settings_accounts_title),
-                    icon = Icons.Default.ManageAccounts,
-                    iconTint = PluviaTheme.colors.accentCyan,
-                ) {
-                    SettingsGroupAccounts()
-                }
-
                 // Performance section
                 SettingsSection(
                     title = stringResource(R.string.settings_performance_title),

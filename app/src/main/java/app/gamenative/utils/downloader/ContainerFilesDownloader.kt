@@ -1,8 +1,8 @@
 package app.gamenative.utils.downloader
+import app.gamenative.service.RuntimeDownloads
 
 import android.content.Context
 import app.gamenative.BuildConfig
-import app.gamenative.service.SteamService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -96,7 +96,7 @@ object ContainerFilesDownloader {
         cacheDir.mkdirs()
 
         try {
-            SteamService.fetchFileWithFallback(
+            RuntimeDownloads.fetchFileWithFallback(
                 fileName = "container_files/${component.name}",
                 dest = destFile,
                 context = context,

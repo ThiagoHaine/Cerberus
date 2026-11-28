@@ -4,7 +4,6 @@ import android.content.Context
 import app.gamenative.data.GameSource
 import app.gamenative.gamefixes.CabArchive
 import app.gamenative.gamefixes.LibarchiveCabEntryExtractor
-import app.gamenative.service.SteamService
 import com.winlator.container.Container
 import com.winlator.core.FileUtils
 import org.json.JSONObject
@@ -98,13 +97,7 @@ object RedistInstallerExtractor {
         contentKeys.clear()
     }
 
-    internal fun vcRuntimeVersionFor(fileVersions: Collection<Long>): SteamInstallScriptRegistry.VcRuntimeVersion? {
-        val major = FAMILY_MAJOR_VERSIONS.getValue(VC2022_FAMILY)
-        return fileVersions
-            .filter { (it ushr 48).toInt() == major }
-            .maxOrNull()
-            ?.let(SteamInstallScriptRegistry.VcRuntimeVersion::fromFileVersion)
-    }
+    internal fun vcRuntimeVersionFor(fileVersions: Collection<Long>): Long? = null
 
     /**
      * After vcrun2022 was placed (from a game installer or the hosted archive), raises the prefix's
@@ -117,8 +110,7 @@ object RedistInstallerExtractor {
                 .flatMap { dir -> VC_RUNTIME_DLLS.map { File(File(windowsDir, dir), it) } }
                 .filter { it.isFile }
                 .mapNotNull { PeVersionReader.read(it)?.fileVersion }
-            val version = vcRuntimeVersionFor(placed) ?: return
-            SteamInstallScriptRegistry.raiseVcRuntimeVersion(prefixDir, version)
+            if (vcRuntimeVersionFor(placed) == null) return
         } catch (e: Exception) {
             Timber.w(e, "Failed to record the VC runtime version")
         }
@@ -187,14 +179,7 @@ object RedistInstallerExtractor {
             .filter { it.isNotEmpty() }
             .map(::File)
         val usableGameDir = gameDir?.takeIf { it.isDirectory }
-        val fromSteps = if (usableGameDir != null && isSteam(container)) {
-            val scriptName = runCatching {
-                SteamService.getAppInfoOf(ContainerUtils.extractGameIdFromContainerId(container.id))?.installScript
-            }.getOrNull()
-            scriptStepInstallers(usableGameDir, scriptName)
-        } else {
-            emptyList()
-        }
+        val fromSteps = emptyList<File>()
         val fromLayout = usableGameDir?.let(::steamworksLayoutInstallers).orEmpty()
         if (listed.isNotEmpty()) Timber.d("Redistributable installers from container extra: $listed")
         if (fromSteps.isNotEmpty()) Timber.d("Redistributable installers from install scripts: $fromSteps")
@@ -202,8 +187,7 @@ object RedistInstallerExtractor {
         return expandInstallers(listed + fromSteps + fromLayout)
     }
 
-    fun scriptStepInstallers(gameDir: File, scriptName: String?): List<File> =
-        expandInstallers(SteamInstallScriptRegistry.runProcessSteps(gameDir, scriptName).mapNotNull { it.file })
+    fun scriptStepInstallers(gameDir: File, scriptName: String?): List<File> = emptyList()
 
     fun familiesOf(
         installers: List<File>,

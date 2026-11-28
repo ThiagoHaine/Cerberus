@@ -86,29 +86,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <!-- Nexus issues signed nxm:// links after a free user authorizes a file on the website. -->
-                <data android:scheme="nxm" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
                 <!-- Relay redirects here after the user links their Discord account. -->
                 <data
                     android:host="discord-linked"
-                    android:scheme="gamenative" />
+                    android:scheme="cerberus" />
             </intent-filter>
             <intent-filter>
-                <action android:name="app.gamenative.LAUNCH_GAME" />
+                <action android:name="app.cerberus.LAUNCH_GAME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="gamenative" android:host="run" />
+                <data android:scheme="cerberus" android:host="run" />
             </intent-filter>
 
             <!--Allows app window to be resized on Oculus Quest VR headsets-->
@@ -117,73 +108,6 @@
                 android:value="true" />
 
         </activity>
-
-        <!-- Nexus OAuth uses an external browser and returns only through this exact native redirect. -->
-        <activity
-            android:name=".ui.screen.auth.NexusOAuthCallbackActivity"
-            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode"
-            android:excludeFromRecents="true"
-            android:exported="true"
-            android:finishOnTaskLaunch="true"
-            android:launchMode="singleTop"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@style/Theme.Pluvia.OAuthCallback">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data
-                    android:host="oauth"
-                    android:path="/callback"
-                    android:scheme="app.gamenative" />
-            </intent-filter>
-        </activity>
-
-        <!-- GOG OAuth (in-app WebView; intercepts redirect for automatic code capture) -->
-        <activity
-            android:name=".ui.screen.auth.GOGOAuthActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Pluvia" />
-
-        <!-- EA OAuth (in-app WebView; intercepts the qrc:// redirect for automatic code capture) -->
-        <activity
-            android:name=".ui.screen.auth.EaOAuthActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Pluvia" />
-
-        <!-- Rockstar / Social Club sign-in (in-app WebView; the page needs a real browser
-             because it runs reCAPTCHA Enterprise and adds its own Castle token) -->
-        <activity
-            android:name=".ui.screen.auth.RockstarOAuthActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Pluvia" />
-
-        <!-- Ubisoft account sign-in (in-app WebView; the page handles two-factor and bot checks) -->
-        <activity
-            android:name=".ui.screen.auth.UbisoftOAuthActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Pluvia" />
-
-        <!-- EA account connections page, for linking Steam before a first launch -->
-        <activity
-            android:name=".ui.screen.auth.EaSteamLinkActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Pluvia" />
-
-        <!-- Epic OAuth (in-app WebView; intercepts redirect for automatic code capture) -->
-        <activity
-            android:name=".ui.screen.auth.EpicOAuthActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Pluvia" />
-
-        <!-- Amazon OAuth (in-app WebView; PKCE flow for Amazon Games auth) -->
-        <activity
-            android:name=".ui.screen.auth.AmazonOAuthActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Pluvia" />
 
         <!-- Launcher icon aliases to allow switching app icon at runtime -->
         <activity-alias
@@ -210,42 +134,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <service
-            android:name=".service.SteamService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".service.gog.GOGService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".service.epic.EpicService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".service.amazon.AmazonService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".service.store.StoreDownloadService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".service.NexusModImportService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
         <service
             android:name=".service.SupportReplyWatchService"
             android:enabled="true"

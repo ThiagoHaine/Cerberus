@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
-import app.gamenative.service.SteamService
 import com.winlator.contents.ContentProfile
 import com.winlator.contents.ContentsManager
 import kotlinx.coroutines.Dispatchers
@@ -164,7 +163,6 @@ fun ContentsManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                     isBusy = false
                 }
             }
-            SteamService.isImporting = false
         }
     }
 
@@ -187,7 +185,6 @@ fun ContentsManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 RingButton(
                     onClick = {
                         // Let users pick any file; manager validates supported archives
-                        SteamService.isImporting = true
                         importLauncher.launch(arrayOf("*/*"))
                     },
                     enabled = !isBusy,

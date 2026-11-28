@@ -1,13 +1,8 @@
 package app.gamenative.ui.screen.xserver
 
-import app.gamenative.service.store.StoreGames
 import android.content.Context
 import app.gamenative.R
 import app.gamenative.data.GameSource
-import app.gamenative.service.SteamService
-import app.gamenative.service.amazon.AmazonService
-import app.gamenative.service.epic.EpicService
-import app.gamenative.service.gog.GOGService
 import app.gamenative.utils.BootProgress
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.CustomGameScanner
@@ -29,18 +24,8 @@ object XAudioUtils {
         val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
         val appDirPath = try {
             when (gameSource) {
-                GameSource.STEAM -> {
-                    val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-                    SteamService.getAppDirPath(gameId)
-                }
-                GameSource.GOG -> GOGService.getInstallPath(appId)
-                GameSource.EPIC -> {
-                    val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-                    EpicService.getInstallPath(gameId)
-                }
-                GameSource.AMAZON -> AmazonService.getInstallPath(appId)
                 GameSource.CUSTOM_GAME -> CustomGameScanner.getFolderPathFromAppId(appId)
-                else -> StoreGames.installPath(ContainerUtils.extractGameIdFromContainerId(appId))
+                else -> null
             }
         } catch (e: Exception) {
             Timber.tag("XAudioUtils")

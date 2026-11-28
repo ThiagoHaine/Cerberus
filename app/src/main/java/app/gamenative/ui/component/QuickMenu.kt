@@ -588,7 +588,6 @@ fun QuickMenu(
     // sits at the dex verifier's register limit and any extra locals there
     // trip a VerifyError at class load (dex methods over 255 registers hit a
     // broken D8 codegen path).
-    val inviteMenu = remember(container?.id) { SteamInviteState.createIfAvailable(container) }
     var showGyroSettingsDialog by rememberSaveable(container?.id) { mutableStateOf(false) }
     var onScreenControllerSettingsProfile by remember(container?.id) {
         mutableStateOf<ControlsProfile?>(null)
@@ -614,7 +613,7 @@ fun QuickMenu(
                 isHtml5 && PrefManager.quickMenuLastTab in setOf(QuickMenuTab.EFFECTS, QuickMenuTab.TOOLS, QuickMenuTab.LSFG) ->
                     QuickMenuTab.CONTROLLER
                 PrefManager.quickMenuLastTab == QuickMenuTab.LSFG && !isLsfgAvailable -> QuickMenuTab.HUD
-                PrefManager.quickMenuLastTab == QuickMenuTab.INVITE && inviteMenu == null -> QuickMenuTab.HUD
+                PrefManager.quickMenuLastTab == QuickMenuTab.INVITE -> QuickMenuTab.HUD
                 PrefManager.quickMenuLastTab == QuickMenuTab.POWER -> QuickMenuTab.HUD
                 PrefManager.quickMenuLastTab == QuickMenuTab.IMMERSIVE && immersiveControls == null -> QuickMenuTab.HUD
                 PrefManager.quickMenuLastTab == QuickMenuTab.GAMESCOPE && !isGamescopeSession -> QuickMenuTab.HUD
@@ -656,19 +655,6 @@ fun QuickMenu(
     // The game's own "Invite friends" button reaches us as an engine callback the Steam host
     // captures. Open on the invite tab rather than drawing a separate panel, so controller focus
     // and back-to-dismiss behave like the rest of the menu.
-    if (inviteMenu != null) {
-        LaunchedEffect(inviteMenu) {
-            while (true) {
-                if (!isVisible && inviteMenu.consumeGameInviteRequest()) {
-                    selectedTab = QuickMenuTab.INVITE
-                    PrefManager.quickMenuLastTab = selectedTab
-                    SteamInviteState.openedForGameRequest = true
-                    onRequestOpen()
-                }
-                delay(1000)
-            }
-        }
-    }
     val powerItemFocusRequester = remember { FocusRequester() }
     val gamescopeScrollState = rememberScrollState()
     val gamescopeTabFocusRequester = remember { FocusRequester() }
@@ -693,13 +679,12 @@ fun QuickMenu(
 
     // Only the tabs actually shown in the rail, in on-screen order — mirrors the conditions each
     // QuickMenuTabButton below is gated on (isLsfgAvailable, a renderer being available, etc).
-    val availableTabs = remember(isLsfgAvailable, hasEffectsTab, immersiveControls, inviteMenu, isGamescopeSession, isHtml5) {
+    val availableTabs = remember(isLsfgAvailable, hasEffectsTab, immersiveControls, isGamescopeSession, isHtml5) {
         buildList {
             add(QuickMenuTab.HUD)
             if (!isHtml5) add(QuickMenuTab.POWER)
             if (isGamescopeSession) add(QuickMenuTab.GAMESCOPE)
             if (!isHtml5 && isLsfgAvailable) add(QuickMenuTab.LSFG)
-            if (inviteMenu != null) add(QuickMenuTab.INVITE)
             if (!isHtml5 && hasEffectsTab) add(QuickMenuTab.EFFECTS)
             add(QuickMenuTab.CONTROLLER)
             if (!isHtml5) add(QuickMenuTab.TOOLS)
@@ -943,20 +928,6 @@ fun QuickMenu(
                                         focusRequester = lsfgTabFocusRequester,
                                     )
                                 }
-                                if (inviteMenu != null) {
-                                    QuickMenuTabButton(
-                                        icon = Icons.Default.PersonAdd,
-                                        contentDescriptionResId = R.string.steam_invite_tab_title,
-                                        selected = selectedTab == QuickMenuTab.INVITE,
-                                        accentColor = PluviaTheme.colors.accentPurple,
-                                        onSelected = {
-                                            selectedTab = QuickMenuTab.INVITE
-                                            PrefManager.quickMenuLastTab = selectedTab
-                                        },
-                                        modifier = Modifier.width(56.dp),
-                                        focusRequester = inviteTabFocusRequester,
-                                    )
-                                }
                                 if (!isHtml5 && hasEffectsTab) {
                                     QuickMenuTabButton(
                                         icon = Icons.Default.AutoFixHigh,
@@ -1106,16 +1077,6 @@ fun QuickMenu(
                                             focusRequester = lsfgItemFocusRequester,
                                             modifier = Modifier.fillMaxSize(),
                                         )
-                                    }
-
-                                    QuickMenuTab.INVITE -> {
-                                        if (inviteMenu != null) {
-                                            SteamInviteQuickMenuTab(
-                                                state = inviteMenu,
-                                                focusRequester = inviteItemFocusRequester,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        }
                                     }
 
                                     QuickMenuTab.EFFECTS -> {
@@ -1362,7 +1323,6 @@ fun QuickMenu(
                     when (selectedTab) {
                         QuickMenuTab.HUD -> hudItemFocusRequester.requestFocus()
                         QuickMenuTab.LSFG -> lsfgItemFocusRequester.requestFocus()
-                        QuickMenuTab.INVITE -> inviteItemFocusRequester.requestFocus()
                         QuickMenuTab.EFFECTS -> effectsItemFocusRequester.requestFocus()
                         QuickMenuTab.POWER -> powerItemFocusRequester.requestFocus()
                         QuickMenuTab.GAMESCOPE -> gamescopeItemFocusRequester.requestFocus()
@@ -1378,66 +1338,6 @@ fun QuickMenu(
                 }
             }
             Timber.w("QuickMenu: requestFocus never succeeded for tab=%d after 3 attempts", selectedTab)
-        }
-    }
-}
-
-@Composable
-private fun SteamInviteQuickMenuTab(
-    state: SteamInviteState,
-    focusRequester: FocusRequester? = null,
-    modifier: Modifier = Modifier,
-) {
-    val scrollState = rememberScrollState()
-    val accentColor = PluviaTheme.colors.accentPurple
-    val scope = rememberCoroutineScope()
-
-    // Keep polling while the tab is up: a friend joining our lobby is the only signal Steam
-    // gives us that an invite was acted on, so the rows would otherwise go stale.
-    LaunchedEffect(Unit) {
-        state.refresh()
-        while (true) {
-            delay(3000)
-            state.refreshQuietly()
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .verticalScroll(scrollState)
-            .focusGroup(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        QuickMenuSectionHeader(
-            title = when {
-                state.isLoading -> stringResource(R.string.main_loading)
-                state.hostUnavailable -> stringResource(R.string.steam_invite_unavailable)
-                else -> stringResource(R.string.steam_invite_header, state.friends.size)
-            },
-            subtitle = state.lastError?.let { stringResource(it) },
-        )
-
-        state.friends.forEachIndexed { index, friend ->
-            QuickMenuDetailRow(
-                title = friend.name,
-                subtitle = stringResource(
-                    when {
-                        friend.inOurLobby -> R.string.steam_invite_joined
-                        friend.isJoinable -> R.string.steam_invite_joinable
-                        friend.steamId in state.inviteSent -> R.string.steam_invite_sent
-                        friend.isOnline -> R.string.steam_invite_online
-                        else -> R.string.steam_invite_offline
-                    },
-                ),
-                accentColor = accentColor,
-                onActivate = {
-                    scope.launch {
-                        // Someone already in this game gets joined, not invited.
-                        if (friend.isJoinable) state.join(friend) else state.invite(friend.steamId)
-                    }
-                },
-                focusRequester = if (index == 0) focusRequester else null,
-            )
         }
     }
 }

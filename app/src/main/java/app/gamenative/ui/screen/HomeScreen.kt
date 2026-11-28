@@ -19,7 +19,6 @@ import app.gamenative.ui.component.barBlurSource
 import app.gamenative.ui.component.rememberBarBlurState
 import app.gamenative.ui.enums.HomeDestination
 import app.gamenative.ui.model.HomeViewModel
-import app.gamenative.ui.screen.downloads.HomeDownloadsScreen
 import app.gamenative.ui.screen.library.HomeLibraryScreen
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.theme.ThemeBackdrop
@@ -64,13 +63,7 @@ fun HomeScreen(
                 isOffline = isOffline,
                 isSteamConnected = isSteamConnected,
             )
-            HomeDestination.Downloads -> HomeDownloadsScreen(
-                onBack = { viewModel.onDestination(HomeDestination.Library) },
-                onClickPlay = onClickPlay,
-                onTestGraphics = onTestGraphics,
-                onPlayWithDiagnostics = onPlayWithDiagnostics,
-                onAiDebugRun = onAiDebugRun,
-            )
+            HomeDestination.Downloads -> Box(Modifier.fillMaxSize())
         }
     }
     val barBlur = rememberBarBlurState()

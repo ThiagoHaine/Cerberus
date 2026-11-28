@@ -4,14 +4,8 @@ import android.content.Context
 import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.utils.launchdependencies.BionicDefaultProtonDependency
-import app.gamenative.utils.launchdependencies.EpicOverlayDependency
-import app.gamenative.utils.launchdependencies.EpicSdkRestoreDependency
-import app.gamenative.utils.launchdependencies.GogScriptInterpreterDependency
 import app.gamenative.utils.launchdependencies.LaunchDependencyCallbacks
 import app.gamenative.utils.launchdependencies.LaunchDependency
-import app.gamenative.utils.launchdependencies.BionicSteamAssetsDependency
-import app.gamenative.utils.launchdependencies.RockstarHelperDependency
-import app.gamenative.utils.launchdependencies.UbisoftHelperDependency
 import com.winlator.container.Container
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,12 +21,6 @@ class LaunchDependencies {
     companion object {
         private val launchDependencies: List<LaunchDependency> = listOf(
             BionicDefaultProtonDependency,
-            GogScriptInterpreterDependency,
-            EpicOverlayDependency,
-            EpicSdkRestoreDependency,
-            BionicSteamAssetsDependency,
-            RockstarHelperDependency,
-            UbisoftHelperDependency,
         )
 
         private var dependenciesProvider: () -> List<LaunchDependency> = { launchDependencies }

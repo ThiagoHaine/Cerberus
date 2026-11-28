@@ -1,4 +1,5 @@
 package app.gamenative.utils
+import app.gamenative.service.RuntimeDownloads
 
 import android.content.Context
 import android.content.Intent
@@ -6,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
 import app.gamenative.BuildConfig
-import app.gamenative.service.SteamService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -31,7 +31,7 @@ object UpdateInstaller {
             Timber.i("Saving to: ${destFile.absolutePath}")
 
             // Use the existing fetchFileWithFallback method which handles fallback URLs
-            SteamService.fetchFileWithFallback(
+            RuntimeDownloads.fetchFileWithFallback(
                 fileName = fileName,
                 dest = destFile,
                 context = context,

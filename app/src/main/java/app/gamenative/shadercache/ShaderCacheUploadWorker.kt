@@ -11,7 +11,6 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import app.gamenative.service.cloud.CloseSyncTracker
 import com.winlator.container.ContainerManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -28,8 +27,6 @@ class ShaderCacheUploadWorker(context: Context, params: WorkerParameters) : Coro
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val containerId = inputData.getString(KEY_CONTAINER) ?: return@withContext Result.success()
-        // The upload reads the container's files; an uninstall of the game waits for it.
-        inputData.getString(KEY_CLOSE_SYNC)?.let { CloseSyncTracker.track(it, coroutineContext.job) }
         try {
             val container = ContainerManager(applicationContext).getContainerById(containerId)
                 ?: return@withContext Result.success()

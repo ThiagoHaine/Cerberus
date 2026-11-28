@@ -1,7 +1,6 @@
 package app.gamenative.data
 
 import app.gamenative.enums.PathType
-import app.gamenative.utils.SteamUtils
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -15,8 +14,10 @@ data class SaveFilePattern(
     val uploadPath: String = path,
 ) {
     val prefix: String
-        get() = SteamUtils.substituteSteamIdPlaceholders("%${root.name}%${path.replace("\\", "/")}")
+        get() = keepPath("%${root.name}%${path.replace("\\", "/")}")
 
     val substitutedPath: String
-        get() = SteamUtils.substituteSteamIdPlaceholders(path).replace("\\", File.separator)
+        get() = keepPath(path).replace("\\", File.separator)
 }
+
+private fun keepPath(value: String): String = value

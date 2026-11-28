@@ -92,8 +92,6 @@ import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
-import app.gamenative.data.OwnedGames
-import app.gamenative.service.SteamService
 import app.gamenative.theme.CssValues
 import app.gamenative.theme.HomeRowGeometry
 import app.gamenative.theme.ThemeHero
@@ -107,7 +105,6 @@ import app.gamenative.ui.theme.ThemedSubtitleText
 import app.gamenative.ui.theme.ThemedTitleText
 import app.gamenative.ui.util.AdaptivePadding
 import app.gamenative.ui.util.shouldShowGamepadUI
-import app.gamenative.utils.SteamUtils
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.tan
@@ -1218,20 +1215,9 @@ private const val PLAYTIME_RETRY_MS = 3_000L
 
 /** Steam playtime by app id for the shelf's status line, fetched when a shelf is shown; null until it arrives. */
 private object ShelfPlaytime {
-    val byAppId = mutableStateOf<Map<Int, OwnedGames>?>(null)
-    private var loading = false
+    val byAppId = mutableStateOf<Map<Int, Int>?>(emptyMap())
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        try {
-            val steamId = SteamService.userSteamId?.convertToUInt64() ?: return
-            val games = runCatching { SteamService.getOwnedGames(steamId) }.getOrNull()
-            if (!games.isNullOrEmpty()) byAppId.value = games.associateBy { it.appId }
-        } finally {
-            loading = false
-        }
-    }
+    suspend fun load() {}
 }
 
 /**
@@ -1264,20 +1250,12 @@ private fun ShelfLabel(
         item.isRecTeaser -> stringResource(R.string.rec_teaser_title)
         else -> item.name
     }
-    val playtimes = ShelfPlaytime.byAppId.value
-    val owned = if (item?.gameSource == GameSource.STEAM) playtimes?.get(item.gameId) else null
     val noPlaytime = stringResource(R.string.library_no_playtime)
-    // As Steam's home: the play time, else "No playtime yet", for every game, non-Steam and recommended ones too.
     val status = when {
         item == null || item.isRecTeaser -> null
         item.isRecommended -> listOfNotNull(noPlaytime, item.recPrice?.takeIf { item.recStoreCard }).joinToString("  ·  ")
-        owned != null && owned.playtimeTwoWeeks > 0 ->
-            stringResource(R.string.playtime_last_two_weeks, SteamUtils.formatPlayTime(owned.playtimeTwoWeeks))
-        owned != null && owned.playtimeForever > 0 ->
-            stringResource(R.string.total_playtime, SteamUtils.formatPlayTime(owned.playtimeForever))
-        // Steam play times not fetched yet (or offline): the install state until they arrive
-        item.gameSource == GameSource.STEAM && playtimes == null ->
-            stringResource(if (item.isInstalled) R.string.library_installed else R.string.library_not_installed)
+        item.isInstalled -> stringResource(R.string.library_installed)
+        item.gameSource == GameSource.STEAM -> stringResource(R.string.library_not_installed)
         else -> noPlaytime
     }
     val showStats = item != null && !item.isRecommended && gameStats != null

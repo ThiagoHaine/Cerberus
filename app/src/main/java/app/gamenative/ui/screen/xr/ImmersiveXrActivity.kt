@@ -50,7 +50,6 @@ import app.gamenative.theme.ThemeManager
 import kotlinx.coroutines.delay
 import app.gamenative.PluviaApp
 import app.gamenative.R
-import app.gamenative.service.SteamService
 import app.gamenative.ui.model.MainViewModel
 import app.gamenative.ui.screen.xserver.XServerScreen
 import app.gamenative.ui.theme.PluviaTheme
@@ -478,7 +477,7 @@ class ImmersiveXrActivity : androidx.activity.ComponentActivity() {
         super.onResume()
         PluviaApp.isImmersiveActivityResumed = true
         PluviaApp.isActivityInForeground = true
-        if (SteamService.keepAlive && PluviaApp.hasValidSuspendPolicyState() && PluviaApp.xEnvironment != null) {
+        if (PluviaApp.xEnvironment != null && PluviaApp.hasValidSuspendPolicyState()) {
             when {
                 PluviaApp.isNeverSuspendMode() -> Unit
                 PluviaApp.isOverlayPaused && PluviaApp.isManualSuspendMode() -> Unit
@@ -498,8 +497,8 @@ class ImmersiveXrActivity : androidx.activity.ComponentActivity() {
         )
         if (isFinishing && !isChangingConfigurations) {
             PluviaApp.shutdownEnvironment()
-        } else if (SteamService.keepAlive && PluviaApp.hasValidSuspendPolicyState() &&
-            PluviaApp.xEnvironment != null && !PluviaApp.isNeverSuspendMode()
+        } else if (PluviaApp.xEnvironment != null && PluviaApp.hasValidSuspendPolicyState() &&
+            !PluviaApp.isNeverSuspendMode()
         ) {
             PluviaApp.xEnvironment?.onPause()
         }

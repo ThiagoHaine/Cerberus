@@ -35,7 +35,6 @@ import java.util.List;
 
 import app.gamenative.PluviaApp;
 import app.gamenative.events.AndroidEvent;
-import app.gamenative.service.SteamService;
 
 public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent {
     private String guestExecutable;
@@ -75,7 +74,6 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
             if (preUnpack != null) preUnpack.run();
             pid = execGuestProgram();
             Log.d("GlibcProgramLauncherComponent", "Process " + pid + " started");
-            SteamService.setKeepAlive(true);
         }
     }
 
@@ -91,7 +89,6 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
                 for (ProcessHelper.ProcessInfo subProcess : subProcesses) {
                     Process.killProcess(subProcess.pid);
                 }
-                SteamService.setKeepAlive(false);
             }
             execShellCommand("wineserver -k");
         }
@@ -237,7 +234,6 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
             synchronized (lock) {
                 pid = -1;
             }
-            SteamService.setKeepAlive(false);
             if (terminationCallback != null) terminationCallback.call(status);
         });
     }

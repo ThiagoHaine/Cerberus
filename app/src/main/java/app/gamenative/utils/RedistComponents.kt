@@ -1,8 +1,6 @@
 package app.gamenative.utils
 
 import app.gamenative.data.GameSource
-import app.gamenative.service.epic.EpicInstallState
-import app.gamenative.service.gog.GOGManifestUtils
 import com.winlator.container.Container
 import com.winlator.core.envvars.EnvVars
 import java.io.File
@@ -102,10 +100,6 @@ object RedistComponents {
 
     fun applyForLaunch(container: Container, appId: String) {
         val source = ContainerUtils.extractGameSourceFromContainerId(appId)
-        if (source == GameSource.STEAM) {
-            SteamRedistDepots.applyForLaunch(container, appId)
-            return
-        }
         try {
             val gameDir = PreInstallSteps.getGameDir(container)?.takeIf { it.isDirectory } ?: return
             val plan = planFor(source, gameDir) ?: return
@@ -130,7 +124,7 @@ object RedistComponents {
                 emptySet()
             }
             val current = container.winComponents.orEmpty()
-            val merged = SteamRedistDepots.mergeComponents(current, plan.components - OPENAL + installerFamilies)
+            val merged = mergeWinComponents(current, plan.components - OPENAL + installerFamilies)
             if (merged != current) {
                 container.winComponents = merged
                 changed = true
@@ -150,8 +144,6 @@ object RedistComponents {
 
     fun planFor(source: GameSource, gameDir: File): RedistPlan? {
         val plan = when (source) {
-            GameSource.GOG -> gogPlan(gameDir)
-            GameSource.EPIC -> epicPlan(gameDir)
             GameSource.CUSTOM_GAME -> CustomGameRedist.resolve(gameDir)
             else -> return null
         }
@@ -162,15 +154,12 @@ object RedistComponents {
         return plan.copy(installers = unreal)
     }
 
-    private fun gogPlan(gameDir: File): RedistPlan {
-        val ids = GOGManifestUtils.readDependencies(gameDir)
-            ?: RedistPaths.child(gameDir, "_CommonRedist")?.listFiles()?.filter { it.isDirectory }?.map { it.name }
-            ?: return RedistPlan.EMPTY
-        return GogRedistDependencies.plan(gameDir, ids)
-    }
+}
 
-    private fun epicPlan(gameDir: File): RedistPlan {
-        val state = EpicInstallState.read(gameDir.absolutePath) ?: return RedistPlan.EMPTY
-        return EpicRedistPrereqs.plan(gameDir, state.prereqIds, state.prereqName, state.prereqPath)
-    }
+private fun mergeWinComponents(winComponents: String, required: Set<String>): String {
+    val entries = winComponents.split(",").filter { it.isNotBlank() }
+    val present = entries.mapTo(hashSetOf()) { it.substringBefore("=") }
+    val added = required.filter { it !in present }.map { "$it=1" }
+    if (added.isEmpty()) return winComponents
+    return (entries + added).joinToString(",")
 }

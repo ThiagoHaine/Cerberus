@@ -1,8 +1,6 @@
 package app.gamenative.ui.model
 
-import app.gamenative.service.store.StoreGames
 import android.content.Context
-import android.os.Process
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,7 +9,6 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.billing.Membership
 import app.gamenative.data.BootAdRepository
-import app.gamenative.data.GameProcessInfo
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryPlayHistory
 import app.gamenative.db.dao.LibraryPlayHistoryDao
@@ -25,11 +22,6 @@ import app.gamenative.events.SteamEvent
 import app.gamenative.ui.enums.Orientation
 import java.util.EnumSet
 import app.gamenative.service.ActiveGameRegistry
-import app.gamenative.service.SteamService
-import app.gamenative.service.amazon.AmazonService
-import app.gamenative.service.epic.EpicCloudSavesManager
-import app.gamenative.service.epic.EpicService
-import app.gamenative.service.gog.GOGService
 import app.gamenative.utils.BootAdView
 import app.gamenative.utils.ConversionTracker
 import app.gamenative.utils.CustomGameScanner
@@ -42,22 +34,17 @@ import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.DebugReportUtils
 import app.gamenative.utils.DebugRunParamsHolder
 import app.gamenative.utils.IntentLaunchManager
-import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.UpdateInfo
 import app.gamenative.utils.WineProcessSnapshotHelper
 import com.materialkolor.PaletteStyle
 import com.winlator.xserver.Window
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import `in`.dragonbra.javasteam.steam.handlers.steamapps.AppProcessInfo
 import java.io.File
-import java.nio.file.Paths
 import javax.inject.Inject
-import kotlin.io.path.name
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import app.gamenative.service.cloud.CloseSyncTracker
 import app.gamenative.shadercache.FossilizeManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -139,7 +126,6 @@ class MainViewModel @Inject constructor(
         data class ShowMembershipPitch(val appId: String, val trigger: String) : MainUiEvent()
         data class ShowDebugReportDialog(val appId: String) : MainUiEvent()
         data class ShowAiDebugOffer(val appId: String, val trigger: String) : MainUiEvent()
-        data class UbisoftExit(val appId: String, val outcome: app.gamenative.service.ubisoft.UbisoftExitOutcome) : MainUiEvent()
         data object ServiceReady : MainUiEvent()
     }
 
@@ -167,106 +153,9 @@ class MainViewModel @Inject constructor(
         _updateInfo.value = info
     }
 
-    private val onSteamConnected: (SteamEvent.Connected) -> Unit = {
-        Timber.i("Received is connected")
-        _state.update {
-            it.copy(
-                isSteamConnected = true,
-                connectionState = ConnectionState.CONNECTED,
-            )
-        }
-    }
-
-    private val onSteamDisconnected: (SteamEvent.Disconnected) -> Unit = { event ->
-        Timber.i("Received disconnected from Steam (terminal=${event.isTerminal})")
-        _state.update {
-            it.copy(
-                isSteamConnected = false,
-                connectionState = if (it.connectionState != ConnectionState.OFFLINE_MODE) {
-                    ConnectionState.DISCONNECTED
-                } else {
-                    it.connectionState // Keep offline mode if user chose it
-                },
-                connectionMessage = null,
-            )
-        }
-        viewModelScope.launch { _uiEvent.send(MainUiEvent.SteamDisconnected(event.isTerminal)) }
-    }
-
-    private val onRemotelyDisconnected: (SteamEvent.RemotelyDisconnected) -> Unit = {
-        Timber.i("Received remotely disconnected from Steam")
-        _state.update {
-            it.copy(
-                isSteamConnected = false,
-                connectionState = if (it.connectionState != ConnectionState.OFFLINE_MODE) {
-                    ConnectionState.DISCONNECTED
-                } else {
-                    it.connectionState // Keep offline mode if user chose it
-                },
-                connectionMessage = null,
-            )
-        }
-        viewModelScope.launch { _uiEvent.send(MainUiEvent.SteamDisconnected(isTerminal = false)) }
-    }
-
-    private val onLoggingIn: (SteamEvent.LogonStarted) -> Unit = {
-        Timber.i("Received logon started")
-        _state.update {
-            it.copy(
-                connectionMessage = null,
-                isSteamConnected = true,
-            )
-        }
-    }
-
     private val onBackPressed: (AndroidEvent.BackPressed) -> Unit = {
         viewModelScope.launch {
             _uiEvent.send(MainUiEvent.OnBackPressed)
-        }
-    }
-
-    private val onLogonEnded: (SteamEvent.LogonEnded) -> Unit = { event ->
-        Timber.tag("MainViewModel").i("Received logon ended")
-        viewModelScope.launch {
-            _uiEvent.send(MainUiEvent.OnLogonEnded(event.loginResult))
-        }
-        // Update connection state based on login result
-        when (event.loginResult) {
-            LoginResult.Success -> {
-                _state.update {
-                    it.copy(
-                        connectionMessage = null,
-                        connectionTimeoutSeconds = 0,
-                    )
-                }
-            }
-
-            LoginResult.Failed -> {
-                _state.update {
-                    it.copy(
-                        connectionMessage = event.message, // null falls back to UI string resource
-                    )
-                }
-            }
-
-            else -> {
-                // DeviceAuth, DeviceConfirm, EmailAuth, InProgress - keep connecting state
-            }
-        }
-    }
-
-    private val onLoggedOut: (SteamEvent.LoggedOut) -> Unit = {
-        Timber.tag("MainViewModel").i("Received logged out")
-        viewModelScope.launch {
-            _uiEvent.send(MainUiEvent.OnLoggedOut)
-        }
-        // Session expired or user logged out - must re-authenticate
-        _state.update {
-            it.copy(
-                connectionState = ConnectionState.LOGGED_OUT,
-                connectionMessage = null,
-                isSteamConnected = false,
-            )
         }
     }
 
@@ -326,19 +215,13 @@ class MainViewModel @Inject constructor(
             else -> null
         }
 
-        // Determine initial connection state based on service state
-        val initialConnectionState = when {
-            SteamService.isConnected -> ConnectionState.CONNECTED
-            else -> ConnectionState.CONNECTING
-        }
-
         _state.update {
             it.copy(
-                isSteamConnected = SteamService.isConnected,
+                isSteamConnected = false,
                 hasCrashedLastStart = PrefManager.recentlyCrashed,
                 launchedAppId = "",
                 currentScreen = restoredScreen,
-                connectionState = initialConnectionState,
+                connectionState = ConnectionState.OFFLINE_MODE,
             )
         }
 
@@ -358,12 +241,6 @@ class MainViewModel @Inject constructor(
         PluviaApp.events.on<AndroidEvent.SetBootingSplashText, Unit>(onSetBootingSplashText)
         PluviaApp.events.on<AndroidEvent.ClearBootingSplash, Unit>(onClearBootingSplash)
         PluviaApp.events.on<AndroidEvent.GamescopeGameContent, Unit>(onGamescopeGameContent)
-        PluviaApp.events.on<SteamEvent.Connected, Unit>(onSteamConnected)
-        PluviaApp.events.on<SteamEvent.Disconnected, Unit>(onSteamDisconnected)
-        PluviaApp.events.on<SteamEvent.RemotelyDisconnected, Unit>(onRemotelyDisconnected)
-        PluviaApp.events.on<SteamEvent.LogonStarted, Unit>(onLoggingIn)
-        PluviaApp.events.on<SteamEvent.LogonEnded, Unit>(onLogonEnded)
-        PluviaApp.events.on<SteamEvent.LoggedOut, Unit>(onLoggedOut)
         PluviaApp.events.on<AndroidEvent.ServiceReady, Unit>(onServiceReady)
 
         // Collect theme preferences
@@ -386,12 +263,6 @@ class MainViewModel @Inject constructor(
         PluviaApp.events.off<AndroidEvent.SetBootingSplashText, Unit>(onSetBootingSplashText)
         PluviaApp.events.off<AndroidEvent.ClearBootingSplash, Unit>(onClearBootingSplash)
         PluviaApp.events.off<AndroidEvent.GamescopeGameContent, Unit>(onGamescopeGameContent)
-        PluviaApp.events.off<SteamEvent.Connected, Unit>(onSteamConnected)
-        PluviaApp.events.off<SteamEvent.Disconnected, Unit>(onSteamDisconnected)
-        PluviaApp.events.off<SteamEvent.RemotelyDisconnected, Unit>(onRemotelyDisconnected)
-        PluviaApp.events.off<SteamEvent.LogonStarted, Unit>(onLoggingIn)
-        PluviaApp.events.off<SteamEvent.LogonEnded, Unit>(onLogonEnded)
-        PluviaApp.events.off<SteamEvent.LoggedOut, Unit>(onLoggedOut)
         PluviaApp.events.off<AndroidEvent.ServiceReady, Unit>(onServiceReady)
         connectionTimeoutJob?.cancel()
         BootProgress.stop()
@@ -551,14 +422,14 @@ class MainViewModel @Inject constructor(
         // Route matching accounts for query params and path params in templates
         // e.g., "home?offline={offline}" should match Home, "chat/{id}" should match Chat
         val screen = when {
-            currentScreen == null -> PluviaScreen.LoginUser
-            currentScreen == PluviaScreen.LoginUser.route -> PluviaScreen.LoginUser
+            currentScreen == null -> PluviaScreen.Home
+            currentScreen == PluviaScreen.LoginUser.route -> PluviaScreen.Home
             currentScreen.startsWith(PluviaScreen.Home.route) -> PluviaScreen.Home
             currentScreen == PluviaScreen.XServer.route -> PluviaScreen.XServer
             currentScreen == PluviaScreen.Settings.route -> PluviaScreen.Settings
             currentScreen == PluviaScreen.Support.route -> PluviaScreen.Support
             currentScreen.startsWith("chat") -> PluviaScreen.Chat
-            else -> PluviaScreen.LoginUser
+            else -> PluviaScreen.Home
         }
 
         setCurrentScreen(screen)
@@ -669,40 +540,11 @@ class MainViewModel @Inject constructor(
             if (bootAwaitingGameWindow) startBootGameExitWatch(context, appId)
             PluviaApp.events.emit(AndroidEvent.SetAllowedOrientation(PrefManager.allowedOrientation))
 
-            // html5 dismisses the splash here: there's no onWindowMapped equivalent. Open Container FORCES
-            // wine prep even for html5 so the user can browse saves in the wine file manager.
-            val forceWineForOpenContainer = _state.value.bootToContainer
-            if (!forceWineForOpenContainer &&
-                withContext(Dispatchers.IO) { app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId) }
-            ) {
-                delay(100)
-                _uiEvent.send(MainUiEvent.LaunchApp)
-                setShowBootingSplash(false)
-                return@launch
-            }
-
             val heroUrl = withContext(Dispatchers.IO) {
-                val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-                val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-                when (gameSource) {
-                    GameSource.STEAM -> {
-                        val steamApp = SteamService.getAppInfoOf(gameId)
-                        steamApp?.getHeroUrl()?.ifEmpty { steamApp.headerUrl } ?: ""
-                    }
-                    GameSource.GOG -> {
-                        val game = GOGService.getGOGGameOf(gameId.toString())
-                        game?.backgroundUrl?.ifEmpty { game.imageUrl } ?: ""
-                    }
-                    GameSource.EPIC -> {
-                        val game = EpicService.getEpicGameOf(gameId)
-                        game?.artPortrait?.ifEmpty { game.artCover.ifEmpty { game.artSquare } } ?: ""
-                    }
-                    GameSource.AMAZON -> {
-                        val game = AmazonService.getAmazonGameByAppId(gameId)
-                        game?.heroUrl?.ifEmpty { game.artUrl } ?: ""
-                    }
-                    GameSource.EA, GameSource.UBISOFT -> StoreGames.game(gameId)?.let { it.heroUrl.ifEmpty { it.coverUrl } }.orEmpty()
-                    GameSource.CUSTOM_GAME -> {
+                if (ContainerUtils.extractGameSourceFromContainerId(appId) != GameSource.CUSTOM_GAME) {
+                    return@withContext ""
+                }
+                run {
                         val folderPath = CustomGameScanner.getFolderPathFromAppId(appId) ?: return@withContext ""
                         val folder = java.io.File(folderPath)
                         val heroFile = folder.listFiles()?.firstOrNull { file ->
@@ -714,27 +556,12 @@ class MainViewModel @Inject constructor(
                                     file.name.endsWith(".webp", ignoreCase = true))
                         }
                         heroFile?.let { android.net.Uri.fromFile(it).toString() } ?: ""
-                    }
                 }
             }
             setBootingSplashHeroImageUrl(heroUrl)
 
             val apiJob = viewModelScope.async(Dispatchers.IO) {
-                val container = ContainerUtils.getOrCreateContainer(context, appId)
-                val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-                if (gameSource == GameSource.STEAM) {
-                    if (container.isLaunchRealSteam() || container.isLaunchBionicSteam()) {
-                        SteamUtils.restoreSteamApi(context, appId)
-                    } else {
-                        val offline = _offline.value
-                        if (container.isUseLegacyDRM) {
-                            SteamUtils.replaceSteamApi(context, appId, offline)
-                        } else {
-                            SteamUtils.replaceSteamclientDll(context, appId, offline)
-                        }
-                    }
-                }
-                container
+                ContainerUtils.getOrCreateContainer(context, appId)
             }
 
             // Small delay to ensure the splash screen is visible before proceeding
@@ -753,7 +580,6 @@ class MainViewModel @Inject constructor(
                 bootingSplashTimeoutJob?.cancel()
                 bootingSplashTimeoutJob = null
                 setShowBootingSplash(false)
-                SteamService.keepAlive = true
                 app.gamenative.ui.screen.xr.ImmersiveXrActivity.start(context, appId, _offline.value)
             } else {
                 _uiEvent.send(MainUiEvent.LaunchApp)
@@ -764,13 +590,6 @@ class MainViewModel @Inject constructor(
     fun exitSteamApp(context: Context, appId: String, onComplete: (() -> Unit)? = null) {
         // the close-time sync uploads straight out of the install dir, so the store's delete joins this.
         // reserved HERE, before the launch, so an uninstall started right after exit can't miss it.
-        val closeSyncKey = runCatching {
-            CloseSyncTracker.keyOf(
-                ContainerUtils.extractGameSourceFromContainerId(appId),
-                ContainerUtils.extractGameIdFromContainerId(appId),
-            )
-        }.getOrDefault(appId)
-        val closeSync = CloseSyncTracker.reserve(closeSyncKey)
         viewModelScope.launch {
             try {
                 Timber.tag("Exit").i("Exiting, getting feedback for appId: $appId")
@@ -785,7 +604,6 @@ class MainViewModel @Inject constructor(
                 val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
                 Timber.tag("Exit").i("Got game id: $gameId")
                 ActiveGameRegistry.clearIfMatches(gameId)
-                SteamService.notifyRunningProcesses()
 
                 val steamHostFailure = app.gamenative.ui.screen.xserver.SteamHostStatusWatch.takeFailure()
                 val debugRun = _state.value.debugRun
@@ -799,9 +617,8 @@ class MainViewModel @Inject constructor(
 
                 runCatching {
                     withContext(Dispatchers.IO) { ContainerUtils.getContainer(context, appId) }
-                }.getOrNull()?.let { FossilizeManager.uploadPendingAsync(context, it, closeSyncKey) }
+                }.getOrNull()?.let { FossilizeManager.uploadPendingAsync(context, it, appId) }
                 handleExitCloudSync(context, appId, gameId)
-                closeSync.complete()
 
                 // Prompt user to save temporary container configuration if one was applied
                 if (hadTemporaryOverride) {
@@ -825,26 +642,6 @@ class MainViewModel @Inject constructor(
 
                 // the game screen already showed why steamhost gave up; no crash-help offer for it.
                 if (steamHostFailure != null) return@launch
-
-                // The Ubisoft stand-in reports a refused session or an error after the run.
-                val exitSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-                if (exitSource == GameSource.STEAM || exitSource == GameSource.UBISOFT) {
-                    val ubisoftOutcome = withContext(Dispatchers.IO) {
-                        runCatching {
-                            if (exitSource == GameSource.UBISOFT) {
-                                app.gamenative.service.ubisoft.UbisoftStore.takeExitOutcome(ContainerUtils.getContainer(context, appId))
-                            } else {
-                                app.gamenative.service.ubisoft.UbisoftLaunchSupport.takeExitOutcome(context, appId, gameId)
-                            }
-                        }
-                            .onFailure { Timber.tag("Exit").w(it, "Ubisoft status not read for $appId") }
-                            .getOrNull()
-                    }
-                    if (ubisoftOutcome != null) {
-                        _uiEvent.send(MainUiEvent.UbisoftExit(appId, ubisoftOutcome))
-                        return@launch
-                    }
-                }
 
                 val aiOfferRequested = maybeOfferAiDebugRun(context, appId, sessionLengthMs)
                 if (aiOfferRequested) {
@@ -891,10 +688,6 @@ class MainViewModel @Inject constructor(
             } finally {
                 onComplete?.invoke()
             }
-        }.invokeOnCompletion {
-            // backstop: a launch cancelled before it runs, or one that throws before the sync, must not
-            // leave the delete waiting forever.
-            closeSync.complete()
         }
     }
 
@@ -904,9 +697,6 @@ class MainViewModel @Inject constructor(
             sessionLengthMs in 1 until SHORT_SESSION_MS -> "short_session"
             else -> return false
         }
-        // html5 never maps an X window, so without this the "no_window" offer would fire after every
-        // html5 session.
-        if (withContext(Dispatchers.IO) { app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId) }) return false
         return offerAiDebugRun(context, appId, trigger)
     }
 
@@ -929,149 +719,6 @@ class MainViewModel @Inject constructor(
     }
 
     private suspend fun handleExitCloudSync(context: Context, appId: String, gameId: Int) {
-        val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-        val storeGame = if (StoreGames.isStore(gameSource)) StoreGames.game(gameId) else null
-        if (storeGame != null) {
-            try {
-                withContext(Dispatchers.IO) {
-                    StoreGames.adapter(storeGame)?.afterExit(context, ContainerUtils.getContainer(context, appId), storeGame)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Timber.tag("Exit").w(t, "Store exit handling failed for $appId")
-            }
-            return
-        }
-        // isOffline is derived from Steam's login state (see PluviaMain's startDestination / onClickPlay)
-        // and is meaningless for GOG/Epic, which check their own auth internally — only gate Steam on it.
-        val isLocalSavesOnly = ContainerUtils.isLocalSavesOnly(context, appId)
-        if (isLocalSavesOnly || (gameSource == GameSource.STEAM && isOffline.value)) {
-            Timber.tag("Exit").i("Local saves only or offline mode enabled for $appId — skipping cloud sync on exit")
-            if (!isLocalSavesOnly && gameSource == GameSource.STEAM) {
-                pushEaCloudSaves(context, appId, gameId)
-                pushRockstarCloudSaves(context, appId, gameId)
-                pushUbisoftCloudSaves(context, appId, gameId)
-            }
-            return
-        }
-
-        if (gameSource == GameSource.GOG) {
-            Timber.tag("GOG").i("[Cloud Saves] GOG Game detected for $appId — syncing cloud saves after close")
-            withContext(Dispatchers.IO) {
-                try {
-                    Timber.tag("GOG").d("[Cloud Saves] Starting post-game upload sync for $appId")
-                    // mirror-delete only for html5; wine stays accretive.
-                    val isHtml5 = app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId)
-                    val syncSuccess = app.gamenative.service.gog.GOGService.syncCloudSaves(
-                        context = context,
-                        appId = appId,
-                        preferredAction = "upload",
-                        chromiumProfileSync = isHtml5,
-                    )
-                    if (syncSuccess) {
-                        Timber.tag("GOG").i("[Cloud Saves] Upload sync completed successfully for $appId")
-                    } else {
-                        Timber.tag("GOG").w("[Cloud Saves] Upload sync failed for $appId")
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Timber.tag("GOG").e(e, "[Cloud Saves] Exception during upload sync for $appId")
-                }
-            }
-            return
-        }
-
-        if (gameSource == GameSource.EPIC) {
-            Timber.tag("Epic").i("[Cloud Saves] Epic Game detected for $appId — syncing cloud saves after close")
-            withContext(Dispatchers.IO) {
-                try {
-                    Timber.tag("Epic").d("[Cloud Saves] Starting post-game upload sync for $gameId")
-                    // mirror-delete + chromium-internal filter only for html5; wine stays unfiltered.
-                    val isHtml5 = app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId)
-                    val syncSuccess = EpicCloudSavesManager.syncCloudSaves(
-                        context = context,
-                        appId = gameId,
-                        preferredAction = "upload",
-                        chromiumProfileSync = isHtml5,
-                    )
-                    if (syncSuccess) {
-                        Timber.tag("Epic").i("[Cloud Saves] Upload sync completed successfully for $gameId")
-                    } else {
-                        Timber.tag("Epic").w("[Cloud Saves] Upload sync failed for $gameId")
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Timber.tag("Epic").e(e, "[Cloud Saves] Exception during upload sync for $gameId")
-                }
-            }
-            return
-        }
-
-        if (gameSource == GameSource.STEAM) {
-            try {
-                val container = withContext(Dispatchers.IO) {
-                    ContainerUtils.getContainer(context, appId)
-                }
-                // leveldb churns files on compaction; propagate deletes so cloud doesn't keep stale
-                // .ldb/MANIFEST-* that break desktop. wine keeps the accretive default.
-                val isHtml5 = container.runtime == com.winlator.container.Container.RUNTIME_WEBVIEW
-                SteamService.closeApp(context, gameId, isOffline.value, chromiumProfileSync = isHtml5) { prefix ->
-                    PathType.from(prefix).toAbsPath(container, gameId, SteamService.userSteamId!!.accountID)
-                }.await()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Timber.tag("Steam").e(t, "[Cloud Saves] Exception during close app sync for $gameId")
-            }
-            pushEaCloudSaves(context, appId, gameId)
-            pushRockstarCloudSaves(context, appId, gameId)
-            pushUbisoftCloudSaves(context, appId, gameId)
-        }
-    }
-
-    private suspend fun pushEaCloudSaves(context: Context, appId: String, gameId: Int) {
-        try {
-            withContext(Dispatchers.IO) {
-                val container = ContainerUtils.getContainer(context, appId)
-                app.gamenative.service.ea.EaCloudSavesManager.syncAfterExit(context, container, gameId)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Timber.tag("EA").w("Cloud save push failed for $gameId: ${t.javaClass.simpleName}")
-        }
-    }
-
-    private suspend fun pushRockstarCloudSaves(context: Context, appId: String, gameId: Int) {
-        try {
-            withContext(Dispatchers.IO) {
-                val gameDir = File(SteamService.getAppDirPath(gameId))
-                if (!app.gamenative.service.rockstar.RockstarLaunchSupport.isRockstarTitle(gameDir)) return@withContext
-                val container = ContainerUtils.getContainer(context, appId)
-                app.gamenative.service.rockstar.RockstarCloudSavesManager.syncAfterExit(context, container, gameDir)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Timber.tag("RockstarCloud").w("Cloud save push failed for $gameId: ${t.javaClass.simpleName}")
-        }
-    }
-
-    private suspend fun pushUbisoftCloudSaves(context: Context, appId: String, gameId: Int) {
-        try {
-            withContext(Dispatchers.IO) {
-                if (!app.gamenative.service.ubisoft.UbisoftLaunchSupport.isUbisoftTitle(File(SteamService.getAppDirPath(gameId)))) return@withContext
-                val container = ContainerUtils.getContainer(context, appId)
-                app.gamenative.service.ubisoft.UbisoftCloudSavesManager.syncAfterExit(context, container, gameId)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Timber.tag("UbisoftCloud").w("Cloud save push failed for $gameId: ${t.javaClass.simpleName}")
-        }
     }
 
     private fun startBootGameExitWatch(context: Context, appId: String) = viewModelScope.launch(Dispatchers.IO) {
@@ -1111,48 +758,6 @@ class MainViewModel @Inject constructor(
                 PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
             }
 
-            if (ContainerUtils.extractGameSourceFromContainerId(appId) != GameSource.STEAM) {
-                return@launch
-            }
-
-            val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-
-            SteamService.getAppInfoOf(gameId)?.let { appInfo ->
-                if (ActiveGameRegistry.get()?.appId == gameId) {
-                    return@launch
-                }
-
-                val matchesLaunchConfig = SteamService.getWindowsLaunchInfos(gameId).any {
-                    val gameExe = Paths.get(it.executable.replace('\\', '/')).name.lowercase()
-                    val windowExe = window.className.lowercase()
-                    gameExe == windowExe
-                }
-                val isGameWindow = matchesLaunchConfig ||
-                    (window.isApplicationWindow() && !WineProcessSnapshotHelper.isSystemProcessName(window.className))
-
-                if (isGameWindow) {
-                    val steamProcessId = Process.myPid()
-                    val processes = mutableListOf<AppProcessInfo>()
-                    var currentWindow: Window = window
-                    do {
-                        var parentWindow: Window? = currentWindow.parent
-                        val process = if (parentWindow != null && parentWindow.className.lowercase() != "explorer.exe") {
-                            val processId = currentWindow.processId
-                            val parentProcessId = parentWindow.processId
-                            currentWindow = parentWindow
-
-                            AppProcessInfo(processId, parentProcessId, false)
-                        } else {
-                            parentWindow = null
-
-                            AppProcessInfo(currentWindow.processId, steamProcessId, true)
-                        }
-                        processes.add(process)
-                    } while (parentWindow != null)
-
-                    announceSteamGame(context, appId, gameId, processes)
-                }
-            }
         }
     }
 
@@ -1161,44 +766,6 @@ class MainViewModel @Inject constructor(
      * server, so the game's process comes from the Wine process list once gamescope shows content.
      */
     private fun announceGamescopeGameToSteam() {
-        viewModelScope.launch {
-            val appId = _state.value.launchedAppId
-            if (appId.isEmpty() || ContainerUtils.extractGameSourceFromContainerId(appId) != GameSource.STEAM) {
-                return@launch
-            }
-            val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-            if (SteamService.getAppInfoOf(gameId) == null || ActiveGameRegistry.get()?.appId == gameId) {
-                return@launch
-            }
-            val steamProcessId = Process.myPid()
-            val processes = withContext(Dispatchers.IO) { WineProcessSnapshotHelper.readFromProc() }
-                .filterNot { WineProcessSnapshotHelper.isSystemProcessName(it.name) }
-                .take(1)
-                .map { AppProcessInfo(it.pid, steamProcessId, true) }
-            announceSteamGame(appContext, appId, gameId, processes)
-        }
-    }
-
-    private suspend fun announceSteamGame(context: Context, appId: String, gameId: Int, processes: List<AppProcessInfo>) {
-        val installedBranch = SteamService.getInstalledApp(gameId)?.branch ?: "public"
-        val game = GameProcessInfo(appId = gameId, branch = installedBranch, processes = processes)
-        // Only notify Steam if we're not using real Steam
-        // When launchRealSteam is true, let the real Steam client handle the "game is running" notification
-        val shouldLaunchRealSteam = try {
-            val container = ContainerUtils.getContainer(context, appId)
-            container.isLaunchRealSteam() || container.isLaunchBionicSteam()
-        } catch (e: Exception) {
-            // Container might not exist, default to notifying Steam
-            false
-        }
-
-        if (!shouldLaunchRealSteam) {
-            ActiveGameRegistry.set(game)
-            SteamService.notifyRunningProcesses(game)
-        } else {
-            ActiveGameRegistry.clear()
-            Timber.tag("MainViewModel").i("Skipping Steam process notification - real Steam will handle this")
-        }
     }
 
     fun onGameLaunchError(error: String) {

@@ -3,7 +3,6 @@ package app.gamenative.api
 import app.gamenative.shadercache.ShaderCacheKey
 import app.gamenative.shadercache.ShaderPool
 import app.gamenative.utils.KeyAttestationHelper
-import app.gamenative.utils.PlayIntegrity
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -64,11 +63,7 @@ object ShaderCacheApi {
     }
 
     private suspend fun sign(body: JSONObject): SignedBody = withContext(Dispatchers.IO) {
-        signBody(
-            body,
-            PlayIntegrity.signingCertSha256,
-            { PlayIntegrity.requestToken(it) },
-        ) { KeyAttestationHelper.getAttestationFields(ATTESTATION_BASE_URL) }
+        SignedBody(body.toString().toByteArray(), null)
     }
 
     /** Key attestation is only added when no integrity token could be had for the body. */

@@ -1,8 +1,6 @@
 package app.gamenative.shadercache
 
 import app.gamenative.PrefManager
-import app.gamenative.service.amazon.AmazonService
-import app.gamenative.service.epic.EpicService
 import app.gamenative.utils.ModDllOverrides
 import com.winlator.container.Container
 import com.winlator.core.GPUHelper
@@ -149,8 +147,7 @@ data class ShaderCacheKey(val game: String, val dxvk: String?, val vkd3d: String
         }
 
         private fun stableStoreId(store: String, localId: String): String? = when (store) {
-            "epic" -> localId.toIntOrNull()?.let { EpicService.getEpicGameOf(it) }?.appName
-            "amazon" -> localId.toIntOrNull()?.let { AmazonService.getAmazonGameByAppId(it) }?.productId?.let(::amazonGameId)
+            "epic", "amazon" -> null
             else -> localId
         }
 

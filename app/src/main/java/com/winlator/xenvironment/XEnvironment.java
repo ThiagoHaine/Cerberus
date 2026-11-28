@@ -24,7 +24,6 @@ import app.gamenative.display.GameNativeDrm;
 import app.gamenative.display.GamescopeCommandQueue;
 import app.gamenative.display.GamescopeServerComponent;
 import app.gamenative.powercontrol.PowerManager;
-import app.gamenative.service.SteamService;
 
 public class XEnvironment implements Iterable<EnvironmentComponent> {
     private final Context context;
@@ -93,7 +92,6 @@ public class XEnvironment implements Iterable<EnvironmentComponent> {
         // Pause game processes FIRST
         pauseGameProcesses();
         // Stop Steam from counting playtime if the game stays suspended
-        SteamService.onGameProcessesSuspended();
 
         // Then pause audio components
         PulseAudioComponent pulseAudioComponent = getComponent(PulseAudioComponent.class);
@@ -116,7 +114,6 @@ public class XEnvironment implements Iterable<EnvironmentComponent> {
 
         // Then resume game processes
         resumeGameProcesses();
-        SteamService.onGameProcessesResumed();
     }
 
     public void pauseGameProcesses() {

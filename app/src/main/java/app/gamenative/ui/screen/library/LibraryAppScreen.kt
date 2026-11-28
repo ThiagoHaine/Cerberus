@@ -2,7 +2,6 @@
 
 package app.gamenative.ui.screen.library
 
-import app.gamenative.ui.screen.library.appscreen.StoreAppScreen
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
@@ -173,7 +172,6 @@ import app.gamenative.R
 import app.gamenative.data.CommunityCompatibilitySummary
 import app.gamenative.data.LibraryItem
 import app.gamenative.data.StoreGameDetails
-import app.gamenative.service.SteamService
 import app.gamenative.ui.component.CommunityCompatibilitySection
 import app.gamenative.ui.component.GamepadAction
 import app.gamenative.ui.component.GamepadActionBar
@@ -190,12 +188,7 @@ import app.gamenative.ui.data.DownloadDisplayDetails
 import app.gamenative.ui.data.GameDisplayInfo
 import app.gamenative.ui.data.developerAndYear
 import app.gamenative.ui.enums.AppOptionMenuType
-import app.gamenative.ui.internal.fakeAppInfo
-import app.gamenative.ui.screen.library.appscreen.AmazonAppScreen
 import app.gamenative.ui.screen.library.appscreen.CustomGameAppScreen
-import app.gamenative.ui.screen.library.appscreen.EpicAppScreen
-import app.gamenative.ui.screen.library.appscreen.GOGAppScreen
-import app.gamenative.ui.screen.library.appscreen.SteamAppScreen
 import app.gamenative.ui.screen.library.components.GameOptionsPanel
 import app.gamenative.ui.screen.library.components.VideoHero
 import app.gamenative.ui.screen.library.components.heroFade
@@ -945,12 +938,7 @@ fun AppScreen(
     // Get the appropriate screen model based on game source
     val screenModel = remember(libraryItem.gameSource) {
         when (libraryItem.gameSource) {
-            app.gamenative.data.GameSource.STEAM -> SteamAppScreen()
-            app.gamenative.data.GameSource.CUSTOM_GAME -> CustomGameAppScreen()
-            app.gamenative.data.GameSource.GOG -> GOGAppScreen()
-            app.gamenative.data.GameSource.EPIC -> EpicAppScreen()
-            app.gamenative.data.GameSource.AMAZON -> AmazonAppScreen()
-            else -> StoreAppScreen(libraryItem.gameSource)
+            else -> CustomGameAppScreen()
         }
     }
 
@@ -2563,72 +2551,5 @@ private fun AchievementsDialog(
     }
     detailAchievement?.let { ach ->
         AchievementDetailDialog(ach) { detailAchievement = null }
-    }
-}
-
-
-/***********
- * PREVIEW *
- ***********/
-
-@Preview(uiMode = Configuration.UI_MODE_NIGHT_YES or Configuration.UI_MODE_TYPE_NORMAL)
-@Preview(
-    device = "spec:width=1920px,height=1080px,dpi=440",
-    uiMode = Configuration.UI_MODE_NIGHT_YES or Configuration.UI_MODE_TYPE_NORMAL,
-) // Odin2 Mini
-@Composable
-private fun Preview_AppScreen() {
-    val context = LocalContext.current
-    PrefManager.init(context)
-    val intent = Intent(context, SteamService::class.java)
-    context.startForegroundService(intent)
-    var isDownloading by remember { mutableStateOf(false) }
-    val fakeApp = fakeAppInfo(1)
-    val displayInfo = GameDisplayInfo(
-        name = fakeApp.name,
-        developer = fakeApp.developer,
-        releaseDate = fakeApp.releaseDate,
-        heroImageUrl = fakeApp.getHeroUrl(),
-        iconUrl = fakeApp.iconUrl,
-        gameId = fakeApp.id,
-        appId = "STEAM_${fakeApp.id}",
-        installLocation = null,
-        sizeOnDisk = null,
-        sizeFromStore = null,
-        lastPlayedText = null,
-        playtimeText = null,
-        storeDetails = StoreGameDetails(
-            description = "Explore a rich world, discover its secrets, and make every play session your own.",
-            reviewPercentage = 92,
-            reviewCount = 12_438,
-            tags = listOf("Adventure", "Story Rich", "Controller"),
-            screenshots = listOf(fakeApp.getHeroUrl()),
-        ),
-    )
-    PluviaTheme {
-        Surface {
-            AppScreenContent(
-                displayInfo = displayInfo,
-                downloadDisplayDetails = DownloadDisplayDetails(
-                    isInstalled = false,
-                    isValidToDownload = true,
-                    isDownloading = isDownloading,
-                    downloadProgress = .50f,
-                    hasPartialDownload = false,
-                    isUpdatePending = false,
-                ),
-                downloadInfo = null,
-                onDownloadInstallClick = { isDownloading = !isDownloading },
-                onPauseResumeClick = { },
-                onDeleteDownloadClick = { },
-                onUpdateClick = { },
-                optionsMenu = AppOptionMenuType.entries.map {
-                    AppMenuOption(
-                        optionType = it,
-                        onClick = { },
-                    )
-                },
-            )
-        }
     }
 }

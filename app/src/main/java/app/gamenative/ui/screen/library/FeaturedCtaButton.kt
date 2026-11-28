@@ -30,9 +30,6 @@ import androidx.core.net.toUri
 import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.data.FeaturedCta
-import app.gamenative.data.gog.GogRecommendationsRepository
-import app.gamenative.service.SteamService
-import app.gamenative.service.SteamWishlistService
 import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.component.hasThemedButtonFill
 import app.gamenative.ui.component.hasThemedButtonLook
@@ -41,7 +38,6 @@ import app.gamenative.ui.component.themedButtonFill
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.ConversionTracker
-import com.posthog.PostHog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -57,7 +53,7 @@ internal fun FeaturedCtaButton(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
-    val cta = remember(action) { InAppCta.forAction(action, campaignId) }
+    val cta: InAppCta? = null
     var done by remember(action) { mutableStateOf<Boolean?>(null) }
     var busy by remember(action) { mutableStateOf(false) }
 
@@ -67,7 +63,7 @@ internal fun FeaturedCtaButton(
         }
     }
 
-    val affiliate = GogRecommendationsRepository.isAffiliateLink(action.url)
+    val affiliate = false
     val openUrl = { url: String -> context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 
     val inert = cta != null && (busy || done == true)
@@ -81,21 +77,8 @@ internal fun FeaturedCtaButton(
     val onClick: () -> Unit = onClick@{
         if (inert) return@onClick
 
-        val clickId = ConversionTracker.newClickId()
-        val sid = if (affiliate) GogRecommendationsRepository.affiliateSubId(recSource, recRank, clickId) else ""
-        val url = if (affiliate) GogRecommendationsRepository.withAffiliateSubId(action.url, sid) else action.url
+        val url = action.url
         if (PrefManager.usageAnalyticsEnabled) {
-            PostHog.capture(
-                event = "featured_action_clicked",
-                properties = mapOf(
-                    "campaign_id" to campaignId,
-                    "action_label" to action.label,
-                    "url" to action.url,
-                    "source" to recSource,
-                    "sid" to sid,
-                    "click_id" to (clickId ?: ""),
-                ) + extras,
-            )
         }
         ConversionTracker.rememberCampaignClick(action.appId, campaignId, recSource)
         if (cta == null) {
@@ -184,35 +167,8 @@ internal fun FeaturedCtaButton(
     }
 }
 
-private sealed class InAppCta(
-    val appId: Int,
-    @StringRes val doneLabelRes: Int,
-) {
-    abstract suspend fun isDone(): Boolean?
-
-    abstract suspend fun run(context: Context): Boolean
-
-    private class Wishlist(appId: Int, private val campaignId: String) : InAppCta(appId, R.string.featured_action_wishlisted) {
-        override suspend fun isDone(): Boolean? = SteamWishlistService.isWishlisted(appId)
-
-        override suspend fun run(context: Context): Boolean =
-            SteamWishlistService.addToWishlistAttributed(context, appId, campaignId) is SteamWishlistService.Outcome.Success
-    }
-
-    private class GetDemo(appId: Int) : InAppCta(appId, R.string.featured_action_in_library) {
-        override suspend fun isDone(): Boolean = SteamService.isAppInLibrary(appId)
-
-        override suspend fun run(context: Context): Boolean = SteamService.requestFreeLicense(appId)
-    }
-
-    companion object {
-        fun forAction(action: FeaturedCta, campaignId: String): InAppCta? {
-            val appId = action.appId ?: return null
-            return when (action.type) {
-                "WISHLIST" -> Wishlist(appId, campaignId)
-                "GET_DEMO" -> GetDemo(appId)
-                else -> null
-            }
-        }
-    }
+private class InAppCta {
+    suspend fun isDone(): Boolean? = false
+    suspend fun run(context: Context): Boolean = false
+    val doneLabelRes: Int = R.string.featured_action_failed
 }

@@ -9,14 +9,9 @@ import app.gamenative.api.ApiResult
 import app.gamenative.api.ShaderCacheApi
 import app.gamenative.api.SupportApi
 import app.gamenative.data.DownloadInfo
-import app.gamenative.db.dao.AmazonGameDao
-import app.gamenative.db.dao.AppInfoDao
-import app.gamenative.db.dao.EpicGameDao
-import app.gamenative.db.dao.GOGGameDao
 import app.gamenative.events.AndroidEvent
 import app.gamenative.utils.LaunchSkip
 import app.gamenative.utils.Net
-import com.posthog.PostHog
 import com.winlator.container.Container
 import com.winlator.container.ContainerManager
 import com.winlator.core.FileUtils
@@ -655,17 +650,11 @@ object FossilizeManager {
      * Asks the server once per process which pools the installed games have and at which version, so a launch whose
      * local pools are current makes no request. Downloads nothing; never throws.
      */
-    suspend fun checkPoolsAtStart(
-        context: Context,
-        appInfoDao: AppInfoDao,
-        gogGameDao: GOGGameDao,
-        epicGameDao: EpicGameDao,
-        amazonGameDao: AmazonGameDao,
-    ) {
+    suspend fun checkPoolsAtStart(context: Context) {
         if (!PrefManager.sharedShaderCache || !startCheckRan.compareAndSet(false, true)) return
         try {
             delay(START_CHECK_DELAY_MS)
-            val keys = installedGames(context, appInfoDao, gogGameDao, epicGameDao, amazonGameDao).filter { it.pools.isNotEmpty() }
+            val keys = installedGames(context).filter { it.pools.isNotEmpty() }
             runCatching {
                 StagedPools.dropAllExcept(StagedPools.dir(context.filesDir), keys.flatMap { it.pools } + stagedThisProcess)
             }
@@ -692,38 +681,10 @@ object FossilizeManager {
         }
     }
 
-    private suspend fun installedGames(
-        context: Context,
-        appInfoDao: AppInfoDao,
-        gogGameDao: GOGGameDao,
-        epicGameDao: EpicGameDao,
-        amazonGameDao: AmazonGameDao,
-    ): List<ShaderCacheKey> {
-        // Custom games are keyed by an exe hash, so only those with a shader cache container are asked about.
-        val containerKeys = runCatching { ContainerManager(context).containers }.getOrNull().orEmpty()
+    private fun installedGames(context: Context): List<ShaderCacheKey> {
+        return runCatching { ContainerManager(context).containers }.getOrNull().orEmpty()
             .filter { !ShaderCacheKey.isCustomGame(it) || isEnabled(it) }
             .mapNotNull { container -> runCatching { ShaderCacheKey.of(container) }.getOrNull() }
-            .associateBy { it.game }
-        val keys = linkedMapOf<String, ShaderCacheKey>()
-        suspend fun add(store: String, ids: suspend () -> List<String>) {
-            val found = try {
-                ids()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                null
-            }
-            found?.forEach { id ->
-                val game = ShaderCacheKey.storeGame(store, id) ?: return@forEach
-                keys[game] = containerKeys[game] ?: ShaderCacheKey.of(game, null)
-            }
-        }
-        add("steam") { appInfoDao.getAll().filter { it.isDownloaded }.map { it.id.toString() } }
-        add("gog") { gogGameDao.getInstalledGames().map { it.id } }
-        add("epic") { epicGameDao.getInstalledGames().map { it.appName } }
-        add("amazon") { amazonGameDao.getInstalledGames().map { ShaderCacheKey.amazonGameId(it.productId) } }
-        containerKeys.values.filter { it.game.startsWith("custom:") }.forEach { keys[it.game] = it }
-        return keys.values.toList()
     }
 
     /**
@@ -820,20 +781,6 @@ object FossilizeManager {
         }
         if (PrefManager.usageAnalyticsEnabled) {
             runCatching {
-                PostHog.capture(
-                    event = "shader_cache_replayed",
-                    properties = keyProperties(key) + mapOf(
-                        "pool_version" to databases.joinToString(",") { it.id },
-                        "driver" to driver,
-                        "new_pipelines" to newPipelines,
-                        "entries" to databases.sumOf { it.entries },
-                        "seconds" to seconds,
-                        "exit_code" to outcome.exitCode,
-                        "timed_out" to outcome.timedOut,
-                        "completed" to outcome.completed,
-                        "total" to outcome.total,
-                    ),
-                )
             }
         }
     }
@@ -1021,10 +968,6 @@ object FossilizeManager {
             Timber.tag(TAG).i("Uploaded %d shader databases (%d bytes) for %s", totals.first, totals.second, key)
             if (PrefManager.usageAnalyticsEnabled) {
                 runCatching {
-                    PostHog.capture(
-                        event = "shader_cache_uploaded",
-                        properties = keyProperties(key) + mapOf("files" to totals.first, "bytes" to totals.second),
-                    )
                 }
             }
         }

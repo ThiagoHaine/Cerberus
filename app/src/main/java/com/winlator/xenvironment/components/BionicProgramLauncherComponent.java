@@ -70,7 +70,6 @@ import java.util.function.BooleanSupplier;
 import app.gamenative.BuildConfig;
 import app.gamenative.PluviaApp;
 import app.gamenative.events.AndroidEvent;
-import app.gamenative.service.SteamService;
 
 public class BionicProgramLauncherComponent extends GuestProgramLauncherComponent {
     private String guestExecutable;
@@ -171,7 +170,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             FexCodeCaches.onGuestReady(this);
             pid = execGuestProgram();
             Log.d("BionicProgramLauncherComponent", "Process " + pid + " started");
-            SteamService.setKeepAlive(true);
             if (pid != -1 && onGuestStarted != null) onGuestStarted.run();
         }
     }
@@ -186,7 +184,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
                 for (ProcessHelper.ProcessInfo subProcess : subProcesses) {
                     Process.killProcess(subProcess.pid);
                 }
-                SteamService.setKeepAlive(false);
             }
             execShellCommand("wineserver -k");
             if (container != null) FEXCoreManager.deleteContainerConfig(container.getRootDir());
@@ -256,16 +253,17 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     private int execGuestProgram() {
 
         final int MAX_PLAYERS = 4;
+        final String gamepadDir = "/data/data/" + environment.getContext().getPackageName() + "/files/imagefs/tmp/";
 
         // Get the number of enabled players directly from ControllerManager.
         for (int i = 0; i < MAX_PLAYERS; i++) {
             String memPath;
             if (i == 0) {
                 // Player 1 uses the original, non-numbered path that is known to work.
-                memPath = "/data/data/app.gamenative/files/imagefs/tmp/gamepad.mem";
+                memPath = gamepadDir + "gamepad.mem";
             } else {
                 // Players 2, 3, 4 use a 1-based index.
-                memPath = "/data/data/app.gamenative/files/imagefs/tmp/gamepad" + i + ".mem";
+                memPath = gamepadDir + "gamepad" + i + ".mem";
             }
 
             File memFile = new File(memPath);
@@ -463,12 +461,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         // Bionic-Steam mode: env vars required by Proton's lsteamclient.dll +
         // native libsteamclient.so bridge (loader path, IPC endpoint, VDF root).
-        if (container != null && container.isLaunchBionicSteam()) {
-            addRealSteamEnvVars(envVars, imageFs);
-            // Boot the native libsteamclient.so inside *this* (Android) process
-            // so Wine-side lsteamclient.dll has something to connect to.
-            bootstrapNativeSteamClient(envVars, imageFs);
-        }
 
         // Merge any additional environment variables from external sources
         if (this.envVars != null) {
@@ -569,7 +561,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
                 pid = -1;
             }
             if (!environment.isWinetricksRunning()) {
-                SteamService.setKeepAlive(false);
                 if (terminationCallback != null)
                     terminationCallback.call(status);
             }
@@ -1003,82 +994,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
      * NOT leak into Wine.
      */
     private void bootstrapNativeSteamClient(EnvVars envVars, ImageFs imageFs) {
-        // HOME for libsteamclient.so points at the parent of `Steam/`; the .so
-        // resolves <HOME>/Steam/config/config.vdf etc. relative to it.
-        String nativeHome = imageFs.wineprefix + "/drive_c/Program Files (x86)";
-        // The Android-Steam build of libsteamclient.so ships inside our imagefs
-        // (e.g. /data/data/app.gamenative/files/imagefs/usr/lib/libsteamclient.so).
-        String libPath = new File(imageFs.getLibDir(), "libsteamclient.so").getAbsolutePath();
-
-        File libFile = new File(libPath);
-        if (!libFile.exists()) {
-            Log.w("BionicProgramLauncherComponent",
-                  "libsteamclient.so not found at " + libPath + "; skipping native bootstrap");
-            return;
-        }
-
-        java.util.HashMap<String, String> extra = new java.util.HashMap<>();
-        // bootstrap-gate handshake vars libsteamclient.so checks during init
-        String[] passthrough = new String[] {
-                "_STEAM_SETENV_MANAGER",
-                "BREAKPAD_DUMP_LOCATION",
-                "STEAM_BASE_FOLDER",
-                "ENABLE_VK_LAYER_VALVE_steam_overlay_1",
-                "STEAMVIDEOTOKEN",
-                "SteamUser",
-                "SteamOS",
-        };
-        for (String key : passthrough) {
-            String val = envVars.get(key);
-            if (val != null && !val.isEmpty()) {
-                extra.put(key, val);
-            }
-        }
-
-        // Credentials for the explicit refresh-token logon path inside the .so.
-        // PrefManager.username is the Steam account login name; refreshToken is
-        // the JWT-style token Steam issued during our app login; steamUserSteamId64
-        // is the 64-bit SteamID. If any are missing we fall back to whatever
-        // cached auto-logon libsteamclient.so can do on its own.
-        String accountName  = app.gamenative.PrefManager.INSTANCE.getUsername();
-        String refreshToken = app.gamenative.PrefManager.INSTANCE.getRefreshToken();
-        long   steamId64    = app.gamenative.PrefManager.INSTANCE.getSteamUserSteamId64();
-
-        try {
-            int rc = app.gamenative.SteamBootstrap.INSTANCE.start(
-                    environment.getContext(),
-                    libPath,
-                    nativeHome,
-                    envVars.get("Steam3Master"),
-                    envVars.get("SteamClientService"),
-                    extra,
-                    accountName,
-                    refreshToken,
-                    steamId64);
-            Log.i("BionicProgramLauncherComponent", "SteamBootstrap.start rc=" + rc);
-
-            // Once the engine is logged on, kick PICS + encrypted-ticket
-            // pre-warm for the app we're about to launch. The Wine-side
-            // lsteamclient.dll has no path to drive these itself before the
-            // game asks for an ownership ticket, so without this the launch
-            // typically stalls at "Validating Subscriptions". Best-effort:
-            // skipped silently if rc != 0 or steamAppId isn't a valid AppID.
-            if (rc == 0 && steamAppId != null && !steamAppId.isEmpty()) {
-                try {
-                    int appIdInt = Integer.parseInt(steamAppId);
-                    Log.i("BionicProgramLauncherComponent",
-                          "SteamBootstrap.prepareApp(" + appIdInt + ")");
-                    app.gamenative.SteamBootstrap.INSTANCE.prepareApp(appIdInt);
-                } catch (NumberFormatException nfe) {
-                    Log.w("BionicProgramLauncherComponent",
-                          "steamAppId=" + steamAppId + " is not numeric; "
-                          + "skipping SteamBootstrap.prepareApp");
-                }
-            }
-        } catch (Throwable t) {
-            Log.e("BionicProgramLauncherComponent", "SteamBootstrap.start threw", t);
-        }
     }
+
 
     public String execShellCommand(String command) {
         return execShellCommand(command, true);

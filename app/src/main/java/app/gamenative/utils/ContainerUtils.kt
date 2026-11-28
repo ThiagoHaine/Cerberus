@@ -1,6 +1,5 @@
 package app.gamenative.utils
 
-import app.gamenative.service.store.StoreGames
 import android.content.Context
 import android.os.Build
 import app.gamenative.BuildConfig
@@ -9,16 +8,10 @@ import app.gamenative.PrefManager
 import app.gamenative.data.GameSource
 import app.gamenative.display.GamescopeSettings
 import app.gamenative.enums.Marker
-import app.gamenative.html5.Html5OptInService
-import app.gamenative.html5.savesync.Html5SaveSyncService
 import app.gamenative.inputcontrols.ControlProfileService
 import app.gamenative.runtime.WebViewContainer
 import app.gamenative.service.DownloadService
-import app.gamenative.service.SteamService
-import app.gamenative.service.amazon.AmazonService
 import app.gamenative.ui.util.SnackbarManager
-import app.gamenative.service.epic.EpicService
-import app.gamenative.service.gog.GOGService
 import com.winlator.container.Container
 import com.winlator.container.ContainerData
 import com.winlator.container.ContainerManager
@@ -32,10 +25,6 @@ import com.winlator.core.WineThemeManager
 import com.winlator.inputcontrols.InputControlsManager
 import com.winlator.winhandler.WinHandler.PreferredInputApi
 import com.winlator.xenvironment.ImageFs
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
-import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import java.io.File
 import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.Dispatchers
@@ -459,175 +448,24 @@ object ContainerUtils {
         applyToContainer(context, container, containerData)
     }
 
-    // single save choke point: html5 runs Html5OptInService.optIn BEFORE applyToContainer, or games with no
-    // html5 payload would silently flip to webview. false = rejected; the snackbar is already shown.
     suspend fun applyToContainerGated(
         context: Context,
         appId: String,
         containerData: ContainerData,
         switchTrigger: String = "container_dialog",
     ): Boolean {
-        // BEFORE any mutation, to capture the TRUE prior runtime: applyToContainer overwrites containerVariant.
-        val flipDirection: Html5SaveSyncService.FlipDirection? =
-            withContext(Dispatchers.IO) { computeHtml5FlipDirection(context, appId, containerData) }
-        val fromRuntime = withContext(Dispatchers.IO) { resolveRuntime(context, appId) }
-        val toHtml5 = containerData.containerVariant.equals(Container.CONTAINER_VARIANT_HTML5, ignoreCase = true)
-        // the flip mirror and the opt-in need the html5 runtime (origin port, save sync). a switch to html5 on a
-        // device that can't run it is refused; a switch away still goes through, just without the mirror.
-        val html5Ready = (flipDirection == null && !toHtml5) ||
-            app.gamenative.html5.host.Html5Runtime.ensureInitialized(context)
-        if (toHtml5 && !html5Ready) return false
-        if (flipDirection != null && html5Ready) {
-            val svc = runCatching {
-                EntryPointAccessors
-                    .fromApplication(context.applicationContext, Html5SaveSyncEntryPoint::class.java)
-                    .html5SaveSyncService()
-            }.onFailure { Timber.tag("ContainerUtils").w(it, "Html5SaveSyncService EntryPoint lookup failed") }
-                .getOrNull()
-            svc?.mirrorOnFlip(appId, flipDirection)
-        }
-        val applied = applyGatedVariant(context, appId, containerData)
-        // invalidates LibraryViewModel's and the game page's runtime caches. emit AFTER the Container is written,
-        // or they re-cache the pre-flip runtime. a first opt-in has no flipDirection but still changes the runtime.
-        val toRuntime = if (applied) withContext(Dispatchers.IO) { resolveRuntime(context, appId) } else fromRuntime
-        val runtimeChanged = toRuntime != fromRuntime
-        if (applied && (flipDirection != null || runtimeChanged)) {
-            runtimeFlipEvent(appId)?.let { app.gamenative.PluviaApp.events.emit(it) }
-        }
-        if (runtimeChanged) {
-            app.gamenative.html5.host.Html5SessionTelemetry.captureRuntimeSwitched(appId, fromRuntime, toRuntime, switchTrigger)
-        }
-        return applied
-    }
-
-    private suspend fun applyGatedVariant(
-        context: Context,
-        appId: String,
-        containerData: ContainerData,
-    ): Boolean {
         if (containerData.containerVariant.equals(Container.CONTAINER_VARIANT_HTML5, ignoreCase = true)) {
-            // optIn is FIRST-TIME-ONLY: it writes a default WebViewContainer, which would wipe fields edited
-            // through other paths (controller tab, QuickMenu). re-saves go via persistHtml5ContainerOverrides.
-            val alreadyOptedIn = loadWebViewContainerForAppId(appId) != null
-            if (!alreadyOptedIn) {
-                return when (val r = Html5OptInService.optIn(context, appId, containerData)) {
-                    Html5OptInService.Result.Matched -> {
-                        withContext(Dispatchers.IO) {
-                            applyToContainer(context, appId, containerData)
-                            persistHtml5ContainerOverrides(appId, containerData)
-                        }
-                        true
-                    }
-                    is Html5OptInService.Result.NoMatch -> {
-                        SnackbarManager.show(r.message)
-                        false
-                    }
-                    is Html5OptInService.Result.CannotResolveInstallPath -> {
-                        SnackbarManager.show(r.message)
-                        false
-                    }
-                    is Html5OptInService.Result.PackLoadFailure -> {
-                        SnackbarManager.show(
-                            "HTML5 pack '${r.engineId}' failed to load — see logs",
-                        )
-                        false
-                    }
-                }
-            }
-            withContext(Dispatchers.IO) {
-                applyToContainer(context, appId, containerData)
-                persistHtml5ContainerOverrides(appId, containerData)
-            }
-            return true
+            return false
         }
         withContext(Dispatchers.IO) { applyToContainer(context, appId, containerData) }
         return true
     }
 
-    // LibraryInstallStatusChanged carries the store-local int id: "STEAM_123" -> (123, STEAM). null if unprefixed.
-    @androidx.annotation.VisibleForTesting
-    internal fun runtimeFlipEvent(appId: String): app.gamenative.events.AndroidEvent.LibraryInstallStatusChanged? {
-        val source = GameSource.fromContainerId(appId) ?: return null
-        val id = source.idOf(appId).toIntOrNull() ?: return null
-        return app.gamenative.events.AndroidEvent.LibraryInstallStatusChanged(id, source)
-    }
+    fun mergeHtml5SidecarFields(data: ContainerData, appId: String): ContainerData = data
 
-    // null when no html5-relevant flip is happening. WINE_TO_WEBVIEW also needs an existing WebViewContainer
-    // JSON: on first opt-in there's no engineProfile yet, so resolveSetup would fail with "Save path not found".
-    // launch-time syncInbound covers that case.
-    private fun computeHtml5FlipDirection(
-        context: Context,
-        appId: String,
-        containerData: ContainerData,
-    ): Html5SaveSyncService.FlipDirection? {
-        if (!hasContainer(context, appId)) return null
-        val currentRuntime = runCatching { getContainer(context, appId).runtime }.getOrNull()
-            ?: return null
-        val newIsHtml5 = containerData.containerVariant.equals(Container.CONTAINER_VARIANT_HTML5, ignoreCase = true)
-        val currentIsWebview = currentRuntime == Container.RUNTIME_WEBVIEW
-        return when {
-            !currentIsWebview && newIsHtml5 -> {
-                if (loadWebViewContainerForAppId(appId) == null) null
-                else Html5SaveSyncService.FlipDirection.WINE_TO_WEBVIEW
-            }
-            currentIsWebview && !newIsHtml5 -> Html5SaveSyncService.FlipDirection.WEBVIEW_TO_WINE
-            else -> null
-        }
-    }
+    fun webViewContainerSlugForAppId(appId: String): String? = null
 
-    // ContainerUtils is an object and can't @Inject.
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface Html5SaveSyncEntryPoint {
-        fun html5SaveSyncService(): Html5SaveSyncService
-    }
-
-    // WebViewScreen reads these from the sidecar at launch. suspendPolicy is INTENTIONALLY not here: the wine
-    // Container owns it for both runtimes. other html5 fields persist through their own paths.
-    @androidx.annotation.VisibleForTesting
-    internal fun persistHtml5ContainerOverrides(appId: String, containerData: ContainerData) {
-        val slug = webViewContainerSlugForAppId(appId) ?: run {
-            Timber.tag("ContainerUtils").w("no html5 slug for $appId (unsupported id or no install path) -- html5 overrides dropped")
-            return
-        }
-        val existing = WebViewContainer.load(slug) ?: run {
-            Timber.tag("ContainerUtils").w("no WebViewContainer JSON at slug=$slug — html5 overrides dropped")
-            return
-        }
-        val updated = existing.copy(
-            inputMap = containerData.inputMap,
-            renderScale = containerData.renderScale,
-        )
-        if (updated == existing) return // avoid spurious disk writes
-        WebViewContainer.save(slug, updated)
-        Timber.tag("ContainerUtils").i(
-            "persisted html5 overrides for slug=$slug: inputMap='%s' renderScale=%.2f",
-            updated.inputMap,
-            updated.renderScale,
-        )
-    }
-
-    // without this the config dialog shows defaults for sidecar fields (inputMap, renderScale), and saving
-    // CLOBBERS the persisted values.
-    fun mergeHtml5SidecarFields(data: ContainerData, appId: String): ContainerData {
-        if (!data.containerVariant.equals(Container.CONTAINER_VARIANT_HTML5, ignoreCase = true)) {
-            return data
-        }
-        val sidecar = loadWebViewContainerForAppId(appId) ?: return data
-        return data.copy(
-            inputMap = sidecar.inputMap,
-            renderScale = sidecar.renderScale,
-        )
-    }
-
-    // MUST match optIn's slug, or the container looks un-opted-in and every Config save resets its sidecar.
-    // null = unsupported id or install path missing.
-    fun webViewContainerSlugForAppId(appId: String): String? = Html5OptInService.slugFor(appId)
-
-    fun loadWebViewContainerForAppId(appId: String): WebViewContainer? {
-        val slug = webViewContainerSlugForAppId(appId) ?: return null
-        return WebViewContainer.load(slug)
-    }
+    fun loadWebViewContainerForAppId(appId: String): WebViewContainer? = null
 
     /**
      * Applies best config map to containerData, handling all possible fields.
@@ -880,28 +718,6 @@ object ContainerUtils {
         val lcAll = mapLanguageToLocale(containerData.language)
         container.setLC_ALL(lcAll)
         // If language changed, remove the STEAM_DLL_REPLACED marker so settings regenerate
-        if (previousLanguage.lowercase() != containerData.language.lowercase()) {
-            val steamAppId = extractGameIdFromContainerId(container.id)
-            val appDirPath = SteamService.getAppDirPath(steamAppId)
-            MarkerUtils.removeMarker(appDirPath, Marker.STEAM_DLL_REPLACED)
-            MarkerUtils.removeMarker(appDirPath, Marker.STEAM_COLDCLIENT_USED)
-            Timber.i("Language changed from '$previousLanguage' to '${containerData.language}'. Cleared STEAM_DLL_REPLACED marker for container ${container.id}.")
-        }
-        if (previousForceDlc != containerData.forceDlc) {
-            val steamAppId = extractGameIdFromContainerId(container.id)
-            val appDirPath = SteamService.getAppDirPath(steamAppId)
-            MarkerUtils.removeMarker(appDirPath, Marker.STEAM_DLL_REPLACED)
-            MarkerUtils.removeMarker(appDirPath, Marker.STEAM_COLDCLIENT_USED)
-            Timber.i("forceDlc changed from '$previousForceDlc' to '${containerData.forceDlc}'. Cleared STEAM_DLL_REPLACED marker for container ${container.id}.")
-        }
-        if (previousSteamOfflineMode != containerData.steamOfflineMode) {
-            val steamAppId = extractGameIdFromContainerId(container.id)
-            val appDirPath = SteamService.getAppDirPath(steamAppId)
-            MarkerUtils.removeMarker(appDirPath, Marker.STEAM_DLL_REPLACED)
-            MarkerUtils.removeMarker(appDirPath, Marker.STEAM_COLDCLIENT_USED)
-            Timber.i("steamOfflineMode changed from '$previousSteamOfflineMode' to '${containerData.steamOfflineMode}'. Cleared STEAM_DLL_REPLACED marker for container ${container.id}.")
-        }
-
         // Apply controller settings to container
         val api = when {
             containerData.enableXInput && containerData.enableDInput -> PreferredInputApi.BOTH
@@ -1019,105 +835,21 @@ object ContainerUtils {
 
         // Set up container drives to include app
         val defaultDrives = PrefManager.drives
-        val drives = when (gameSource) {
-            GameSource.STEAM -> {
-                // For Steam games, set up the app directory path
-                val gameId = extractGameIdFromContainerId(appId)
-                val appDirPath = SteamService.getAppDirPath(gameId)
-                val drive: Char = Container.getNextAvailableDriveLetter(defaultDrives)
-                "$defaultDrives$drive:$appDirPath"
-            }
-
-            GameSource.CUSTOM_GAME -> {
-                // For Custom Games, find the game folder and map it to A: drive
-                val gameFolderPath = CustomGameScanner.getFolderPathFromAppId(appId)
-                if (gameFolderPath != null) {
-                    // Check if A: is already in defaultDrives, if not use it, otherwise use next available
-                    val drive: Char = if (defaultDrives.contains("A:")) {
-                        Container.getNextAvailableDriveLetter(defaultDrives)
-                    } else {
-                        'A'
-                    }
-                    "$defaultDrives$drive:$gameFolderPath"
+        val drives = if (gameSource == GameSource.CUSTOM_GAME) {
+            val gameFolderPath = CustomGameScanner.getFolderPathFromAppId(appId)
+            if (gameFolderPath != null) {
+                val drive: Char = if (defaultDrives.contains("A:")) {
+                    Container.getNextAvailableDriveLetter(defaultDrives)
                 } else {
-                    Timber.w("Could not find folder path for Custom Game: $appId")
-                    defaultDrives
+                    'A'
                 }
+                "$defaultDrives$drive:$gameFolderPath"
+            } else {
+                Timber.w("Could not find folder path for Custom Game: $appId")
+                defaultDrives
             }
-
-            GameSource.GOG -> {
-                // For GOG games, map the specific game directory to A: drive
-                val gameId = extractGameIdFromContainerId(appId)
-                val game = GOGService.getGOGGameOf(gameId.toString())
-                if (game != null && game.installPath.isNotEmpty()) {
-                    val gameInstallPath = game.installPath
-                    val drive: Char = if (defaultDrives.contains("A:")) {
-                        Container.getNextAvailableDriveLetter(defaultDrives)
-                    } else {
-                        'A'
-                    }
-                    "$defaultDrives$drive:$gameInstallPath"
-                } else {
-                    Timber.w("Could not find GOG game info for: $gameId, using default drives")
-                    defaultDrives
-                }
-            }
-
-            GameSource.EPIC -> {
-                // For Epic games, map the specific game directory to A: drive
-                val gameId = extractGameIdFromContainerId(appId)
-                val game = EpicService.getEpicGameOf(gameId)
-
-                if (game != null && game.installPath.isNotEmpty()) {
-                    val gameInstallPath = game.installPath
-                    Timber.tag("Epic").d("EPIC GAME FOUND FOR DRIVE: $gameId")
-                    Timber.tag("Epic").d("EPIC INSTALL PATH FOUND FOR DRIVE: $gameInstallPath")
-
-                    val drive: Char = if (defaultDrives.contains("A:")) {
-                        Container.getNextAvailableDriveLetter(defaultDrives)
-                    } else {
-                        'A'
-                    }
-                    "$defaultDrives$drive:$gameInstallPath"
-                } else {
-                    if (game == null) {
-                        Timber.tag("Epic").w("Could not find Epic game info for: $gameId, using default drives")
-                    } else {
-                        Timber.tag("Epic").w("Epic game $gameId has empty install path, using default drives")
-                    }
-                    defaultDrives
-                }
-            }
-
-            GameSource.AMAZON -> {
-                // For Amazon games, map the specific game directory to A: drive
-                val appIdInt = runCatching { extractGameIdFromContainerId(appId) }.getOrNull()
-                val installPath = if (appIdInt != null) {
-                    AmazonService.getInstallPathByAppId(appIdInt)
-                } else null
-
-                if (installPath != null && installPath.isNotEmpty()) {
-                    val drive: Char = if (defaultDrives.contains("A:")) {
-                        Container.getNextAvailableDriveLetter(defaultDrives)
-                    } else {
-                        'A'
-                    }
-                    "$defaultDrives$drive:$installPath"
-                } else {
-                    Timber.w("Could not find Amazon game install path for appId: $appIdInt, using default drives")
-                    defaultDrives
-                }
-            }
-
-            else -> {
-                val installPath = StoreGames.installPath(extractGameIdFromContainerId(appId))
-                if (installPath != null) {
-                    val drive: Char = if (defaultDrives.contains("A:")) Container.getNextAvailableDriveLetter(defaultDrives) else 'A'
-                    "$defaultDrives$drive:$installPath"
-                } else {
-                    defaultDrives
-                }
-            }
+        } else {
+            defaultDrives
         }
         Timber.d("Prepared container drives: $drives")
 
@@ -1355,49 +1087,6 @@ object ContainerUtils {
             return container
         }
 
-        // No custom config, so determine the DX wrapper synchronously (only for Steam games)
-        // For GOG and Custom Games, use the default DX wrapper from preferences
-        if (gameSource == GameSource.STEAM) {
-            runBlocking {
-                try {
-                    Timber.i("Fetching DirectX version synchronously for app $appId")
-
-                    val gameId = extractGameIdFromContainerId(appId)
-                    // Create CompletableDeferred to wait for result
-                    val deferred = kotlinx.coroutines.CompletableDeferred<Int>()
-
-                    // Start the async fetch but wait for it to complete
-                    SteamUtils.fetchDirect3DMajor(gameId) { dxVersion ->
-                        deferred.complete(dxVersion)
-                    }
-
-                    // Wait for the result with a timeout
-                    val dxVersion = try {
-                        withTimeout(10000) { deferred.await() }
-                    } catch (e: Exception) {
-                        Timber.w(e, "Timeout waiting for DirectX version")
-                        -1 // Default on timeout
-                    }
-
-                    // Set wrapper based on DirectX version
-                    val newDxWrapper = when {
-                        dxVersion == 12 -> "vkd3d"
-                        dxVersion in 1..8 -> "wined3d"
-                        else -> containerData.dxwrapper // Keep existing for DX10/11 or errors
-                    }
-
-                    // Update the wrapper if needed
-                    if (newDxWrapper != containerData.dxwrapper) {
-                        Timber.i("Setting DX wrapper for app $appId to $newDxWrapper (DirectX version: $dxVersion)")
-                        containerData.dxwrapper = newDxWrapper
-                    }
-                } catch (e: Exception) {
-                    Timber.w(e, "Error determining DirectX version: ${e.message}")
-                    // Continue with default wrapper on error
-                }
-            }
-        }
-
         // Apply container data with the determined DX wrapper
         applyToContainer(context, container, containerData)
         SessionReport.markConfigApplied(container, if (bestConfigMap.isNullOrEmpty()) "default" else "known", bestConfigMatch)
@@ -1417,53 +1106,16 @@ object ContainerUtils {
         // and GOG games have a drive mapped to the GOG games directory
         // and Epic games have a drive mapped to the Epic game directory
         val gameSource = extractGameSourceFromContainerId(appId)
-        val gameFolderPath: String? = when (gameSource) {
-            GameSource.STEAM -> {
-                val gameId = extractGameIdFromContainerId(appId)
-                SteamService.getAppDirPath(gameId)
-            }
-
-            GameSource.GOG -> {
-                val gameId = extractGameIdFromContainerId(appId)
-                GOGService.getInstallPath(gameId.toString())
-            }
-
-            GameSource.EPIC -> {
-                val gameId = extractGameIdFromContainerId(appId)
-                EpicService.getInstallPath(gameId)
-            }
-
-            GameSource.CUSTOM_GAME -> {
-                CustomGameScanner.getFolderPathFromAppId(appId)
-            }
-
-            GameSource.AMAZON -> {
-                val appIdInt = runCatching { extractGameIdFromContainerId(appId) }.getOrNull()
-                if (appIdInt != null) AmazonService.getInstallPathByAppId(appIdInt) else null
-            }
-
-            else -> StoreGames.installPath(extractGameIdFromContainerId(appId))
+        val gameFolderPath: String? = if (gameSource == GameSource.CUSTOM_GAME) {
+            CustomGameScanner.getFolderPathFromAppId(appId)
+        } else {
+            null
         }
 
         val resolvedGameFolderPath = if (gameSource == GameSource.CUSTOM_GAME) {
             CustomGameScanner.migrateToInternalStorage(gameFolderPath)
         } else {
             StorageUtils.resolveLegacyGameDir(gameFolderPath)
-        }
-
-        if (resolvedGameFolderPath != null && resolvedGameFolderPath != gameFolderPath) {
-            when (gameSource) {
-                GameSource.GOG ->
-                    GOGService.updateInstallPath(extractGameIdFromContainerId(appId).toString(), resolvedGameFolderPath)
-                GameSource.EPIC ->
-                    EpicService.updateInstallPath(extractGameIdFromContainerId(appId), resolvedGameFolderPath)
-                GameSource.AMAZON ->
-                    runCatching { extractGameIdFromContainerId(appId) }.getOrNull()
-                        ?.let { AmazonService.updateInstallPath(it, resolvedGameFolderPath) }
-                GameSource.EA, GameSource.UBISOFT ->
-                    runBlocking { StoreGames.updateInstallPath(extractGameIdFromContainerId(appId), resolvedGameFolderPath) }
-                else -> {}
-            }
         }
 
         if (resolvedGameFolderPath != null) {
@@ -1584,187 +1236,10 @@ object ContainerUtils {
         if (isHtml5) deleteHtml5Leftovers(context, appId)
     }
 
-    // everything an html5 container leaves outside its wine dir. WebView-init cost (WebStorage), so html5 only.
     internal fun deleteHtml5Leftovers(context: Context, appId: String) {
-        // the origin embeds the recorded port; resolve it without the rest of the html5 runtime init.
-        app.gamenative.html5.host.WebViewOrigin.init(context)
-        runCatching {
-            deleteHtml5OriginStorage(context, appId)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "html5 origin storage cleanup failed appId=%s", appId)
-        }
-        // a page that ran at its own origin kept its storage in a profile of its own.
-        runCatching {
-            app.gamenative.html5.host.Html5PageProfiles.remove(context, appId)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "html5 page profile cleanup failed appId=%s", appId)
-        }
-        // or in the default profile, where WebView has no profiles.
-        runCatching {
-            app.gamenative.html5.host.Html5DefaultProfilePages.clear(context, appId, uninstall = true)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "html5 default-profile page cleanup failed appId=%s", appId)
-        }
-
-        runCatching {
-            deleteHtml5ControlsProfileIfOrphan(context, appId)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "html5 controls profile cleanup failed appId=%s", appId)
-        }
-
-        // MUST run after deleteHtml5ControlsProfileIfOrphan, which scans config.json to resolve the profileId.
-        runCatching {
-            deleteHtml5JsonDir(context, appId)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "html5 json dir cleanup failed appId=%s", appId)
-        }
-
-        // diagnostic logs aren't origin-scoped, so the storage cleanup above misses them.
-        runCatching {
-            File(context.filesDir, "html5-logs/$appId").deleteRecursively()
-            File(DownloadService.baseExternalAppDirPath, "html5-logs/$appId")
-                .deleteRecursively()
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "html5 logs cleanup failed appId=%s", appId)
-        }
     }
 
-    // matches by chromium origin filename (https_game-<id>_0) so siblings in the shared profile are untouched.
-    // LS is queued, not purged here: WebStorage.deleteOrigin leaves it alone, and chromium keeps the shared LS leveldb
-    // open for the whole process once any WebView ran, so an iq80 purge now would be a second writer.
-    internal fun deleteHtml5OriginStorage(context: Context, appId: String) {
-        val origin = app.gamenative.html5.host.WebViewOrigin.originUrl(appId)
-        runCatching {
-            android.webkit.WebStorage.getInstance().deleteOrigin(origin)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "WebStorage.deleteOrigin failed origin=%s", origin)
-        }
-        runCatching {
-            app.gamenative.html5.savesync.Html5PendingLsPurge.enqueue(context, appId)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "LS purge enqueue failed appId=%s", appId)
-        }
-        deleteOriginFiles(context, origin)
-        // inbound-gate marker: a reinstall's cloud restore writes backdated mtimes that look older than a
-        // stale marker, so launch-sync would skip and stale OPFS would win.
-        runCatching {
-            app.gamenative.html5.savesync.Html5SaveSyncService.clearSyncState(context, appId)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "sync-state marker cleanup failed appId=%s", appId)
-        }
-        // fs-authoritative marker. permanent otherwise, so a reinstall (or a different build of the
-        // title) keeps skipping chromium LS/IDB sync from a decision made on the old install.
-        runCatching {
-            app.gamenative.html5.savesync.Html5FsAuthoritative.clear(context, appId)
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "fs-authoritative marker cleanup failed appId=%s", appId)
-        }
-    }
-
-    // an origin's IndexedDB and OPFS files in the default profile.
-    internal fun deleteOriginFiles(context: Context, origin: String) {
-        val defaultDir = File(context.dataDir, "app_webview/Default")
-        val idbDir = File(defaultDir, "IndexedDB")
-        val prefix = app.gamenative.html5.savesync.OriginCodec.filenameFromUrl(origin)
-        for (suffix in listOf("indexeddb.leveldb", "indexeddb.blob")) {
-            val target = File(idbDir, "$prefix.$suffix")
-            runCatching {
-                if (target.exists()) target.deleteRecursively()
-            }.onFailure {
-                Timber.tag("ContainerUtils").w(it, "IDB delete failed path=%s", target)
-            }
-        }
-        // OPFS lives under File System/<bucket>/, which the deletes above don't cover. pack:c3 keeps live saves
-        // there, so leaving it makes a reinstall read stale OPFS over the cloud-restored copy. the dangling
-        // Origins index entry is fine: chromium recreates the bucket on access.
-        runCatching {
-            val fsDir = File(defaultDir, "File System")
-            val bucket = app.gamenative.html5.savesync.LevelDbRewriter
-                .resolveOpfsBucketDir(File(fsDir, "Origins"), origin)
-            if (bucket != null) {
-                val bucketDir = File(fsDir, bucket)
-                if (bucketDir.isDirectory && bucketDir.deleteRecursively()) {
-                    Timber.tag("ContainerUtils").i("deleted OPFS bucket %s for origin=%s", bucket, origin)
-                }
-            }
-        }.onFailure {
-            Timber.tag("ContainerUtils").w(it, "OPFS bucket cleanup failed origin=%s", origin)
-        }
-    }
-
-    // the install folder is gone post-uninstall so the slug can't be recomputed; match config.id instead.
-    internal fun deleteHtml5JsonDir(context: Context, appId: String) {
-        val rootDir = File(DownloadService.baseExternalAppDirPath, "html5-containers")
-        if (!rootDir.isDirectory) return
-        val dirs = rootDir.listFiles { f -> f.isDirectory } ?: return
-        for (dir in dirs) {
-            val sibling = WebViewContainer.load(dir.name) ?: continue
-            if (sibling.id != appId) continue
-            val deleted = dir.deleteRecursively()
-            Timber.tag("ContainerUtils").i(
-                "deleteHtml5JsonDir: appId=%s slug=%s deleted=%s",
-                appId, dir.name, deleted,
-            )
-            app.gamenative.html5.host.WebViewScreenViewModel.invalidateSlugCache(appId)
-            return // slug → appId is 1:1
-        }
-    }
-
-    // otherwise per-container profiles pile up in InputControlsManager's global pool. skipped while another
-    // html5 container shares the profileId; no-op for wine containers. internal for ContainerStorageManager,
-    // which deletes container dirs directly.
-    internal fun deleteHtml5ControlsProfileIfOrphan(context: Context, appId: String) {
-        val rootDir = File(DownloadService.baseExternalAppDirPath, "html5-containers")
-        if (!rootDir.exists()) return
-        val dirs = rootDir.listFiles { f -> f.isDirectory } ?: return
-
-        var thisProfileId: Long = 0L
-        val siblingProfileIds = mutableListOf<Long>()
-        var foundSelf = false
-        for (dir in dirs) {
-            val sibling = WebViewContainer.load(dir.name) ?: continue
-            if (sibling.id == appId) {
-                thisProfileId = sibling.controlsProfileId
-                foundSelf = true
-            } else if (sibling.controlsProfileId > 0L) {
-                siblingProfileIds.add(sibling.controlsProfileId)
-            }
-        }
-        if (!foundSelf) return // wine container OR html5 JSON dir already gone -- no-op
-        if (thisProfileId <= 0L) {
-            Timber.tag("ContainerUtils").d(
-                "html5 container delete: no controlsProfileId for appId=%s (bootstrap never ran)",
-                appId,
-            )
-            return
-        }
-        if (thisProfileId in siblingProfileIds) {
-            Timber.tag("ContainerUtils").i(
-                "html5 container delete: skipping profile cleanup for appId=%s id=%d — sibling references same id (lazy-fork window)",
-                appId, thisProfileId,
-            )
-            return
-        }
-        val manager = InputControlsManager(context)
-        val profile = manager.getProfiles(false).firstOrNull { it.id.toLong() == thisProfileId }
-        if (profile == null) {
-            Timber.tag("ContainerUtils").d(
-                "html5 container delete: profile id=%d already gone for appId=%s",
-                thisProfileId, appId,
-            )
-            return
-        }
-        manager.removeProfile(profile)
-        Timber.tag("ContainerUtils").d(
-            "html5 container delete: removing orphan profile id=%d for deleted container=%s",
-            thisProfileId, appId,
-        )
-    }
-
-    private fun isVrGame(appId: String, gameSource: GameSource): Boolean {
-        if (gameSource != GameSource.STEAM) return false
-        return runCatching { SteamService.getAppInfoOf(extractGameIdFromContainerId(appId))?.isVrGame }.getOrNull() == true
-    }
+    private fun isVrGame(appId: String, gameSource: GameSource): Boolean = false
 
     /**
      * Extracts the game ID from a container ID string
@@ -1809,15 +1284,8 @@ object ContainerUtils {
         return container.isLocalSavesOnly
     }
 
-    fun supportsKnownConfigAutoApply(gameSource: GameSource): Boolean = when (gameSource) {
-        GameSource.STEAM,
-        GameSource.GOG,
-        GameSource.EPIC,
-        GameSource.AMAZON,
-        GameSource.CUSTOM_GAME,
-        -> true
-        else -> StoreGames.isStore(gameSource)
-    }
+    fun supportsKnownConfigAutoApply(gameSource: GameSource): Boolean =
+        gameSource == GameSource.CUSTOM_GAME
 
     /**
      * Resolves the display name for a game from its container ID,
@@ -1825,19 +1293,10 @@ object ContainerUtils {
      */
     fun resolveGameName(containerId: String): String {
         val gameSource = extractGameSourceFromContainerId(containerId)
+        if (gameSource != GameSource.CUSTOM_GAME) return "Unknown"
         val gameId = extractGameIdFromContainerId(containerId)
-        return when (gameSource) {
-            GameSource.STEAM -> SteamService.getAppInfoOf(gameId)?.name
-            GameSource.GOG -> GOGService.getGOGGameOf(gameId.toString())?.title
-            GameSource.EPIC -> EpicService.getEpicGameOf(gameId)?.title
-            GameSource.AMAZON -> AmazonService.getAmazonGameByAppId(gameId)?.title
-            GameSource.EA, GameSource.UBISOFT -> StoreGames.title(gameId)
-            GameSource.CUSTOM_GAME -> {
-                val customAppId = "${GameSource.CUSTOM_GAME.name}_$gameId"
-                CustomGameScanner.getFolderPathFromAppId(customAppId)
-                    ?.let { File(it).name }
-            }
-        } ?: "Unknown"
+        val customAppId = "${GameSource.CUSTOM_GAME.name}_$gameId"
+        return CustomGameScanner.getFolderPathFromAppId(customAppId)?.let { File(it).name } ?: "Unknown"
     }
 
     /**

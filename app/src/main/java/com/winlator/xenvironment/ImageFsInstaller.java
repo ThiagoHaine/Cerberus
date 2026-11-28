@@ -7,7 +7,6 @@ import android.util.Log;
 import app.gamenative.BuildConfig;
 import app.gamenative.R;
 import app.gamenative.enums.Marker;
-import app.gamenative.service.SteamService;
 import app.gamenative.utils.ContainerUtils;
 import app.gamenative.utils.MarkerUtils;
 import app.gamenative.utils.downloader.ContainerFilesDownloaderKt;
@@ -441,11 +440,11 @@ public abstract class ImageFsInstaller {
         try {
             for (Container container : containerManager.getContainers()) {
                 try {
-                    int gameId = ContainerUtils.INSTANCE.extractGameIdFromContainerId(container.id);
-                    String mappedPath = SteamService.Companion.getAppDirPath(gameId);
-                    MarkerUtils.INSTANCE.removeMarker(mappedPath, Marker.STEAM_DLL_REPLACED);
-                    MarkerUtils.INSTANCE.removeMarker(mappedPath, Marker.STEAM_DLL_RESTORED);
-                    MarkerUtils.INSTANCE.removeMarker(mappedPath, Marker.STEAM_COLDCLIENT_USED);
+                    for (String[] drive : Container.drivesIterator(container.getDrives())) {
+                        MarkerUtils.INSTANCE.removeMarker(drive[1], Marker.STEAM_DLL_REPLACED);
+                        MarkerUtils.INSTANCE.removeMarker(drive[1], Marker.STEAM_DLL_RESTORED);
+                        MarkerUtils.INSTANCE.removeMarker(drive[1], Marker.STEAM_COLDCLIENT_USED);
+                    }
                     Log.i("ImageFsInstaller", "Cleared markers for container: " + container.getName() + " (ID: " + container.id + ")");
                 } catch (Exception e) {
                     Log.w("ImageFsInstaller", "Failed to clear markers for container ID " + container.id + ": " + e.getMessage());

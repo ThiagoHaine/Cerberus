@@ -1,4 +1,5 @@
 package app.gamenative.ui.screen.settings
+import app.gamenative.service.RuntimeDownloads
 
 import android.content.Context
 import android.net.Uri
@@ -54,7 +55,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
-import app.gamenative.service.SteamService
 import app.gamenative.utils.Net
 import com.winlator.core.StringUtils
 import com.winlator.container.ContainerManager
@@ -165,13 +165,11 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
             // Always reset importing flag when dialog closes
-            SteamService.isImporting = false
         }
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) {
-            SteamService.isImporting = false
             return@rememberLauncherForActivityResult
         }
 
@@ -198,7 +196,6 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 isStatusSuccess = false
                 SnackbarManager.show(statusMessage ?: "")
                 isBusy = false
-                SteamService.isImporting = false
                 return@launch
             }
 
@@ -269,7 +266,6 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 Timber.tag("WineProtonManagerDialog").e(error, "Import failed: $statusMessage")
                 SnackbarManager.show(statusMessage ?: "")
                 isBusy = false
-                SteamService.isImporting = false
                 return@launch
             }
 
@@ -280,7 +276,6 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 isStatusSuccess = false
                 SnackbarManager.show(statusMessage ?: "")
                 isBusy = false
-                SteamService.isImporting = false
                 return@launch
             }
 
@@ -290,7 +285,6 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 isStatusSuccess = false
                 SnackbarManager.show(statusMessage ?: "")
                 isBusy = false
-                SteamService.isImporting = false
                 return@launch
             }
 
@@ -315,7 +309,6 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
 
                 SnackbarManager.show(statusMessage ?: "")
                 isBusy = false
-                SteamService.isImporting = false
                 return@launch
             }
 
@@ -339,7 +332,6 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                     isBusy = false
                 }
             }
-            SteamService.isImporting = false
         }
     }
 
@@ -354,7 +346,7 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 var lastUpdate = 0L
 
                 // Use shared downloader with automatic domain fallback
-                SteamService.fetchFileWithFallback(
+                RuntimeDownloads.fetchFileWithFallback(
                     fileName = "$wineFileName",
                     dest = destFile,
                     context = ctx
@@ -761,11 +753,9 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 RingButton(
                     onClick = {
                         try {
-                            SteamService.isImporting = true
                             // Only allow .wcp files
                             importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
                         } catch (e: Exception) {
-                            SteamService.isImporting = false
                             SnackbarManager.show(ctx.getString(R.string.wine_proton_failed_file_picker, e.message ?: ""))
                         }
                     },

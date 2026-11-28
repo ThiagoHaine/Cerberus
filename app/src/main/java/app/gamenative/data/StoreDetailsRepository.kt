@@ -2,7 +2,6 @@ package app.gamenative.data
 
 import app.gamenative.data.gog.GogMapRepository
 import app.gamenative.utils.Net
-import app.gamenative.utils.SteamUtils
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -57,7 +56,7 @@ object StoreDetailsRepository {
             GameSource.AMAZON,
             GameSource.EA,
             GameSource.UBISOFT,
-            -> SteamUtils.steamLanguageForAppLocale(locale)
+            -> "english"
             GameSource.CUSTOM_GAME -> "none"
         }
         val cacheKey = buildString {
@@ -122,7 +121,7 @@ object StoreDetailsRepository {
 
     private suspend fun fetchSteam(appId: Int, locale: Locale): StoreGameDetails = coroutineScope {
         if (appId <= 0) return@coroutineScope StoreGameDetails()
-        val language = SteamUtils.steamLanguageForAppLocale(locale)
+        val language = "english"
         val detailsRequest = async {
             getBody("https://store.steampowered.com/api/appdetails?appids=$appId&cc=us&l=$language")
         }
@@ -231,7 +230,7 @@ object StoreDetailsRepository {
         locale: Locale,
         allowReplacementBundleMatch: Boolean = false,
     ): StoreGameDetails {
-        val language = SteamUtils.steamLanguageForAppLocale(locale)
+        val language = "english"
         val appId = searchSteamAppId(title, language, allowReplacementBundleMatch)
             ?: return StoreGameDetails()
         val details = parseSteamStoreDetails(

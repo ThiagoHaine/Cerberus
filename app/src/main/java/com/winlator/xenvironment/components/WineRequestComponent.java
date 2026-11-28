@@ -17,8 +17,6 @@ import java.net.Socket;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import app.gamenative.ui.screen.auth.EpicOAuthActivity;
-
 public class WineRequestComponent extends EnvironmentComponent {
     abstract class RequestCodes {
         static final int OPEN_URL = 1;
@@ -92,12 +90,7 @@ public class WineRequestComponent extends EnvironmentComponent {
         String url = new String(data, "UTF-8");
 
         if (isEpicAccountUrl(url)) {
-            // handled, start EpicOAuthActivity here, pass the url to EpicOAuthActivity
-            Intent intent = new Intent();
-            intent.setClass(context, EpicOAuthActivity.class);
-            intent.putExtra(EpicOAuthActivity.EXTRA_GAME_AUTH_URL, url);
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
+            Log.i("WineRequestComponent", "Epic account login is not available in this build");
             return;
         }
 

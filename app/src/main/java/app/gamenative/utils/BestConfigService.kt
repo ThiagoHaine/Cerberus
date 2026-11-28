@@ -134,28 +134,15 @@ object BestConfigService {
                 GPUInformation.getVersion(context)?.takeIf { it.isNotBlank() }?.let { put("gpuDriverVersion", it) }
             }
 
-            PlayIntegrity.signingCertSha256?.let { requestBody.put("signingCertSha256", it) }
-
-            val attestation = KeyAttestationHelper.getAttestationFields("https://api.gamenative.app")
-            if (attestation != null) {
-                requestBody.put("nonce", attestation.first)
-                requestBody.put("attestationChain", org.json.JSONArray(attestation.second))
-            }
-
             val mediaType = "application/json".toMediaType()
             val bodyString = requestBody.toString()
             val body = bodyString.toRequestBody(mediaType)
 
-            val integrityToken = PlayIntegrity.requestToken(bodyString.toByteArray())
-
-            val requestBuilder = Request.Builder()
+            val request = Request.Builder()
                 .url(API_BASE_URL)
                 .post(body)
                 .header("Content-Type", "application/json")
-            if (integrityToken != null) {
-                requestBuilder.header("X-Integrity-Token", integrityToken)
-            }
-            val request = requestBuilder.build()
+                .build()
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {

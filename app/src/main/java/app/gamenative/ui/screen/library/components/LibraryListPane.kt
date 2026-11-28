@@ -46,9 +46,6 @@ import app.gamenative.PrefManager
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
 import app.gamenative.service.DownloadService
-import app.gamenative.service.amazon.AmazonService
-import app.gamenative.service.epic.EpicService
-import app.gamenative.service.gog.GOGService
 import app.gamenative.ui.enums.AppFilter
 import app.gamenative.ui.component.Scrollbar
 import app.gamenative.ui.data.LibraryState
@@ -90,23 +87,11 @@ private fun calculateInstalledCount(context: android.content.Context, state: Lib
         0
     }
 
-    val gogCount = if (state.showGOGInLibrary && GOGService.hasStoredCredentials(context)) {
-        PrefManager.gogInstalledGamesCount
-    } else {
-        0
-    }
+    val gogCount = 0
 
-    val epicCount = if (state.showEpicInLibrary && EpicService.hasStoredCredentials(context)) {
-        PrefManager.epicInstalledGamesCount
-    } else {
-        0
-    }
+    val epicCount = 0
 
-    val amazonCount = if (state.showAmazonInLibrary && AmazonService.hasStoredCredentials(context)) {
-        PrefManager.amazonInstalledGamesCount
-    } else {
-        0
-    }
+    val amazonCount = 0
 
     return steamCount + customGameCount + gogCount + epicCount + amazonCount
 }
@@ -232,9 +217,9 @@ internal fun LibraryListPane(
             val totalSkeletonCount = remember(state.showSteamInLibrary, state.showCustomGamesInLibrary, state.showGOGInLibrary, state.showEpicInLibrary, state.showAmazonInLibrary) {
                 val customCount = if (state.showCustomGamesInLibrary) PrefManager.customGamesCount else 0
                 val steamCount = if (state.showSteamInLibrary) PrefManager.steamGamesCount else 0
-                val gogInstalledCount = if (state.showGOGInLibrary && GOGService.hasStoredCredentials(context)) PrefManager.gogInstalledGamesCount else 0
-                val epicInstalledCount = if (state.showEpicInLibrary && EpicService.hasStoredCredentials(context)) PrefManager.epicInstalledGamesCount else 0
-                val amazonInstalledCount = if (state.showAmazonInLibrary && AmazonService.hasStoredCredentials(context)) PrefManager.amazonInstalledGamesCount else 0
+                val gogInstalledCount = 0
+                val epicInstalledCount = 0
+                val amazonInstalledCount = 0
                 val total = customCount + steamCount + gogInstalledCount + epicInstalledCount + amazonInstalledCount
                 Timber.tag("LibraryListPane").d("Skeleton calculation - Custom: $customCount, Steam: $steamCount, GOG installed: $gogInstalledCount, Epic installed: $epicInstalledCount, Amazon installed: $amazonInstalledCount, Total: $total")
                 if (total == 0) 6 else minOf(total, 20)
@@ -385,14 +370,7 @@ private fun Preview_LibraryListPane() {
     val state = remember {
         LibraryState(
             appInfoList = List(15) { idx ->
-                val item = fakeAppInfo(idx)
-                LibraryItem(
-                    index = idx,
-                    appId = "${GameSource.STEAM.name}_${item.id}",
-                    name = item.name,
-                    iconHash = item.iconHash,
-                    isShared = idx % 2 == 0,
-                )
+                fakeAppInfo(idx).copy(isShared = idx % 2 == 0)
             },
         )
     }

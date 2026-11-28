@@ -1,8 +1,6 @@
 package app.gamenative.filedetect
 
 import android.content.Context
-import app.gamenative.mods.FomodEnvironmentSnapshotBuilder
-import app.gamenative.mods.NativeBinaryArchitecture
 import app.gamenative.utils.ContainerUtils
 import com.winlator.container.Container
 import java.io.File
@@ -75,11 +73,26 @@ object GameFileDetection {
     private fun relativePath(root: Path, file: Path): String =
         root.relativize(file).joinToString("/") { it.toString() }
 
-    fun exeBitness(exe: File): Int? = when (FomodEnvironmentSnapshotBuilder.readPeArchitecture(exe)) {
-        NativeBinaryArchitecture.X86 -> 32
-        NativeBinaryArchitecture.X64, NativeBinaryArchitecture.ARM64 -> 64
-        NativeBinaryArchitecture.UNKNOWN -> null
-    }
+    fun exeBitness(exe: File): Int? = runCatching {
+        java.io.RandomAccessFile(exe, "r").use { raf ->
+            val mz = ByteArray(2)
+            raf.readFully(mz)
+            if (mz[0] != 'M'.code.toByte() || mz[1] != 'Z'.code.toByte()) return null
+            raf.seek(0x3C)
+            val peOffset = Integer.reverseBytes(raf.readInt()).toLong()
+            if (peOffset < 0) return null
+            raf.seek(peOffset)
+            val sig = ByteArray(4)
+            raf.readFully(sig)
+            if (sig[0] != 'P'.code.toByte() || sig[1] != 'E'.code.toByte()) return null
+            val machine = java.lang.Short.reverseBytes(raf.readShort()).toInt() and 0xFFFF
+            when (machine) {
+                0x14c -> 32
+                0x8664, 0xAA64 -> 64
+                else -> null
+            }
+        }
+    }.getOrNull()
 
     fun toJson(result: DetectionResult, rulesVersion: String): JSONObject = JSONObject().apply {
         put("rv", rulesVersion)

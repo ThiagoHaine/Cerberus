@@ -63,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gamenative.ui.component.PluviaSwitch
 import app.gamenative.R
-import app.gamenative.service.SteamService
 import app.gamenative.theme.StoreTheme
 import app.gamenative.theme.sound.InstalledSoundPack
 import app.gamenative.theme.sound.SoundPackManager
@@ -183,7 +182,6 @@ internal fun ThemeSoundsTab(onMessage: (String) -> Unit) {
     }
 
     val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        SteamService.isImporting = false
         refocusImport()
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
@@ -341,7 +339,6 @@ internal fun ThemeSoundsTab(onMessage: (String) -> Unit) {
                 ThemedOutlinedButton(
                     onClick = {
                         if (importing) return@ThemedOutlinedButton
-                        SteamService.isImporting = true
                         zipLauncher.launch(PACK_ZIP_TYPES)
                     },
                     modifier = Modifier

@@ -45,7 +45,6 @@ import app.gamenative.ui.component.focusOnOpen
 import app.gamenative.ui.component.ringClickable
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.ListItemImage
-import app.gamenative.utils.SteamUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,10 +108,10 @@ fun GamesListDialog(
                                     Column {
                                         CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodySmall) {
                                             if (item.playtimeTwoWeeks > 10) {
-                                                val twoWeeks = SteamUtils.formatPlayTime(item.playtimeTwoWeeks)
+                                                val twoWeeks = formatMinutes(item.playtimeTwoWeeks)
                                                 Text(text = stringResource(R.string.playtime_last_two_weeks, twoWeeks))
                                             }
-                                            val total = SteamUtils.formatPlayTime(item.playtimeForever)
+                                            val total = formatMinutes(item.playtimeForever)
                                             Text(text = stringResource(R.string.total_playtime, total))
                                         }
                                     }
@@ -167,4 +166,10 @@ private fun Preview_GamesListDialog_EmptyList() {
             onDismissRequest = { },
         )
     }
+}
+
+private fun formatMinutes(minutes: Int): String {
+    val hours = minutes / 60
+    val mins = minutes % 60
+    return if (hours > 0) "$hours h $mins m" else "$mins m"
 }

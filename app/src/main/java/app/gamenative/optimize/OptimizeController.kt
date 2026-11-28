@@ -14,7 +14,6 @@ import app.gamenative.data.GameSource
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.powercontrol.metrics.CpuClusterLayout
 import app.gamenative.powercontrol.metrics.SessionPerfSampler
-import app.gamenative.service.SteamService
 import app.gamenative.ui.component.parseBooleanExtra
 import app.gamenative.ui.component.parsePositiveFpsLimit
 import app.gamenative.ui.screen.support.SupportGameFiles
@@ -217,11 +216,7 @@ object OptimizeController {
 
     fun roots(context: Context, appId: String, container: Container): PathRoots {
         val prefix = File(container.rootDir, ".wine")
-        val accountId = if (ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.STEAM) {
-            runCatching { SteamService.userSteamId?.accountID?.toLong() }.getOrNull()
-        } else {
-            null
-        }
+        val accountId: Long? = null
         return PathRoots(
             install = runCatching { SupportGameFiles.installRoot(context, appId) }.getOrNull(),
             prefix = prefix,

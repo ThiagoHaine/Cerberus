@@ -1,4 +1,5 @@
 package app.gamenative.ui.screen.settings
+import app.gamenative.service.RuntimeDownloads
 
 import android.app.Activity
 import android.content.Context
@@ -59,7 +60,6 @@ import androidx.compose.material3.Surface
 import app.gamenative.ui.theme.PluviaTheme
 import android.content.res.Configuration
 import app.gamenative.ui.util.SnackbarManager
-import app.gamenative.service.SteamService
 import app.gamenative.ui.component.dialog.LoadingDialog
 import app.gamenative.utils.Net
 import kotlinx.serialization.json.Json
@@ -178,7 +178,6 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 lastMessage = res
                 if (res.startsWith("Installed driver:")) refreshDriverList()
                 SnackbarManager.show(res)
-                SteamService.isImporting = false
                 isImporting = false
             }
         }
@@ -197,7 +196,7 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                 val destFile = File(ctx.cacheDir, driverFileName)
                 var lastUpdate = 0L
                 // Use shared downloader with automatic domain fallback and built-in .part handling
-                SteamService.fetchFileWithFallback(
+                RuntimeDownloads.fetchFileWithFallback(
                     fileName = "drivers/$driverFileName",
                     dest = destFile,
                     context = ctx
@@ -416,7 +415,6 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
 
                 RingButton(
                     onClick = {
-                        SteamService.isImporting = true
                         launcher.launch(arrayOf("application/zip", "application/x-zip-compressed"))
                     },
                     enabled = !isImporting && !isDownloading,

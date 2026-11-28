@@ -84,7 +84,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import app.gamenative.utils.LocaleHelper
-import app.gamenative.service.epic.EpicAuthManager
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -93,40 +92,9 @@ import kotlinx.coroutines.CoroutineScope
 import timber.log.Timber
 import app.gamenative.PluviaApp
 import app.gamenative.events.AndroidEvent
-import app.gamenative.ui.screen.auth.EpicOAuthActivity
-import app.gamenative.ui.screen.auth.GOGOAuthActivity
-import app.gamenative.ui.screen.auth.AmazonOAuthActivity
-import app.gamenative.service.amazon.AmazonAuthManager
-import app.gamenative.utils.PlatformOAuthHandlers
 import app.gamenative.utils.StorageUtils
 import app.gamenative.data.GameSource
-import app.gamenative.sync.FrontendSyncManager
-import app.gamenative.ui.util.PlatformAuthUiHelpers
 import app.gamenative.ui.util.SnackbarManager
-
-/** Icon button that triggers [FrontendSyncManager.resyncAll] and shows a spinner while syncing. */
-@Composable
-private fun FrontendSyncResyncButton() {
-    val isSyncing by FrontendSyncManager.isSyncing.collectAsState()
-    val resyncLabel = stringResource(R.string.frontend_sync_resync_all)
-    IconButton(
-        onClick = { FrontendSyncManager.resyncAll() },
-        modifier = Modifier.semantics { contentDescription = resyncLabel },
-    ) {
-        if (isSyncing) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
-                strokeWidth = 2.dp,
-                color = PluviaTheme.progressColor,
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Default.Sync,
-                contentDescription = stringResource(R.string.frontend_sync_resync_all),
-            )
-        }
-    }
-}
 
 /** Settings group covering interface preferences: theme, downloads, frontend sync, language, and icons. */
 @Composable
@@ -220,41 +188,6 @@ fun SettingsGroupInterface(
     // OAuth launchers are now provided by a parent composable so they can be
     // reused from both Settings and the System Menu. Settings continues to
     // derive its own loading state and toasts via callbacks in that parent.
-
-    // Listen for GOG OAuth callback (e.g. from event)
-    DisposableEffect(Unit) {
-        Timber.d("[SettingsGOG]: Setting up GOG auth code event listener")
-        val onGOGAuthCodeReceived: (AndroidEvent.GOGAuthCodeReceived) -> Unit = { event ->
-            Timber.i("[SettingsGOG]: ✓ Received GOG auth code event")
-
-            coroutineScope.launch {
-                PlatformOAuthHandlers.handleGogAuthentication(
-                    context = context,
-                    authCode = event.authCode,
-                    coroutineScope = coroutineScope,
-                    onLoadingChange = { gogLoginLoading = it },
-                    onError = { msg ->
-                        if (msg != null) {
-                            SnackbarManager.show(msg)
-                        }
-                    },
-                    onSuccess = { count ->
-                        gogLibraryGameCount = count
-                        SnackbarManager.show(context.getString(R.string.gog_login_success_title))
-                    },
-                    onDialogClose = { }
-                )
-            }
-        }
-
-        PluviaApp.events.on<AndroidEvent.GOGAuthCodeReceived, Unit>(onGOGAuthCodeReceived)
-        Timber.d("[SettingsGOG]: GOG auth code event listener registered")
-
-        onDispose {
-            PluviaApp.events.off<AndroidEvent.GOGAuthCodeReceived, Unit>(onGOGAuthCodeReceived)
-            Timber.d("[SettingsGOG]: GOG auth code event listener unregistered")
-        }
-    }
 
     SettingsGroup(modifier = Modifier.background(Color.Transparent)) {
         SettingsSwitch(
@@ -427,15 +360,6 @@ fun SettingsGroupInterface(
                 showRecommendations = enabled
                 PrefManager.showRecommendations = enabled
                 PluviaApp.events.emit(AndroidEvent.RecommendationToggleChanged)
-                if (PrefManager.usageAnalyticsEnabled) {
-                    com.posthog.PostHog.capture(
-                        event = "\$set",
-                        properties = mapOf("\$set" to mapOf("recommendation_enabled" to enabled)),
-                    )
-                    if (!enabled) {
-                        com.posthog.PostHog.capture("recommendation_disabled")
-                    }
-                }
             },
         )
 
@@ -523,19 +447,6 @@ fun SettingsGroupInterface(
             subtitle = { Text(text = stringResource(R.string.settings_interface_library_tabs_subtitle)) },
         )
 
-        if (!BuildConfig.MODERN_ANDROID) {
-            val anyFrontendSyncConfigured by FrontendSyncManager.anyConfigured.collectAsState()
-            SettingsMenuLink(
-                colors = settingsTileColorsAlt(),
-                title = { Text(text = stringResource(R.string.settings_interface_frontend_sync_title)) },
-                subtitle = { Text(text = stringResource(R.string.settings_interface_frontend_sync_subtitle)) },
-                action = if (anyFrontendSyncConfigured) {
-                    { FrontendSyncResyncButton() }
-                } else null,
-                onClick = { showFrontendSyncDialog = true },
-            )
-        }
-
         // Language selection
         SettingsMenuLink(
             colors = settingsTileColorsAlt(),
@@ -579,23 +490,6 @@ fun SettingsGroupInterface(
                 )
             }
         }
-    }
-
-    // Custom Game Settings
-    SettingsGroup(
-        modifier = Modifier.background(Color.Transparent),
-        title = { Text(text = stringResource(R.string.settings_interface_custom_games)) },
-    ) {
-        var importCustomGameAsSteamGame by rememberSaveable { mutableStateOf(PrefManager.importCustomGameAsSteamGame) }
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            title = { Text(text = stringResource(R.string.settings_interface_custom_game_import_as_steam)) },
-            state = importCustomGameAsSteamGame,
-            onCheckedChange = {
-                importCustomGameAsSteamGame = it
-                PrefManager.importCustomGameAsSteamGame = it
-            },
-        )
     }
 
     // Platform integrations now live in the System Menu. The detailed
@@ -911,15 +805,10 @@ fun SettingsGroupInterface(
         message = stringResource(R.string.settings_language_changing),
     )
 
-    if (showFrontendSyncDialog) {
-        FrontendSyncDialog(onDismiss = { showFrontendSyncDialog = false })
-    }
-
     // GOG/Epic/Amazon login and logout flows (including loading dialogs and
     // confirmations) are now owned by the System Menu and shared helpers.
 
 }
-
 
 @Composable
 private fun IconVariantCard(

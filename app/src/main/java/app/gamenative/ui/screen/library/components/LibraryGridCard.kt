@@ -89,7 +89,6 @@ import app.gamenative.data.GameCompatibilityStatus
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
 import app.gamenative.data.gog.GogRecommendationsRepository
-import app.gamenative.service.gog.GOGService
 import app.gamenative.ui.component.CommunityCompatibilityBadge
 import app.gamenative.ui.component.CompatibilityBadge
 import app.gamenative.ui.component.GameStatsRow
@@ -555,12 +554,7 @@ internal fun GridViewCard(
                             .padding(top = topOverlayPadding, start = topOverlayPadding),
                     )
                 } else if (appInfo.isRecommended && appInfo.recStoreCard) {
-                    val productId = appInfo.recommendedGameId.toLongOrNull()
-                    val rating by produceState(initialValue = appInfo.recRating, productId) {
-                        if (value == null && productId != null) {
-                            value = GogRecommendationsRepository.getRating(productId)
-                        }
-                    }
+                    val rating = appInfo.recRating
                     rating?.let {
                         RecRatingPill(
                             rating = it,
@@ -1021,10 +1015,7 @@ internal fun getBackdropImageUrl(context: Context, appInfo: LibraryItem): GridIm
     val header = getGridImageUrl(context, appInfo, PaneType.GRID_HERO).primary
     val primary = when (appInfo.gameSource) {
         GameSource.CUSTOM_GAME -> getGridImageUrl(context, appInfo, PaneType.UNDECIDED).primary
-        GameSource.GOG -> appInfo.takeUnless { it.isRecommended }
-            ?.let { runCatching { GOGService.getGOGGameOf(it.appId.removePrefix("${GameSource.GOG.name}_")) }.getOrNull() }
-            ?.backgroundUrl?.takeIf { it.isNotBlank() }
-            ?: appInfo.heroImageUrl
+        GameSource.GOG -> appInfo.heroImageUrl
         else -> appInfo.heroImageUrl
     }.ifEmpty { header }
     return GridImageUrls(primary = primary, fallback = header.takeIf { it != primary }.orEmpty())

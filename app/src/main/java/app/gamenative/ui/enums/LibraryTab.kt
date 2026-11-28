@@ -33,19 +33,19 @@ enum class LibraryTab(
     ALL(
         labelResId = R.string.tab_all,
         showCustom = true,
-        showSteam = true,
-        showGoG = true,
-        showEpic = true,
-        showAmazon = true,
+        showSteam = false,
+        showGoG = false,
+        showEpic = false,
+        showAmazon = false,
         installedOnly = false,
     ),
     FAVORITES(
         labelResId = R.string.tab_favorites,
         showCustom = true,
-        showSteam = true,
-        showGoG = true,
-        showEpic = true,
-        showAmazon = true,
+        showSteam = false,
+        showGoG = false,
+        showEpic = false,
+        showAmazon = false,
         installedOnly = false,
         icon = Icons.Rounded.Star,
     ),
@@ -120,14 +120,11 @@ enum class LibraryTab(
     fun includesStore(source: GameSource): Boolean = this == ALL || this == FAVORITES || store == source
 
     companion object {
-        val configurableEntries = listOf(RECOMMENDED, STEAM, GOG, EPIC, AMAZON, EA, UBISOFT)
+        val configurableEntries = emptyList<LibraryTab>()
 
-        /**
-         * Tabs shown in the UI. Custom (LOCAL) games work on all flavors: legacy maps folders
-         * in place via all-files access, modern imports them into app-owned storage.
-         */
+        /** Cerberus only lists local games. Store tabs stay in the enum so old preferences still parse. */
         val visibleEntries: List<LibraryTab>
-            get() = entries.toList()
+            get() = listOf(ALL, FAVORITES, LOCAL)
 
         fun normalizeVisibleTabs(
             serialized: String,

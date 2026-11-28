@@ -1,7 +1,6 @@
 package app.gamenative.api
 
 import app.gamenative.utils.DebugReportUtils
-import app.gamenative.utils.PlayIntegrity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -77,17 +76,11 @@ object DebugReportApi {
             }
             val body = bodyBuilder.build()
 
-            val integrityToken = PlayIntegrity.requestToken(headerString.toByteArray())
-
             val builder = Request.Builder()
                 .url("$RELAY_BASE_URL/api/debug-report")
                 .post(body)
                 .header("Authorization", "Bearer $relayToken")
                 .header(SupportApi.FEATURES_HEADER, SupportApi.FEATURES)
-
-            if (integrityToken != null) {
-                builder.header("X-Integrity-Token", integrityToken)
-            }
 
             val response = GameNativeApi.httpClient.newCall(builder.build()).execute()
             val responseBody = response.body?.string() ?: ""

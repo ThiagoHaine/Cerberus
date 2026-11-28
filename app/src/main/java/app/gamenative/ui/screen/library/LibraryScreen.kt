@@ -1,7 +1,5 @@
 package app.gamenative.ui.screen.library
 
-import app.gamenative.service.store.StoreAdapters
-import app.gamenative.service.store.StoreGames
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -113,7 +111,6 @@ import app.gamenative.ui.enums.PaneType
 import app.gamenative.ui.enums.SortOption
 import app.gamenative.ui.internal.fakeAppInfo
 import app.gamenative.ui.model.LibraryViewModel
-import app.gamenative.service.SteamService
 import app.gamenative.ui.screen.library.components.LibraryCarouselPane
 import app.gamenative.ui.screen.library.components.LibraryDetailPane
 import app.gamenative.ui.screen.library.components.LibraryListPane
@@ -127,22 +124,11 @@ import app.gamenative.ui.screen.library.components.shelfHomeIndex
 import app.gamenative.ui.screen.library.components.shelfLeadsWithRecommendation
 import app.gamenative.ui.screen.library.components.shelfScrollAnchor
 import app.gamenative.ui.screen.library.components.toggleFavorite
-import app.gamenative.ui.screen.auth.AmazonOAuthActivity
-import app.gamenative.ui.screen.auth.EpicOAuthActivity
-import app.gamenative.ui.screen.auth.GOGOAuthActivity
 import app.gamenative.ui.screen.library.components.SystemMenu
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.PageSoundOnOpenChange
-import app.gamenative.ui.util.PlatformAuthUiHelpers
-import app.gamenative.ui.util.PlatformLogoutCallbacks
 import app.gamenative.ui.util.TabSoundOnChange
-import app.gamenative.service.amazon.AmazonService
-import app.gamenative.service.epic.EpicService
-import app.gamenative.service.gog.GOGService
 import app.gamenative.utils.CustomGameScanner
-import app.gamenative.utils.PlatformOAuthHandlers
-import app.gamenative.utils.SteamUtils
-import com.posthog.PostHog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -255,111 +241,6 @@ private fun LibraryScreenContent(
     val context = LocalContext.current
     val lifecycleScope = LocalLifecycleOwner.current.lifecycleScope
 
-    val gogOAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode != android.app.Activity.RESULT_OK) {
-            val message = result.data?.getStringExtra(GOGOAuthActivity.EXTRA_ERROR)
-                ?: context.getString(R.string.gog_login_cancel)
-            SnackbarManager.show(message)
-            return@rememberLauncherForActivityResult
-        }
-        val code = result.data?.getStringExtra(GOGOAuthActivity.EXTRA_AUTH_CODE)
-        if (code == null) {
-            val message = result.data?.getStringExtra(GOGOAuthActivity.EXTRA_ERROR)
-                ?: context.getString(R.string.gog_login_cancel)
-            SnackbarManager.show(message)
-            return@rememberLauncherForActivityResult
-        }
-        lifecycleScope.launch {
-            PlatformOAuthHandlers.handleGogAuthentication(
-                context = context,
-                authCode = code,
-                coroutineScope = lifecycleScope,
-                onLoadingChange = { },
-                onError = { msg ->
-                    if (msg != null) {
-                        SnackbarManager.show(msg)
-                    }
-                },
-                onSuccess = {
-                    SnackbarManager.show(context.getString(R.string.gog_login_success_title))
-                },
-                onDialogClose = { },
-            )
-        }
-    }
-
-    val epicOAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode != android.app.Activity.RESULT_OK) {
-            val message = result.data?.getStringExtra(EpicOAuthActivity.EXTRA_ERROR)
-                ?: context.getString(R.string.epic_login_cancel)
-            SnackbarManager.show(message)
-            return@rememberLauncherForActivityResult
-        }
-        val code = result.data?.getStringExtra(EpicOAuthActivity.EXTRA_AUTH_CODE)
-        if (code == null) {
-            val message = result.data?.getStringExtra(EpicOAuthActivity.EXTRA_ERROR)
-                ?: context.getString(R.string.epic_login_cancel)
-            SnackbarManager.show(message)
-            return@rememberLauncherForActivityResult
-        }
-        lifecycleScope.launch {
-            PlatformOAuthHandlers.handleEpicAuthentication(
-                context = context,
-                authCode = code,
-                coroutineScope = lifecycleScope,
-                onLoadingChange = { },
-                onError = { msg ->
-                    if (msg != null) {
-                        SnackbarManager.show(msg)
-                    }
-                },
-                onSuccess = {
-                    SnackbarManager.show(context.getString(R.string.epic_login_success_title))
-                },
-                onDialogClose = { },
-            )
-        }
-    }
-
-    val amazonOAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode != android.app.Activity.RESULT_OK) {
-            val message = result.data?.getStringExtra(AmazonOAuthActivity.EXTRA_ERROR)
-                ?: context.getString(R.string.amazon_login_cancel)
-            SnackbarManager.show(message)
-            return@rememberLauncherForActivityResult
-        }
-        val code = result.data?.getStringExtra(AmazonOAuthActivity.EXTRA_AUTH_CODE)
-        if (code == null) {
-            val message = result.data?.getStringExtra(AmazonOAuthActivity.EXTRA_ERROR)
-                ?: context.getString(R.string.amazon_login_cancel)
-            SnackbarManager.show(message)
-            return@rememberLauncherForActivityResult
-        }
-        lifecycleScope.launch {
-            PlatformOAuthHandlers.handleAmazonAuthentication(
-                context = context,
-                authCode = code,
-                coroutineScope = lifecycleScope,
-                onLoadingChange = { },
-                onError = { msg ->
-                    if (msg != null) {
-                        SnackbarManager.show(msg)
-                    }
-                },
-                onSuccess = {
-                    SnackbarManager.show(context.getString(R.string.amazon_login_success_title))
-                },
-                onDialogClose = { },
-            )
-        }
-    }
-
     var selectedAppId by remember { mutableStateOf<String?>(null) }
     PageSoundOnOpenChange(selectedAppId != null)
     TabSoundOnChange(state.currentTab)
@@ -383,13 +264,11 @@ private fun LibraryScreenContent(
     var recDisclosureShown by remember { mutableStateOf(PrefManager.recDisclosureShown) }
     var showRecTeaserDialog by remember { mutableStateOf(false) }
     val onRecTeaserTapped = {
-        if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = "rec_teaser_tapped")
         showRecTeaserDialog = true
     }
     val recTeaserVisible = state.appInfoList.firstOrNull()?.isRecTeaser == true
     LaunchedEffect(recTeaserVisible) {
         if (recTeaserVisible && PrefManager.usageAnalyticsEnabled) {
-            PostHog.capture(event = "rec_teaser_shown")
         }
     }
 
@@ -738,7 +617,6 @@ private fun LibraryScreenContent(
         kotlinx.coroutines.delay(100)
         if (inputModeManager.inputMode == InputMode.Keyboard) restoreFocus()
     }
-
 
     // Padding for the library *list* view (tab bar, grid, search bar) so content
     // never draws behind the display cutout. The window now opts in to
@@ -1256,64 +1134,17 @@ private fun LibraryScreenContent(
                         )
                     }
                 } else {
-                val storeHelperFailures by StoreGames.helperFailures.collectAsStateWithLifecycle()
-                val showEmptyStateSplash = when (state.currentTab) {
-                    LibraryTab.STEAM -> !SteamUtils.hasStoredCredentials() && !state.isLoading
-                    LibraryTab.GOG -> !GOGService.hasStoredCredentials(context)
-                    LibraryTab.EPIC -> !EpicService.hasStoredCredentials(context)
-                    LibraryTab.AMAZON -> !AmazonService.hasStoredCredentials(context)
-                    LibraryTab.LOCAL -> PrefManager.customGamesCount == 0
-                    else -> state.currentTab.store?.let {
-                        !StoreGames.isSignedIn(context, it) || it in storeHelperFailures ||
-                            StoreGames.availability(context, it) == StoreGames.Availability.UNAVAILABLE
-                    } ?: false
-                }
+                val showEmptyStateSplash = state.currentTab == LibraryTab.LOCAL && PrefManager.customGamesCount == 0
                 // Favorites tab has its own empty state. Only show it once favorites have loaded and
                 // the list has settled, so a genuinely empty tab is explained instead of flashing a
                 // blank screen (or the empty message before stored favorites arrive).
                 val showFavoritesEmptyState = state.currentTab == LibraryTab.FAVORITES &&
                     favoritesLoaded && !state.isLoading && state.appInfoList.isEmpty()
                 if (showEmptyStateSplash) {
-                    val (messageResId, buttonResId, onAction) = when (state.currentTab) {
-                        LibraryTab.STEAM -> Triple(
-                            R.string.library_source_not_logged_in_steam,
-                            R.string.steam_sign_in,
-                            onGoOnline,
-                        )
-                        LibraryTab.GOG -> Triple(
-                            R.string.library_source_not_logged_in_gog,
-                            R.string.gog_settings_login_title,
-                            { gogOAuthLauncher.launch(Intent(context, GOGOAuthActivity::class.java)) },
-                        )
-                        LibraryTab.EPIC -> Triple(
-                            R.string.library_source_not_logged_in_epic,
-                            R.string.epic_settings_login_title,
-                            { epicOAuthLauncher.launch(Intent(context, EpicOAuthActivity::class.java)) },
-                        )
-                        LibraryTab.AMAZON -> Triple(
-                            R.string.library_source_not_logged_in_amazon,
-                            R.string.amazon_settings_login_title,
-                            { amazonOAuthLauncher.launch(Intent(context, AmazonOAuthActivity::class.java)) },
-                        )
-                        LibraryTab.LOCAL -> Triple(
-                            R.string.library_source_no_custom_games,
-                            R.string.add_custom_game_dialog_title,
-                            onAddCustomGameClick,
-                        )
-                        else -> {
-                            val store = checkNotNull(state.currentTab.store) { "showEmptyStateSplash is true only for sign-in tabs" }
-                            if (StoreGames.availability(context, store) == StoreGames.Availability.UNAVAILABLE) {
-                                Triple(R.string.store_unavailable, null, {})
-                            } else {
-                                Triple(R.string.store_library_signed_out, R.string.store_sign_in, { StoreGames.startSignIn(context, store) })
-                            }
-                        }
-                    }
                     LibrarySourceNotLoggedInSplash(
-                        messageResId = messageResId,
-                        signInButtonLabelResId = buttonResId,
-                        onSignInClick = onAction,
-                        messageArgs = state.currentTab.store?.let { arrayOf<Any>(StoreAdapters.displayName(it)) } ?: emptyArray(),
+                        messageResId = R.string.library_source_no_custom_games,
+                        signInButtonLabelResId = R.string.add_custom_game_dialog_title,
+                        onSignInClick = onAddCustomGameClick,
                         modifier = Modifier.fillMaxSize().barBlurSource(barBlur, zIndex = 1f),
                     )
                 } else if (showFavoritesEmptyState) {
@@ -1577,7 +1408,7 @@ private fun LibraryScreenContent(
                 steamCollectionCounts = state.steamCollectionCounts,
                 skippedDynamicCollections = state.skippedDynamicCollections,
                 isSteamConnected = isSteamConnected,
-                hasSteamCredentials = SteamUtils.hasStoredCredentials(),
+                hasSteamCredentials = false,
                 isOffline = isOffline,
                 onSteamCollectionToggle = onSteamCollectionToggle,
                 onClearSteamCollections = onClearSteamCollections,
@@ -1590,10 +1421,6 @@ private fun LibraryScreenContent(
 
             // System menu (START) - renders on top of everything
             val context = LocalContext.current
-            val gogLoggedIn = app.gamenative.service.gog.GOGAuthManager.hasStoredCredentials(context)
-            val epicLoggedIn = app.gamenative.service.epic.EpicAuthManager.hasStoredCredentials(context)
-            val amazonLoggedIn = app.gamenative.service.amazon.AmazonAuthManager.hasStoredCredentials(context)
-
             SystemMenu(
                 isOpen = isSystemMenuOpen,
                 onDismiss = { isSystemMenuOpen = false },
@@ -1602,39 +1429,15 @@ private fun LibraryScreenContent(
                 onLogout = onLogout,
                 onGoOnline = onGoOnline,
                 isOffline = isOffline,
-                gogLoggedIn = gogLoggedIn,
-                epicLoggedIn = epicLoggedIn,
-                amazonLoggedIn = amazonLoggedIn,
-                onGogLoginClick = {
-                    gogOAuthLauncher.launch(Intent(context, GOGOAuthActivity::class.java))
-                },
-                onGogLogoutClick = {
-                    PlatformAuthUiHelpers.logoutGog(
-                        context = context,
-                        scope = lifecycleScope,
-                        callbacks = PlatformLogoutCallbacks(),
-                    )
-                },
-                onEpicLoginClick = {
-                    epicOAuthLauncher.launch(Intent(context, EpicOAuthActivity::class.java))
-                },
-                onEpicLogoutClick = {
-                    PlatformAuthUiHelpers.logoutEpic(
-                        context = context,
-                        scope = lifecycleScope,
-                        callbacks = PlatformLogoutCallbacks(),
-                    )
-                },
-                onAmazonLoginClick = {
-                    amazonOAuthLauncher.launch(Intent(context, AmazonOAuthActivity::class.java))
-                },
-                onAmazonLogoutClick = {
-                    PlatformAuthUiHelpers.logoutAmazon(
-                        context = context,
-                        scope = lifecycleScope,
-                        callbacks = PlatformLogoutCallbacks(),
-                    )
-                },
+                gogLoggedIn = false,
+                epicLoggedIn = false,
+                amazonLoggedIn = false,
+                onGogLoginClick = {},
+                onGogLogoutClick = {},
+                onEpicLoginClick = {},
+                onEpicLogoutClick = {},
+                onAmazonLoginClick = {},
+                onAmazonLogoutClick = {},
             )
 
         }
@@ -1800,13 +1603,7 @@ private fun Preview_LibraryScreenContent() {
         mutableStateOf(
             LibraryState(
                 appInfoList = List(15) { idx ->
-                    val item = fakeAppInfo(idx)
-                    LibraryItem(
-                        index = idx,
-                        appId = "${GameSource.STEAM.name}_${item.id}",
-                        name = item.name,
-                        iconHash = item.iconHash,
-                    )
+                    fakeAppInfo(idx)
                 },
                 // Add compatibility map for preview
                 compatibilityMap = mapOf(

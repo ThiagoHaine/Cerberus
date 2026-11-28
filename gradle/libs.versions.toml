@@ -188,5 +188,4 @@ javasteam-dev = [
 ]
 google = [
     "feature-delivery",
-    "play-integrity",
 ]

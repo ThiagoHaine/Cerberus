@@ -26,14 +26,7 @@ object PreInstallSteps {
         val viaShell: Boolean,
     )
 
-    private val steps: List<PreInstallStep> = listOf(
-        GogScriptInterpreterStep,
-        GogSupportCommandsStep,
-        GogBonusInstallerStep,
-        UbisoftConnectStep,
-        KnownInstallScriptStep,
-        StoreFirstRunStep,
-    )
+    private val steps: List<PreInstallStep> = emptyList()
 
     private var stepsProvider: () -> List<PreInstallStep> = { steps }
     private fun currentSteps(): List<PreInstallStep> = stepsProvider()

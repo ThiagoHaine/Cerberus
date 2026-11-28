@@ -22,7 +22,6 @@ import app.gamenative.CrashHandler
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import app.gamenative.R
-import app.gamenative.service.SteamService
 import app.gamenative.ui.component.dialog.CrashLogDialog
 import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsDebug
@@ -255,7 +254,6 @@ fun SettingsGroupDebug() {
         SettingsMenuLink(
             modifier = Modifier.combinedClickable(
                 onLongClick = {
-                    SteamService.logOut()
                     (context as ComponentActivity).finishAffinity()
                 },
                 onClick = {
@@ -271,8 +269,6 @@ fun SettingsGroupDebug() {
         SettingsMenuLink(
             modifier = Modifier.combinedClickable(
                 onLongClick = {
-                    SteamService.stop()
-                    SteamService.clearDatabase()
                     (context as ComponentActivity).finishAffinity()
                 },
                 onClick = {

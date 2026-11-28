@@ -78,9 +78,6 @@ object DownloadService {
 
             // scan all install paths, deduplicate across volumes
             val dirs = mutableSetOf<String>()
-            for (installPath in SteamService.allInstallPaths) {
-                dirs += getSubdirectories(installPath)
-            }
 
             downloadDirectoryApps = dirs.toMutableList()
         }
@@ -97,24 +94,8 @@ object DownloadService {
         return subDir.toMutableList()
     }
 
-    fun getSizeFromStoreDisplay (appId: Int, branch: String = "public"): String {
-        val depots = SteamService.getDownloadableDepots(appId)
-        val installBytes = depots.values.sumOf { (it.manifests[branch] ?: it.manifests["public"])?.size ?: 0L }
-        return StorageUtils.formatBinarySize(installBytes)
-    }
+    fun getSizeFromStoreDisplay (appId: Int, branch: String = "public"): String = ""
 
     suspend fun getSizeOnDiskDisplay (appId: Int, setResult: (String) -> Unit) {
-        // Outputs "3.76GiB" etc to the result lambda without locking up the main thread
-        withContext(Dispatchers.IO) {
-            // Do it async
-            if (SteamService.isAppInstalled(appId)) {
-                val appSizeText = StorageUtils.formatBinarySize(
-                    StorageUtils.getFolderSize(SteamService.getAppDirPath(appId))
-                )
-
-                Timber.d("Finding $appId size on disk $appSizeText")
-                setResult(appSizeText)
-            }
-        }
     }
 }

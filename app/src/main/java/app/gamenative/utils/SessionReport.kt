@@ -21,7 +21,6 @@ import app.gamenative.powercontrol.metrics.ThermalHeadroom
 import com.winlator.container.Container
 import java.io.File
 import org.json.JSONObject
-import com.posthog.PostHog
 import com.winlator.core.DXVKHelper
 import com.winlator.core.GPUHelper
 import com.winlator.core.GPUInformation
@@ -72,7 +71,7 @@ object DeviceInfo {
     )
 
     private fun registerAll(props: Map<String, Any>) {
-        props.forEach { (key, value) -> PostHog.register(key, value) }
+        props.forEach { (key, value) ->  }
     }
 
     private fun systemProperty(name: String): String? = runCatching {

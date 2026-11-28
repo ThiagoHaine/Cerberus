@@ -173,7 +173,7 @@ class CustomGameAppScreen : BaseAppScreen() {
             logoUrl = logoUrl,
             capsuleUrl = capsuleUrl,
             headerUrl = headerUrl,
-            runtime = app.gamenative.html5.host.Html5Routing.rememberRuntime(context, libraryItem.appId, libraryItem.gameId),
+            runtime = "wine",
         )
     }
 
@@ -491,7 +491,6 @@ class CustomGameAppScreen : BaseAppScreen() {
                                     // Remove from manual folders list and invalidate cache
                                     withContext(Dispatchers.IO) {
                                         val folderPath = CustomGameScanner.getFolderPathFromAppId(libraryItem.appId)
-                                        cleanupNexusModsForApp(context, libraryItem, folderPath?.let(::File))
                                         if (folderPath != null) {
                                             if (CustomGameScanner.isManagedFolder(folderPath)) {
                                                 File(folderPath).deleteRecursively()

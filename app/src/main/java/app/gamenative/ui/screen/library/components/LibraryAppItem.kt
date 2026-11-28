@@ -218,15 +218,7 @@ private fun Preview_AppItem() {
             ) {
                 items(
                     items = List(5) { idx ->
-                        val item = fakeAppInfo(idx)
-                        LibraryItem(
-                            index = idx,
-                            appId = "${GameSource.STEAM.name}_${item.id}",
-                            name = item.name,
-                            iconHash = item.iconHash,
-                            isShared = idx % 2 == 0,
-                            gameSource = GameSource.STEAM,
-                        )
+                        fakeAppInfo(idx).copy(isShared = idx % 2 == 0)
                     },
                     itemContent = {
                         val status = when (it.index % 4) {
@@ -255,15 +247,7 @@ private fun Preview_AppItemGrid() {
         Surface {
             Column {
                 val appInfoList = List(4) { idx ->
-                    val item = fakeAppInfo(idx)
-                    LibraryItem(
-                        index = idx,
-                        appId = "${GameSource.STEAM.name}_${item.id}",
-                        name = item.name,
-                        iconHash = item.iconHash,
-                        isShared = idx % 2 == 0,
-                        gameSource = GameSource.CUSTOM_GAME,
-                    )
+                    fakeAppInfo(idx).copy(isShared = idx % 2 == 0)
                 }
 
                 LazyVerticalGrid(

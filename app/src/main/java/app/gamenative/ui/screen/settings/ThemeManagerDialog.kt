@@ -109,7 +109,6 @@ import app.gamenative.ui.component.FocusOnOpen
 import app.gamenative.ui.component.PluviaSwitch
 import app.gamenative.PrefManager
 import app.gamenative.R
-import app.gamenative.service.SteamService
 import app.gamenative.theme.CommunityTheme
 import app.gamenative.theme.InstalledTheme
 import app.gamenative.theme.ShareBlocker
@@ -378,19 +377,16 @@ fun ThemeManagerDialog(
     }
 
     val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        SteamService.isImporting = false
         uri ?: return@rememberLauncherForActivityResult
         runBusy { installedText(ThemeManager.importZip(uri)) }
     }
     val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        SteamService.isImporting = false
         uri ?: return@rememberLauncherForActivityResult
         runBusy { installedText(ThemeManager.importFolder(uri)) }
     }
     val starterLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri: Uri? ->
-        SteamService.isImporting = false
         uri ?: return@rememberLauncherForActivityResult
         runBusy {
             ThemeManager.exportStarterTheme(uri).fold(
@@ -400,7 +396,6 @@ fun ThemeManagerDialog(
         }
     }
     val imageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        SteamService.isImporting = false
         val target = pendingImage
         pendingImage = null
         if (uri != null && target != null) {
@@ -408,7 +403,6 @@ fun ThemeManagerDialog(
         }
     }
     val fontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        SteamService.isImporting = false
         val target = pendingFont
         pendingFont = null
         if (uri != null && target != null) {
@@ -503,15 +497,12 @@ fun ThemeManagerDialog(
                         onRename = { renameTarget = it },
                         onUpdate = { updateTheme(it) },
                         onImportZip = {
-                            SteamService.isImporting = true
                             zipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream"))
                         },
                         onImportFolder = {
-                            SteamService.isImporting = true
                             folderLauncher.launch(null)
                         },
                         onCreateStarter = {
-                            SteamService.isImporting = true
                             starterLauncher.launch(STARTER_THEME_FILE_NAME)
                         },
                         onToggleExpanded = { id ->
@@ -522,7 +513,6 @@ fun ThemeManagerDialog(
                         onShare = { startShare(it) },
                         onEditColor = { id, option -> colorTarget = id to option },
                         onPickFile = { id, key ->
-                            SteamService.isImporting = true
                             val font = themes.firstOrNull { it.id == id }?.options?.any { it.key == key && it is ThemeOption.Font } == true
                             if (font) {
                                 pendingFont = id to key

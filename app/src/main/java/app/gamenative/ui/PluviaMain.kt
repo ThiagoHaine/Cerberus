@@ -1,7 +1,6 @@
 package app.gamenative.ui
+import app.gamenative.service.RuntimeDownloads
 
-import app.gamenative.service.store.StoreLaunchPrep
-import app.gamenative.service.store.StoreGames
 import android.content.Context
 import android.app.Activity
 import android.content.Intent
@@ -71,31 +70,10 @@ import app.gamenative.events.AndroidEvent
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.optimize.OptimizeController
 import app.gamenative.service.ActiveGameRegistry
-import app.gamenative.service.SteamService
-import app.gamenative.service.download.SteamDownloadMode
-import app.gamenative.service.ea.EaCloudPreference
-import app.gamenative.service.ea.EaCloudSavesManager
-import app.gamenative.service.ea.EaLaunchSupport
-import app.gamenative.service.ea.EaLoginGate
-import app.gamenative.service.rockstar.RockstarCloudPreference
-import app.gamenative.service.rockstar.RockstarCloudSavesManager
-import app.gamenative.service.rockstar.RockstarLaunchSupport
-import app.gamenative.service.ubisoft.UbisoftCloudPreference
-import app.gamenative.service.ubisoft.UbisoftCloudSavesManager
-import app.gamenative.service.ubisoft.UbisoftExitOutcome
-import app.gamenative.service.ubisoft.UbisoftLaunchSupport
-import app.gamenative.service.ubisoft.UbisoftLoginGate
-import app.gamenative.service.ubisoft.UbisoftAuthManager
-import app.gamenative.service.ubisoft.UbisoftConstants
-import app.gamenative.service.amazon.AmazonService
 import app.gamenative.theme.ThemeManager
 import app.gamenative.utils.ConversionTracker
-import com.posthog.PostHog
 import app.gamenative.ui.component.AchievementOverlay
 import app.gamenative.ui.component.ConnectionStatusBanner
-import app.gamenative.ui.component.GameInviteOverlay
-import app.gamenative.service.epic.EpicService
-import app.gamenative.service.gog.GOGService
 import app.gamenative.api.AccountApi
 import app.gamenative.billing.Membership
 import app.gamenative.billing.PlayBilling
@@ -119,14 +97,12 @@ import app.gamenative.ui.components.BootingSplash
 import app.gamenative.ui.enums.AppOptionMenuType
 import app.gamenative.ui.enums.ConnectionState
 import app.gamenative.launch.LaunchReadiness
-import app.gamenative.launch.SteamAgreementGate
 import app.gamenative.ui.enums.DialogType
 import app.gamenative.ui.enums.Orientation
 import app.gamenative.ui.model.MainViewModel
 import app.gamenative.ui.screen.DebugPaywallScreen
 import app.gamenative.ui.screen.HomeScreen
 import app.gamenative.ui.screen.PluviaScreen
-import app.gamenative.ui.screen.login.UserLoginScreen
 import app.gamenative.ui.screen.settings.SettingsScreen
 import app.gamenative.ui.screen.support.SnackbarActionContent
 import app.gamenative.ui.screen.support.SupportAppliedRun
@@ -150,19 +126,15 @@ import app.gamenative.utils.DebugRunParamsHolder
 import app.gamenative.utils.HardwareUtils
 import app.gamenative.utils.GameSessionId
 import app.gamenative.utils.SessionReport
-import app.gamenative.utils.PlatformAuthUtils
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.ManifestInstaller
 import app.gamenative.utils.GameFeedbackUtils
 import app.gamenative.utils.IntentLaunchManager
-import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.UpdateChecker
 import app.gamenative.utils.UpdateInfo
 import app.gamenative.utils.UpdateInstaller
 import app.gamenative.utils.LaunchDependencies
 import app.gamenative.utils.LaunchSkip
-import app.gamenative.workshop.WorkshopManager
-import app.gamenative.workshop.compatibility.SlayTheSpireModTheSpireCompatibility
 import com.google.android.play.core.splitcompat.SplitCompat
 import com.winlator.container.Container
 import com.winlator.container.ContainerData
@@ -172,7 +144,6 @@ import com.winlator.core.TarCompressorUtils
 import com.winlator.xenvironment.ImageFSLegacyMigrator
 import com.winlator.xenvironment.ImageFs
 import com.winlator.xenvironment.ImageFsInstaller
-import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesClientObjects.ECloudPendingRemoteOperation
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
 import java.security.SecureRandom
@@ -242,79 +213,22 @@ private sealed class GameResolutionResult {
 private fun resolveGameAppId(context: Context, appId: String): GameResolutionResult {
     val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
     val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-    val isInstalled = when (gameSource) {
-        GameSource.STEAM -> {
-            // isAppInstalled uses getAppInfoOf internally to derive the game dir name.
-            // if the service hasn't started yet (instance==null), getAppInfoOf returns
-            // null → empty dir name → marker check fails → false negative.
-            // skip the redundant DB query and fall back to container existence.
-            if (SteamService.getAppInfoOf(gameId) != null) {
-                SteamService.isAppInstalled(gameId)
-            } else {
-                ContainerUtils.hasContainer(context, appId)
-            }
-        }
-
-        GameSource.GOG -> {
-            GOGService.isGameInstalled(gameId.toString())
-        }
-
-        GameSource.EPIC -> {
-            EpicService.isGameInstalled(context, gameId)
-        }
-
-        GameSource.AMAZON -> {
-            AmazonService.isGameInstalledByAppId(context, gameId)
-        }
-
-        GameSource.CUSTOM_GAME -> {
-            CustomGameScanner.isGameInstalled(gameId)
-        }
-
-        else -> StoreGames.isInstalled(gameId)
+    if (gameSource != GameSource.CUSTOM_GAME || !CustomGameScanner.isGameInstalled(gameId)) {
+        return GameResolutionResult.NotFound(gameId = gameId, originalAppId = appId)
     }
-
-    if (!isInstalled) {
-        return GameResolutionResult.NotFound(
-            gameId = gameId,
-            originalAppId = appId,
-        )
-    }
-
-    val isSteamInstalled = gameSource == GameSource.STEAM && isInstalled
-    val isCustomGame = gameSource == GameSource.CUSTOM_GAME
-
     return GameResolutionResult.Success(
         finalAppId = appId,
         gameId = gameId,
-        isSteamInstalled = isSteamInstalled,
-        isCustomGame = isCustomGame,
+        isSteamInstalled = false,
+        isCustomGame = true,
     )
 }
 
-
 /** Check if launch should be deferred — Steam needs login, GOG/Epic/Amazon need service startup */
-private fun needsDeferLaunch(context: Context, appId: String): Boolean {
-    val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-    return when (gameSource) {
-        // with saved creds the launch path waits for the login itself and can fall back to offline
-        GameSource.STEAM -> !SteamService.isLoggedIn && !SteamUtils.hasStoredCredentials()
-        GameSource.GOG -> !GOGService.isRunning
-        GameSource.EPIC -> !EpicService.isRunning
-        GameSource.AMAZON -> !AmazonService.isRunning
-        else -> false
-    }
-}
+private fun needsDeferLaunch(context: Context, appId: String): Boolean = false
 
 /** Store name when a deferred launch waits on a sign-in only the user can do, else null. */
-private fun signInNeededFor(context: Context, appId: String): String? =
-    when (ContainerUtils.extractGameSourceFromContainerId(appId)) {
-        GameSource.STEAM -> "Steam".takeIf { !SteamService.isLoggedIn && !SteamUtils.hasStoredCredentials() }
-        GameSource.GOG -> "GOG".takeIf { !GOGService.hasStoredCredentials(context) }
-        GameSource.EPIC -> "Epic Games".takeIf { !EpicService.hasStoredCredentials(context) }
-        GameSource.AMAZON -> "Amazon Games".takeIf { !AmazonService.hasStoredCredentials(context) }
-        else -> null
-    }
+private fun signInNeededFor(context: Context, appId: String): String? = null
 
 /** Show snackbar for a deferred launch based on what it waits for. Returns true if shown. */
 private fun showDeferredLaunchSnackbar(context: Context, appId: String): Boolean {
@@ -331,21 +245,12 @@ private fun showDeferredLaunchSnackbar(context: Context, appId: String): Boolean
 
 /** Consume pending launch request only if it's a Steam login failure, and show failure snackbar. */
 private fun consumePendingSteamLoginError(context: Context) {
-    val request = MainActivity.peekPendingLaunchRequest() ?: return
-    val gameSource = ContainerUtils.extractGameSourceFromContainerId(request.appId)
-    if (gameSource != GameSource.STEAM || SteamService.isLoggedIn) return
-    MainActivity.consumePendingLaunchRequest()
-    SnackbarManager.show(context.getString(R.string.intent_launch_steam_login_failed))
 }
 
 private const val LAUNCH_PITCH_COOLDOWN_MS = 5 * 24 * 60 * 60 * 1000L
 
 private fun trackMembershipPrompt(event: String, trigger: String) {
     if (PrefManager.usageAnalyticsEnabled) {
-        PostHog.capture(
-            event = event,
-            properties = mapOf("trigger" to trigger),
-        )
     }
 }
 
@@ -353,14 +258,6 @@ private const val SUPPORT_PROMPT_SIGN_IN = "sign_in"
 
 private fun trackAiDebugOffer(event: String, appId: String, trigger: String) {
     if (PrefManager.usageAnalyticsEnabled) {
-        PostHog.capture(
-            event = event,
-            properties = mapOf(
-                "game_name" to ContainerUtils.resolveGameName(appId),
-                "game_store" to ContainerUtils.extractGameSourceFromContainerId(appId).name,
-                "trigger" to trigger,
-            ) + aiDebugContext(),
-        )
     }
 }
 
@@ -372,7 +269,6 @@ private fun aiDebugContext(): Map<String, Any> = mapOf(
 
 fun trackAiDebug(event: String, properties: Map<String, Any> = emptyMap()) {
     if (PrefManager.usageAnalyticsEnabled) {
-        PostHog.capture(event = event, properties = properties + aiDebugContext())
     }
 }
 
@@ -384,17 +280,6 @@ private fun trackGameLaunched(context: Context, appId: String) {
     } else {
         emptyMap()
     }
-    PostHog.capture(
-        event = "game_launched",
-        properties = mapOf(
-            "game_name" to gameName,
-            "game_store" to gameSource.name,
-            "key_attestation_available" to PrefManager.keyAttestationAvailable,
-            "play_integrity_available" to PrefManager.playIntegrityAvailable,
-            "session_uuid" to GameSessionId.newLaunch(),
-            "config_source" to SessionReport.launchConfigSource(context, appId),
-        ) + attribution,
-    )
 }
 
 private fun CoroutineScope.markAppliedReported(context: Context, state: DebugReportDialogState) {
@@ -429,34 +314,6 @@ private fun startDebugRun(
         isOffline = offline,
         bootToContainer = false,
     )
-}
-
-/** Starts the game again after the Ubisoft stand-in asked for a new session. */
-private fun relaunchUbisoft(
-    context: Context,
-    viewModel: MainViewModel,
-    appId: String,
-    setMessageDialogState: (MessageDialogState) -> Unit,
-) {
-    viewModel.setLaunchedAppId(appId)
-    viewModel.setBootToContainer(false)
-    preLaunchApp(
-        context = context,
-        appId = appId,
-        setLoadingDialogVisible = viewModel::setLoadingDialogVisible,
-        setLoadingProgress = viewModel::setLoadingDialogProgress,
-        setLoadingMessage = viewModel::setLoadingDialogMessage,
-        setMessageDialogState = setMessageDialogState,
-        onSuccess = viewModel::launchApp,
-        isOffline = viewModel.isOffline.value,
-    )
-}
-
-private fun ubisoftErrorMessage(context: Context, outcome: UbisoftExitOutcome): String = when {
-    outcome !is UbisoftExitOutcome.Failed -> context.getString(R.string.ubisoft_error_session)
-    outcome.exitCode == UbisoftConstants.EXIT_NOT_OWNED -> context.getString(R.string.ubisoft_error_not_owned)
-    outcome.exitCode == UbisoftConstants.EXIT_ACTIVATION_REFUSED -> context.getString(R.string.ubisoft_error_activation)
-    else -> context.getString(R.string.ubisoft_error_generic, outcome.exitCode)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -531,7 +388,7 @@ fun PluviaMain(
     var connectionBannerDismissed by rememberSaveable { mutableStateOf(false) }
 
     // suppress CONNECTING banner during first attempt; DISCONNECTED always shows
-    var initialConnectDone by rememberSaveable { mutableStateOf(SteamService.isConnected) }
+    var initialConnectDone by rememberSaveable { mutableStateOf(true) }
 
     // Track previous connection state to detect actual changes (not just recomposition)
     val previousConnectionState = remember { mutableStateOf(state.connectionState) }
@@ -567,7 +424,7 @@ fun PluviaMain(
     // arrive pre-login (cold-boot via stored creds) and downstream cloud-sync needs a settled answer.
     val launchIntentApp: (resolvedAppId: String, hasTemporaryOverride: Boolean, execArgs: String?) -> Unit = { resolvedAppId, hasTemporaryOverride, execArgs ->
         val requestedGameId = runCatching { ContainerUtils.extractGameIdFromContainerId(resolvedAppId) }.getOrNull()
-        if (SteamService.keepAlive && requestedGameId != null && ActiveGameRegistry.get()?.appId == requestedGameId) {
+        if (PluviaApp.xEnvironment != null && requestedGameId != null && ActiveGameRegistry.getAppId() == requestedGameId) {
             Timber.i("[PluviaMain]: Game $resolvedAppId already running; bringing XServer screen forward")
             viewModel.setLoadingDialogVisible(false)
             if (navController.currentDestination?.route != PluviaScreen.XServer.route) {
@@ -581,7 +438,7 @@ fun PluviaMain(
             scope.launch(Dispatchers.IO) {
                 val gameSource = ContainerUtils.extractGameSourceFromContainerId(resolvedAppId)
                 // resolveIntentLaunch already gave Steam its chance to log in
-                val isOffline = isLaunchOffline(gameSource == GameSource.STEAM && !SteamService.isLoggedIn)
+                val isOffline = isLaunchOffline(true)
                 // sync viewModel — dialog retries + replaceSteamApi read isOffline.value
                 viewModel.setOffline(isOffline)
                 preLaunchApp(
@@ -624,28 +481,7 @@ fun PluviaMain(
                 }
             }
         }
-        val isSteam = ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.STEAM
-        val waitForLogin = isSteam && !SteamService.isLoggedIn && NetworkMonitor.hasInternet.value
-        val waitForAppInfo = isSteam && afterSignIn
-        if (waitForLogin || waitForAppInfo) {
-            viewModel.setLoadingDialogVisible(true)
-            viewModel.setLoadingDialogMessage(context.getString(R.string.connecting_to_steam))
-            viewModel.setLoadingDialogProgress(-1f)
-            scope.launch {
-                if (waitForLogin) SteamUtils.awaitSteamLogin()
-                if (waitForAppInfo) {
-                    val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-                    withTimeoutOrNull(STEAM_APP_INFO_AWAIT_MS) {
-                        while (withContext(Dispatchers.IO) { SteamService.getAppInfoOf(gameId)?.receivedPICS } != true) {
-                            delay(500)
-                        }
-                    }
-                }
-                resolve()
-            }
-        } else {
-            resolve()
-        }
+        resolve()
     }
 
     // process pending launch request from cold start (event bus has no replay)
@@ -717,15 +553,6 @@ fun PluviaMain(
         viewModel.uiEvent.collect { event ->
             when (event) {
                 MainViewModel.MainUiEvent.LaunchApp -> {
-                    // bootToContainer (Open Container) forces wine routing for html5.
-                    if (!state.bootToContainer &&
-                        withContext(Dispatchers.IO) {
-                            app.gamenative.html5.host.Html5Routing.isHtml5App(context, state.launchedAppId)
-                        }
-                    ) {
-                        navController.navigate(PluviaScreen.WebView.route)
-                        return@collect
-                    }
                     navController.navigate(PluviaScreen.XServer.route)
                 }
 
@@ -766,10 +593,9 @@ fun PluviaMain(
                     } else if (debugReportState.visible) {
                         if (debugReportState.phase != DebugReportDialogState.PHASE_SENDING) {
                             debugReportState = debugReportState.copy(visible = false)
-                            SteamService.keepAlive = false
                             scope.markAppliedReported(context, debugReportState)
                         }
-                    } else if (SteamService.keepAlive){
+                    } else if (PluviaApp.xEnvironment != null) {
                         gameBackAction?.invoke() ?: run { navController.popBackStack() }
                     } else if (hasBack) {
                         // TODO: check if back leads to log out and present confidence modal
@@ -912,27 +738,6 @@ fun PluviaMain(
                     }
                 }
 
-                is MainViewModel.MainUiEvent.UbisoftExit -> {
-                    val outcome = event.outcome
-                    if (outcome !is UbisoftExitOutcome.Failed &&
-                        UbisoftLaunchSupport.shouldRetrySignIn(ContainerUtils.extractGameIdFromContainerId(event.appId))
-                    ) {
-                        if (outcome == UbisoftExitOutcome.SessionRejected) {
-                            Timber.i("Ubisoft session refused by the launcher, signing in again")
-                            withContext(Dispatchers.IO) { UbisoftAuthManager.logout(context) }
-                        }
-                        relaunchUbisoft(context, viewModel, event.appId, setMessageDialogState)
-                    } else {
-                        msgDialogState = MessageDialogState(
-                            visible = true,
-                            type = DialogType.SYNC_FAIL,
-                            title = context.getString(R.string.ubisoft_error_title),
-                            message = ubisoftErrorMessage(context, outcome),
-                            dismissBtnText = context.getString(R.string.ok),
-                        )
-                    }
-                }
-
                 is MainViewModel.MainUiEvent.ShowAiDebugOffer -> {
                     aiDebugOfferAppId = event.appId
                     aiDebugOfferTrigger = event.trigger
@@ -1000,65 +805,6 @@ fun PluviaMain(
             }
             // find out if back is available
             hasBack = navController.previousBackStackEntry?.destination?.route != null
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Only attempt reconnection if not already connected/connecting and not in offline mode
-            val shouldAttemptReconnect = !state.isSteamConnected &&
-                !isConnecting &&
-                !SteamService.keepAlive
-
-            if (shouldAttemptReconnect) {
-                Timber.d("[PluviaMain]: Steam not connected - attempting reconnection")
-                isConnecting = true
-                viewModel.startConnecting()
-                context.startForegroundService(Intent(context, SteamService::class.java))
-            }
-
-            // Start GOGService if user has GOG
-            if (app.gamenative.service.gog.GOGService.hasStoredCredentials(context) &&
-                !app.gamenative.service.gog.GOGService.isRunning
-            ) {
-                Timber.tag("GOG").d("[PluviaMain]: Starting GOGService for logged-in user")
-                app.gamenative.service.gog.GOGService.start(context)
-            } else {
-                Timber.tag("GOG").d("GOG SERVICE Not going to start: ${app.gamenative.service.gog.GOGService.isRunning}")
-            }
-
-            // Start EpicService if user has Epic credentials
-            if (app.gamenative.service.epic.EpicService.hasStoredCredentials(context) &&
-                !app.gamenative.service.epic.EpicService.isRunning
-            ) {
-                Timber.d("[PluviaMain]: Starting EpicService for logged-in user")
-                app.gamenative.service.epic.EpicService.start(context)
-            }
-
-            // Start AmazonService if user has Amazon credentials
-            if (AmazonService.hasStoredCredentials(context) &&
-                !AmazonService.isRunning
-            ) {
-                Timber.d("[PluviaMain]: Starting AmazonService for logged-in user")
-                AmazonService.start(context)
-            }
-
-            // Handle navigation when already logged in (e.g., app resumed with active session)
-            // Only navigate if currently on LoginUser screen to avoid disrupting user's current view
-            if (PlatformAuthUtils.isSignedInToAnyPlatform(context) && !SteamService.keepAlive) {
-                val baseRoute = viewModel.getPersistedRoute() ?: PluviaScreen.Home.route
-                val targetRoute = if (SteamService.isLoggedIn) {
-                    baseRoute
-                } else {
-                    // Non-Steam platforms: ensure offline param for Home
-                    if (baseRoute.startsWith(PluviaScreen.Home.route)) {
-                        PluviaScreen.Home.route + "?offline=true"
-                    } else {
-                        baseRoute
-                    }
-                }
-                navController.navigateFromLoginIfNeeded(targetRoute, "ResumeSession")
-            }
         }
     }
 
@@ -1286,7 +1032,6 @@ fun PluviaMain(
             }
         }
 
-
         DialogType.EXECUTABLE_NOT_FOUND -> {
             onConfirmClick = null
             onDismissClick = {
@@ -1384,8 +1129,6 @@ fun PluviaMain(
             onConfirmClick = {
                 setMessageDialogState(MessageDialogState(false))
                 viewModel.viewModelScope.launch {
-                    // Kick only the game on the other device and wait briefly for confirmation
-                    SteamService.kickPlayingSession(onlyGame = true)
                     preLaunchApp(
                         context = context,
                         appId = state.launchedAppId,
@@ -1626,7 +1369,7 @@ fun PluviaMain(
         },
     )
 
-    BackHandler(enabled = state.loadingDialogVisible && !SteamService.keepAlive) {
+    BackHandler(enabled = state.loadingDialogVisible && PluviaApp.xEnvironment == null) {
         // TODO: Make prelaunch/loading operations cancellable so Back can exit safely.
     }
 
@@ -1663,8 +1406,6 @@ fun PluviaMain(
                 message = msgDialogState.message,
                 defaultFocus = msgDialogState.type.defaultFocus,
             )
-
-            SteamAgreementGate.Prompt()
 
             val scope = rememberCoroutineScope()
             var containerConfigForDialog by remember(openContainerConfigForAppId) { mutableStateOf<ContainerData?>(null) }
@@ -1904,7 +1645,6 @@ fun PluviaMain(
                                 SupportAppliedRun.recordReportedRun(context, current.appId, header)
                             }
                             debugReportState = debugReportState.copy(visible = false)
-                            SteamService.keepAlive = false
                             SupportSession.pendingConversationId.value = outcome.conversationId
                             navController.navigate(PluviaScreen.Support.route) { launchSingleTop = true }
                         }
@@ -2003,7 +1743,6 @@ fun PluviaMain(
             val debugFlowActive = debugReportState.visible || debugPaywallReason != null
             LaunchedEffect(debugFlowActive) {
                 if (debugFlowActive) {
-                    SteamService.keepAlive = true
                 }
             }
 
@@ -2040,7 +1779,6 @@ fun PluviaMain(
                     debugReportState = debugReportState.copy(visible = false)
                     scope.markAppliedReported(context, debugReportState)
                     if (debugPaywallReason == null) {
-                        SteamService.keepAlive = false
                     }
                 },
             )
@@ -2149,60 +1887,20 @@ fun PluviaMain(
                 )
             }
 
-            // Connection status banner (overlay) - dismissible so users can access navigation
-            if (state.currentScreen != PluviaScreen.LoginUser && !connectionBannerDismissed && initialConnectDone && !state.isSteamConnected &&
-                SteamUtils.hasStoredCredentials()) {
-                Box(modifier = Modifier.zIndex(5f)) {
-                    ConnectionStatusBanner(
-                        connectionState = state.connectionState,
-                        connectionMessage = state.connectionMessage,
-                        timeoutSeconds = state.connectionTimeoutSeconds,
-                        onContinueOffline = {
-                            viewModel.continueOffline()
-                        },
-                        onRetry = {
-                            viewModel.retryConnection()
-                            context.startForegroundService(Intent(context, SteamService::class.java))
-                        },
-                        onDismiss = {
-                            connectionBannerDismissed = true
-                        },
-                    )
-                }
-            }
-
             val startDestination = rememberSaveable {
-                when {
-                    SteamService.isLoggedIn -> PluviaScreen.Home.route + "?offline=false"
-                    // skip login screen if any service has stored credentials
-                    SteamUtils.hasStoredCredentials() ||
-                        GOGService.hasStoredCredentials(context) ||
-                        EpicService.hasStoredCredentials(context) ||
-                        AmazonService.hasStoredCredentials(context) ||
-                        StoreGames.anySignedIn(context) ->
-                        PluviaScreen.Home.route + "?offline=true"
-                    else -> PluviaScreen.LoginUser.route
-                }
+                PluviaScreen.Home.route + "?offline=true"
             }
 
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
             ) {
-                /** Login **/
                 composable(route = PluviaScreen.LoginUser.route) {
-                    UserLoginScreen(
-                        connectionState = state.connectionState,
-                        onRetryConnection = viewModel::retryConnection,
-                        onContinueOffline = {
-                            navController.navigate(PluviaScreen.Home.route + "?offline=true")
-                        },
-                        onPlatformSignedIn = {
-                            navController.navigate(PluviaScreen.Home.route + "?offline=true") {
-                                popUpTo(PluviaScreen.LoginUser.route) { inclusive = true }
-                            }
-                        },
-                    )
+                    LaunchedEffect(Unit) {
+                        navController.navigate(PluviaScreen.Home.route + "?offline=true") {
+                            popUpTo(PluviaScreen.LoginUser.route) { inclusive = true }
+                        }
+                    }
                 }
                 /** Library, Downloads **/
                 composable(
@@ -2225,9 +1923,7 @@ fun PluviaMain(
                     // Show update/crash/support dialogs when Home is first displayed
                     // Skip when offline with Steam credentials (avoid flash when Steam reconnects)
                     LaunchedEffect(isOffline) {
-                        val shouldShowDialogs = !isOffline || !SteamUtils.hasStoredCredentials()
-
-                        if (shouldShowDialogs && !state.annoyingDialogShown && PluviaApp.xEnvironment == null && !SteamService.keepAlive && !MainActivity.wasLaunchedViaExternalIntent) {
+                        if (!state.annoyingDialogShown && PluviaApp.xEnvironment == null && !MainActivity.wasLaunchedViaExternalIntent) {
                             val currentUpdateInfo = updateInfo
                             if (currentUpdateInfo != null) {
                                 viewModel.setAnnoyingDialogShown(true)
@@ -2358,14 +2054,9 @@ fun PluviaMain(
                         onNavigateRoute = {
                             navController.navigate(it)
                         },
-                        onLogout = {
-                            SteamService.logOut()
-                        },
+                        onLogout = { },
                         onGoOnline = {
-                            navController.navigate(
-                                if (!SteamService.isLoggedIn) PluviaScreen.LoginUser.route
-                                else PluviaScreen.Home.route
-                            )
+                            navController.navigate(PluviaScreen.Home.route + "?offline=true")
                         },
                         isOffline = isOffline,
                         isSteamConnected = state.isSteamConnected,
@@ -2452,48 +2143,6 @@ fun PluviaMain(
                     )
                 }
 
-                /** HTML5 Game Screen  **/
-                composable(route = PluviaScreen.WebView.route) {
-                    app.gamenative.html5.host.WebViewScreen(
-                        appId = state.launchedAppId,
-                        debugRun = state.debugRun,
-                        onDebugRunAborted = { viewModel.setDebugRun(false) },
-                        navigateBack = {
-                            CoroutineScope(Dispatchers.Main).launch {
-                                app.gamenative.runtime.dispatchNavigateBack(
-                                    expectedRoute = PluviaScreen.WebView.route,
-                                    currentRoute = navController.currentBackStackEntry?.destination?.route,
-                                    wasLaunchedViaExternalIntent = MainActivity.wasLaunchedViaExternalIntent,
-                                    finishActivity = { (context as? android.app.Activity)?.finish() },
-                                    popBackStack = { navController.popBackStack() },
-                                    clearExternalIntentFlag = { MainActivity.wasLaunchedViaExternalIntent = false },
-                                )
-                            }
-                        },
-                        exitSession = {
-                            CoroutineScope(Dispatchers.Main).launch {
-                                app.gamenative.runtime.dispatchWebViewSessionExit(
-                                    expectedRoute = PluviaScreen.WebView.route,
-                                    currentRoute = navController.currentBackStackEntry?.destination?.route,
-                                    popBackStack = { navController.popBackStack() },
-                                )
-                            }
-                        },
-                        onExit = { _ ->
-                            // no-op for non-Steam app ids, so safe for custom games.
-                            viewModel.exitSteamApp(
-                                context,
-                                state.launchedAppId,
-                                app.gamenative.runtime.webViewExitCompletion(
-                                    wasLaunchedViaExternalIntent = MainActivity.wasLaunchedViaExternalIntent,
-                                    finishActivity = { (context as? android.app.Activity)?.finish() },
-                                    clearExternalIntentFlag = { MainActivity.wasLaunchedViaExternalIntent = false },
-                                ),
-                            )
-                        },
-                    )
-                }
-
                 /** Settings **/
                 composable(route = PluviaScreen.Settings.route) {
                     SettingsScreen(
@@ -2553,7 +2202,6 @@ fun PluviaMain(
             }
 
             AchievementOverlay()
-            GameInviteOverlay()
         }
     }
 }
@@ -2585,191 +2233,29 @@ fun preLaunchApp(
 ) {
     if (retryCount == 0) UiSoundCues.launch()
     setLoadingDialogVisible(true)
-    // TODO: add a way to cancel
-    // TODO: add fail conditions
 
-    // html5 skips wine prep but still needs cloud sync, or the pre-launch conflict dialog never surfaces.
-    fun preLaunchHtml5() {
-        fun launchHtml5() {
-            Timber.tag("preLaunchApp").i("html5 app $appId — bypassing wine prep")
-            val html5GameId = ContainerUtils.extractGameIdFromContainerId(appId)
-            val html5GameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-            val html5LocalSavesOnly = ContainerUtils.isLocalSavesOnly(context, appId)
-            val shouldCloudSync = html5GameSource == GameSource.STEAM &&
-                !isOffline &&
-                !skipCloudSync &&
-                !html5LocalSavesOnly &&
-                SteamService.userSteamId != null
-            val shouldGogSync = html5GameSource == GameSource.GOG && !isOffline && !html5LocalSavesOnly
-            val shouldEpicSync = html5GameSource == GameSource.EPIC && !isOffline && !html5LocalSavesOnly
-            if (!shouldCloudSync && !shouldGogSync && !shouldEpicSync) {
-                // same EULA/SSA gate as the wine path; html5 branches off before it.
-                if (html5GameSource == GameSource.STEAM) {
-                    CoroutineScope(Dispatchers.IO).launch {
-                        val accepted = SteamAgreementGate.confirm(context, html5GameId, isOffline, setLoadingDialogVisible)
-                        setLoadingDialogVisible(false)
-                        if (accepted) onSuccess(context, appId)
-                    }
-                    return
-                }
-                setLoadingDialogVisible(false)
-                onSuccess(context, appId)
-                return
-            }
-            // store download-sync into the wine prefix, then mirror it into chromium storage. the exit upload
-            // lives in MainViewModel.handleExitCloudSync.
-            fun runHtml5InboundSync(tag: String, forceInbound: Boolean = false, downloadSync: suspend () -> Boolean) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    Timber.tag(tag).i("[Cloud Saves] html5 $tag $appId — pre-launch download sync")
-                    val synced = runCatching { downloadSync() }
-                        .onFailure { Timber.tag(tag).w(it, "[Cloud Saves] download sync failed for $appId") }
-                        .getOrDefault(false)
-                    if (synced) {
-                        runCatching {
-                            val svc = EntryPointAccessors
-                                .fromApplication(
-                                    context.applicationContext,
-                                    ContainerUtils.Html5SaveSyncEntryPoint::class.java,
-                                )
-                                .html5SaveSyncService()
-                            Timber.tag(tag).d("[Cloud Saves] html5 syncInbound for $appId")
-                            svc.syncInbound(appId, force = forceInbound)
-                        }.onFailure { Timber.tag(tag).w(it, "[Cloud Saves] html5 syncInbound failed for $appId — proceeding") }
-                    } else {
-                        // the wine prefix may hold a partial download; importing it would roll saves back. the sync
-                        // timestamp didn't advance, so the exit upload won't overwrite cloud. log only: false also
-                        // means "no cloud saves for this game".
-                        Timber.tag(tag).w("[Cloud Saves] sync returned false for $appId — skipping html5 syncInbound")
-                    }
-                    setLoadingDialogVisible(false)
-                    onSuccess(context, appId)
-                }
-            }
-            if (shouldGogSync) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    // without the conflict flow syncSaves would merge leveldb files one by one.
-                    val gogAction = when (preferredSave) {
-                        SaveLocation.Local -> "forceupload"
-                        SaveLocation.Remote -> "download"
-                        SaveLocation.None -> null
-                    }
-                    if (gogAction == null) {
-                        val conflict = app.gamenative.service.gog.GOGService.detectCloudSaveConflict(
-                            context,
-                            appId,
-                            chromiumProfileSync = true,
-                        )
-                        if (conflict != null) {
-                            setLoadingDialogVisible(false)
-                            setMessageDialogState(
-                                MessageDialogState(
-                                    visible = true,
-                                    type = DialogType.SYNC_CONFLICT,
-                                    title = context.getString(R.string.main_save_conflict_title),
-                                    message = context.getString(
-                                        R.string.main_save_conflict_message,
-                                        Date(conflict.localTimestamp).toString(),
-                                        Date(conflict.remoteTimestamp).toString(),
-                                    ),
-                                    dismissBtnText = context.getString(R.string.main_keep_local),
-                                    confirmBtnText = context.getString(R.string.main_keep_remote),
-                                ),
-                            )
-                            return@launch
-                        }
-                    }
-                    // "keep remote" downloads files stamped with cloud mtimes, which can be older than the
-                    // inbound marker -- force the import or the WebView silently keeps local saves.
-                    runHtml5InboundSync("GOG", forceInbound = gogAction == "download") {
-                        app.gamenative.service.gog.GOGService.syncCloudSaves(
-                            context = context,
-                            appId = appId,
-                            preferredAction = gogAction ?: "none",
-                            chromiumProfileSync = true,
-                        )
-                    }
-                }
-                return
-            }
-            if (shouldEpicSync) {
-                runHtml5InboundSync("Epic") {
-                    app.gamenative.service.epic.EpicCloudSavesManager.syncCloudSaves(
-                        context = context,
-                        appId = html5GameId,
-                        preferredAction = "auto",
-                        chromiumProfileSync = true,
-                    )
-                }
-                return
-            }
-            CoroutineScope(Dispatchers.IO).launch {
-                if (!SteamAgreementGate.confirm(context, html5GameId, isOffline, setLoadingDialogVisible)) {
-                    setLoadingDialogVisible(false)
-                    return@launch
-                }
-                // activate BEFORE cloud sync so the global `xuser` symlink points at THIS container; otherwise
-                // SteamAutoCloud walks the last-launched game's prefix and every download fails.
-                val html5ContainerManager = ContainerManager(context)
-                val html5Container = ContainerUtils.getOrCreateContainer(context, appId)
-                html5ContainerManager.activateContainer(html5Container)
-                val html5PrefixToPath: (String) -> String = { prefix ->
-                    PathType.from(prefix).toAbsPath(html5Container, html5GameId, SteamService.userSteamId!!.accountID)
-                }
-                app.gamenative.html5.host.runHtml5SteamCloudSync(
-                    context = context,
-                    appId = appId,
-                    gameId = html5GameId,
-                    prefixToPath = html5PrefixToPath,
-                    preferredSave = preferredSave,
-                    eaPreferredSave = eaPreferredSave,
-                    rockstarPreferredSave = rockstarPreferredSave,
-                    ignorePendingOperations = ignorePendingOperations,
-                    isOffline = isOffline,
-                    parentScope = this,
-                    setLoadingDialogVisible = setLoadingDialogVisible,
-                    setLoadingProgress = setLoadingProgress,
-                    setLoadingMessage = setLoadingMessage,
-                    setMessageDialogState = setMessageDialogState,
-                    onSuccess = onSuccess,
-                    useTemporaryOverride = useTemporaryOverride,
-                    retryCount = retryCount,
-                    bootToContainer = bootToContainer,
-                )
-            }
-        }
-        // html5 process setup runs here, on first use, never at app start; it shows its own failure snackbar.
-        CoroutineScope(Dispatchers.IO).launch {
-            if (app.gamenative.html5.host.Html5Runtime.ensureInitialized(context)) {
-                launchHtml5()
-            } else {
-                setLoadingDialogVisible(false)
-            }
-        }
+    val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
+    if (gameSource != GameSource.CUSTOM_GAME) {
+        setLoadingDialogVisible(false)
+        setMessageDialogState(
+            MessageDialogState(
+                visible = true,
+                type = DialogType.SYNC_FAIL,
+                title = context.getString(R.string.launch_dependency_failed_title),
+                message = "This build only launches a local Windows game.",
+                dismissBtnText = context.getString(R.string.ok),
+            ),
+        )
+        return
     }
 
-    val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-
     CoroutineScope(Dispatchers.IO).launch {
-        // Open Container forces wine prep so the user can browse the wine save dirs.
-        if (!bootToContainer && app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId)) {
-            preLaunchHtml5()
-            return@launch
-        }
         if (LaunchReadiness.pending) {
             setLoadingDialogVisible(false)
             (context as? Activity)?.let { LaunchReadiness.resolve(it) }
             return@launch
         }
 
-        if (!bootToContainer && ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.STEAM &&
-            !SteamAgreementGate.confirm(context, gameId, isOffline, setLoadingDialogVisible)
-        ) {
-            setLoadingDialogVisible(false)
-            return@launch
-        }
-
-        // create container if it does not already exist
-        // TODO: combine somehow with container creation in HomeLibraryAppScreen
         val containerManager = ContainerManager(context)
         val container = try {
             if (useTemporaryOverride) {
@@ -2778,8 +2264,6 @@ fun preLaunchApp(
                 ContainerUtils.getOrCreateContainer(context, appId)
             }
         } catch (e: Exception) {
-            // Mostly ENOSPC on small-storage phones: mkdirs() fails and the game has no prefix.
-            // Tell the user instead of letting the launch coroutine take the process down.
             Timber.tag("preLaunchApp").e(e, "Could not create the container for $appId")
             if (useTemporaryOverride) {
                 IntentLaunchManager.restoreOriginalConfiguration(context, appId)
@@ -2798,68 +2282,17 @@ fun preLaunchApp(
             return@launch
         }
 
-        // Clear session metadata on every launch to ensure fresh values
         container.clearSessionMetadata()
-
-        // Apply game-specific fixes before anything reads the container config. Some fixes
-        // change launch-mode flags (e.g. bionic Steam) that the download/dependency steps
-        // below and MainViewModel.launchApp consume, so this must run first.
         try {
             GameFixesRegistry.applyFor(context, appId, container)
         } catch (e: Exception) {
             Timber.tag("GameFixes").w(e, "Game fixes failed in preLaunchApp")
         }
 
-        if (!bootToContainer && !useTemporaryOverride) {
-            OptimizeController.beforeLaunch(context, appId, container) { progress, label ->
-                setLoadingMessage(context.getString(R.string.main_downloading_entry, label))
-                setLoadingProgress(if (progress < 0) -1f else progress)
-            }
-        } else {
-            OptimizeController.resetTelemetry()
-        }
-
-        val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-        val isLocalSavesOnly = ContainerUtils.isLocalSavesOnly(context, appId)
-
-        // Migrate legacy on-disk imagefs layout (e.g. legacy Proton → shared paths) before manifest
-        // installs or launch deps — resolveMissingManifestInstallRequests can install Proton too.
-        val legacyImageFsRoot = File(context.filesDir, "imagefs")
-        val migrationOk = ImageFSLegacyMigrator.migrateLegacyDirsIfNeeded(
-            context,
-            legacyImageFsRoot,
-            container.wineVersion,
-        )
-        if (!migrationOk) {
-            Timber.tag("preLaunchApp").e(
-                "Legacy ImageFS migration failed: ${legacyImageFsRoot.absolutePath}",
-            )
-            setLoadingDialogVisible(false)
-            setMessageDialogState(
-                MessageDialogState(
-                    visible = true,
-                    type = DialogType.SYNC_FAIL,
-                    title = context.getString(R.string.install_failed_title),
-                    message = context.getString(R.string.install_failed_message),
-                    dismissBtnText = context.getString(R.string.ok),
-                ),
-            )
-            return@launch
-        }
-
-        // When "Open container" is used we boot to desktop/file manager only — skip executable check
         if (!bootToContainer) {
-            // Verify we have a launch executable for all platforms before proceeding (fail fast, avoid black screen)
-            val effectiveExe = when (gameSource) {
-                GameSource.STEAM -> SteamService.getLaunchExecutable(appId, container)
-                GameSource.GOG -> GOGService.getLaunchExecutable(appId, container)
-                GameSource.EPIC -> EpicService.getLaunchExecutable(appId)
-                GameSource.CUSTOM_GAME -> CustomGameScanner.getLaunchExecutable(container)
-                GameSource.AMAZON -> AmazonService.getLaunchExecutable(appId)
-                else -> container.executablePath.ifEmpty { StoreGames.executable(gameId).orEmpty() }
-            }
+            val effectiveExe = CustomGameScanner.getLaunchExecutable(container)
             if (effectiveExe.isBlank()) {
-                Timber.tag("preLaunchApp").w("Cannot launch $appId: no executable found (game source: $gameSource)")
+                Timber.tag("preLaunchApp").w("Cannot launch $appId: no executable found")
                 setLoadingDialogVisible(false)
                 setMessageDialogState(
                     MessageDialogState(
@@ -2875,8 +2308,37 @@ fun preLaunchApp(
             }
         }
 
-        // download any manifest components (wine/proton, dxvk, etc.) the container's config
-        // references but that aren't installed yet — all sources, including custom games
+        if (!bootToContainer && !useTemporaryOverride) {
+            OptimizeController.beforeLaunch(context, appId, container) { progress, label ->
+                setLoadingMessage(context.getString(R.string.main_downloading_entry, label))
+                setLoadingProgress(if (progress < 0) -1f else progress)
+            }
+        } else {
+            OptimizeController.resetTelemetry()
+        }
+
+        val legacyImageFsRoot = File(context.filesDir, "imagefs")
+        val migrationOk = ImageFSLegacyMigrator.migrateLegacyDirsIfNeeded(
+            context,
+            legacyImageFsRoot,
+            container.wineVersion,
+        )
+        if (!migrationOk) {
+            Timber.tag("preLaunchApp").e("Legacy ImageFS migration failed: ${legacyImageFsRoot.absolutePath}")
+            setLoadingDialogVisible(false)
+            setMessageDialogState(
+                MessageDialogState(
+                    visible = true,
+                    type = DialogType.SYNC_FAIL,
+                    title = context.getString(R.string.install_failed_title),
+                    message = context.getString(R.string.install_failed_message),
+                    dismissBtnText = context.getString(R.string.ok),
+                ),
+            )
+            return@launch
+        }
+
+        val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
         try {
             val configJson = Json.parseToJsonElement(container.containerJson).jsonObject
             val missingRequests = BestConfigService.resolveMissingManifestInstallRequests(
@@ -2898,13 +2360,7 @@ fun preLaunchApp(
             return@launch
         }
 
-        // Check if this is a Custom Game and validate executable selection before installing components
-        // Skip the check if booting to container (Open Container menu option)
-        val isCustomGame = gameSource == GameSource.CUSTOM_GAME
-
-        // set up Ubuntu file system — download required files and install
         SplitCompat.install(context)
-
         try {
             LaunchDependencies().ensureLaunchDependencies(
                 context = context,
@@ -2930,9 +2386,9 @@ fun preLaunchApp(
         }
 
         try {
-            if (!SteamService.isImageFsInstallable(context, container.containerVariant)) {
+            if (!RuntimeDownloads.isImageFsInstallable(context, container.containerVariant)) {
                 setLoadingMessage("Downloading first-time files")
-                SteamService.downloadImageFs(
+                RuntimeDownloads.downloadImageFs(
                     onDownloadProgress = { setLoadingProgress(it / 1.0f) },
                     this,
                     variant = container.containerVariant,
@@ -2940,147 +2396,24 @@ fun preLaunchApp(
                 ).await()
             }
             if (container.containerVariant.equals(Container.GLIBC) &&
-                !SteamService.isFileInstallable(context, "imagefs_patches_gamenative.tzst")
+                !RuntimeDownloads.isFileInstallable(context, "imagefs_patches_gamenative.tzst")
             ) {
                 setLoadingMessage("Downloading Wine")
-                SteamService.downloadImageFsPatches(
+                RuntimeDownloads.downloadImageFsPatches(
                     onDownloadProgress = { setLoadingProgress(it / 1.0f) },
                     this,
                     context = context,
                 ).await()
             }
-
             if (!container.isUseLegacyDRM && !container.isLaunchRealSteam &&
-                !SteamService.isFileInstallable(context, STEAM_EMULATOR_ARCHIVE)
+                !RuntimeDownloads.isFileInstallable(context, STEAM_EMULATOR_ARCHIVE)
             ) {
                 setLoadingMessage("Downloading extras")
-                SteamService.downloadFile(
+                RuntimeDownloads.downloadFile(
                     onDownloadProgress = { setLoadingProgress(it / 1.0f) },
                     this,
                     context = context,
                     STEAM_EMULATOR_ARCHIVE,
-                ).await()
-            }
-            if (gameSource == GameSource.STEAM && container.isLaunchRealSteam && !isOffline && !container.isSteamOfflineMode &&
-                SteamService.getInstalledApp(gameId) != null
-            ) {
-                // The Valve client refuses to start a build behind its own manifest and never
-                // downloads itself. Offline launches trust the manifest the app wrote, so they skip this.
-                val branch = SteamService.getInstalledApp(gameId)?.branch ?: "public"
-                if (SteamService.isUpdatePending(gameId, branch)) {
-                    val userChoice = CompletableDeferred<Boolean>()
-                    setLoadingDialogVisible(false)
-                    setMessageDialogState(
-                        MessageDialogState(
-                            visible = true,
-                            type = DialogType.STEAM_UPDATE_PROMPT,
-                            title = context.getString(R.string.steam_update_required_title),
-                            message = context.getString(R.string.steam_update_required_message),
-                            confirmBtnText = context.getString(R.string.main_update_button),
-                            dismissBtnText = context.getString(R.string.cancel),
-                        ),
-                    )
-                    steamUpdateDeferred = userChoice
-                    val update = userChoice.await()
-                    steamUpdateDeferred = null
-                    setMessageDialogState(MessageDialogState(false))
-                    if (update) {
-                        val dlcAppIds = SteamService.getInstalledApp(gameId)?.dlcDepots.orEmpty()
-                        SteamService.downloadApp(gameId, dlcAppIds, branch = branch, mode = SteamDownloadMode.UPDATE)
-                    }
-                    return@launch
-                }
-            }
-            if (container.isLaunchHeadlessSteam && !SteamService.isFileInstallable(context, REAL_STEAM_CLIENT_ARCHIVE)) {
-                setLoadingMessage(context.getString(R.string.main_downloading_steam))
-                SteamService.downloadFile(
-                    onDownloadProgress = { setLoadingProgress(it / 1.0f) },
-                    this,
-                    context = context,
-                    REAL_STEAM_CLIENT_ARCHIVE,
-                ).await()
-            }
-            if (container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM &&
-                EaLaunchSupport.isEaTitle(gameId, File(SteamService.getAppDirPath(gameId)))
-            ) {
-                setLoadingMessage(context.getString(R.string.ea_preparing))
-                app.gamenative.service.ea.EaHelperArchive.download(context) { setLoadingProgress(it) }
-                val signIn = EaLoginGate.ensureSignedIn(context)
-                if (signIn.isFailure) {
-                    Timber.tag("preLaunchApp").w(signIn.exceptionOrNull(), "EA sign-in did not complete")
-                    setLoadingDialogVisible(false)
-                    setMessageDialogState(
-                        MessageDialogState(
-                            visible = true,
-                            type = DialogType.SYNC_FAIL,
-                            title = context.getString(R.string.ea_login_required_title),
-                            message = context.getString(R.string.ea_login_failed, signIn.exceptionOrNull()?.message ?: ""),
-                            dismissBtnText = context.getString(R.string.ok),
-                        ),
-                    )
-                    return@launch
-                }
-                app.gamenative.service.ea.EaSteamLinkGate.offerSteamLink(context)
-            }
-            RockstarLaunchSupport.servedLaunch(context.filesDir, container, gameSource, gameId)?.let { (rockstarGameDir, rockstarStore) ->
-                val failure = RockstarLaunchSupport.prepareLaunch(
-                    context, rockstarGameDir, File(container.rootDir, ".wine/drive_c"), rockstarStore, setLoadingMessage, setLoadingProgress,
-                )
-                if (failure != null) {
-                    setLoadingDialogVisible(false)
-                    setMessageDialogState(
-                        MessageDialogState(
-                            visible = true,
-                            type = DialogType.SYNC_FAIL,
-                            title = context.getString(R.string.rockstar_login_required_title),
-                            message = failure,
-                            dismissBtnText = context.getString(R.string.ok),
-                        ),
-                    )
-                    return@launch
-                }
-            }
-            // Games that ship a Ubisoft Connect loader run against the stand-in; the helper archive and runtime are launch dependencies.
-            val ubisoftGameDir = if (gameSource == GameSource.STEAM) File(SteamService.getAppDirPath(gameId)) else null
-            if (ubisoftGameDir != null && UbisoftLaunchSupport.servesLaunch(container, ubisoftGameDir)) {
-                setLoadingMessage(context.getString(R.string.ubisoft_preparing))
-                val signIn = UbisoftLoginGate.ensureSignedIn(context)
-                if (signIn.isFailure) {
-                    Timber.tag("preLaunchApp").w(signIn.exceptionOrNull(), "Ubisoft sign-in did not complete")
-                    setLoadingDialogVisible(false)
-                    setMessageDialogState(
-                        MessageDialogState(
-                            visible = true,
-                            type = DialogType.SYNC_FAIL,
-                            title = context.getString(R.string.ubisoft_login_required_title),
-                            message = context.getString(R.string.ubisoft_login_failed, signIn.exceptionOrNull()?.message ?: ""),
-                            dismissBtnText = context.getString(R.string.ok),
-                        ),
-                    )
-                    return@launch
-                }
-                setLoadingMessage(context.getString(R.string.ubisoft_runtime_installing))
-                withContext(Dispatchers.IO) {
-                    UbisoftLaunchSupport.prepare(context, container, gameId, ubisoftGameDir) { setLoadingProgress(it) }
-                }
-            }
-            if ((container.isLaunchBionicSteam || (container.isLaunchRealSteam && !container.isLaunchHeadlessSteam)) &&
-                !SteamService.isFileInstallable(context, "steam.tzst")
-            ) {
-                setLoadingMessage(context.getString(R.string.main_downloading_steam))
-                SteamService.downloadSteam(
-                    onDownloadProgress = { setLoadingProgress(it / 1.0f) },
-                    this,
-                    context = context,
-                ).await()
-            }
-            if ((container.isLaunchRealSteam || container.isLaunchBionicSteam) && !SteamService.isFileInstallable(context, "steam-token.tzst")) {
-                setLoadingMessage("Downloading steam-token")
-                SteamService.downloadFile(
-                    onDownloadProgress = { setLoadingProgress(it / 1.0f) },
-                    this,
-                    context = context,
-                    "steam-token.tzst",
                 ).await()
             }
         } catch (e: Exception) {
@@ -3108,7 +2441,6 @@ fun preLaunchApp(
             ImageFsInstaller.installIfNeededFuture(context, context.assets, container) { progress ->
                 setLoadingProgress(progress / 100f)
             }.get()
-
         if (!imageFsInstallSuccess) {
             Timber.tag("preLaunchApp").e("ImageFS installation failed")
             setLoadingDialogVisible(false)
@@ -3124,728 +2456,8 @@ fun preLaunchApp(
             return@launch
         }
 
-        setLoadingMessage(context.getString(R.string.main_loading))
-        setLoadingProgress(-1f)
-
-        // must activate container before downloading save files
         containerManager.activateContainer(container)
-
-        // If another Steam game is running on this account elsewhere, prompt the user.
-        // Skip the prompt for apps we don't recognise — non-Steam shortcuts on the remote
-        // device report synthetic IDs that aren't kickable.
-        val isSteamGame = gameSource == GameSource.STEAM
-        if (isSteamGame) {
-            try {
-                val currentPlaying = SteamService.getSelfCurrentlyPlayingAppId()
-                if (!isOffline && currentPlaying != null && currentPlaying != gameId) {
-                    val otherApp = SteamService.getAppInfoOf(currentPlaying)
-                    if (otherApp != null) {
-                        setLoadingDialogVisible(false)
-                        setMessageDialogState(
-                            MessageDialogState(
-                                visible = true,
-                                type = DialogType.ACCOUNT_SESSION_ACTIVE,
-                                title = context.getString(R.string.main_app_running_title),
-                                message = context.getString(R.string.main_app_running_message, otherApp.name),
-                                confirmBtnText = context.getString(R.string.main_play_anyway),
-                                dismissBtnText = context.getString(R.string.cancel),
-                            ),
-                        )
-                        return@launch
-                    }
-                }
-            } catch (_: Exception) { /* ignore persona read errors */ }
-        }
-
-        // For Custom Games, bypass Steam Cloud operations entirely and proceed to launch
-        if (isCustomGame) {
-            Timber.tag("preLaunchApp").i("Custom Game detected for $appId — skipping Steam Cloud sync and launching container")
-            setLoadingDialogVisible(false)
-            onSuccess(context, appId)
-            return@launch
-        }
-
-        // For GOG Games, sync cloud saves before launch (executable already verified above via GOGService.getLaunchExecutable)
-        val isGOGGame = gameSource == GameSource.GOG
-        if (isGOGGame) {
-            if (isLocalSavesOnly) {
-                Timber.tag("GOG").i("[Cloud Saves] Local saves only enabled for $appId — skipping pre-game cloud sync")
-            } else {
-                Timber.tag("GOG").i("[Cloud Saves] GOG Game detected for $appId — syncing cloud saves before launch")
-
-                // Map an explicit user choice (from the conflict dialog) to a forced sync direction.
-                val gogPreferredAction = when (preferredSave) {
-                    SaveLocation.Local -> "forceupload" // "Keep local" -> force local up, past the conflict guard
-                    SaveLocation.Remote -> "download" // "Keep remote" -> pull cloud down
-                    SaveLocation.None -> null
-                }
-
-                // Initial launch (no choice yet): detect a conflict and prompt before syncing.
-                if (gogPreferredAction == null) {
-                    val conflict = GOGService.detectCloudSaveConflict(context, appId)
-                    if (conflict != null) {
-                        Timber.tag("GOG").i("[Cloud Saves] Conflict detected for $appId — prompting user")
-                        val localDate = Date(conflict.localTimestamp).toString()
-                        val remoteDate = Date(conflict.remoteTimestamp).toString()
-                        setLoadingDialogVisible(false)
-                        setMessageDialogState(
-                            MessageDialogState(
-                                visible = true,
-                                type = DialogType.SYNC_CONFLICT,
-                                title = context.getString(R.string.main_save_conflict_title),
-                                message = context.getString(R.string.main_save_conflict_message, localDate, remoteDate),
-                                dismissBtnText = context.getString(R.string.main_keep_local),
-                                confirmBtnText = context.getString(R.string.main_keep_remote),
-                            ),
-                        )
-                        // Wait for the user; the dialog handlers re-enter preLaunchApp with a SaveLocation.
-                        return@launch
-                    }
-                }
-
-                // No conflict, or the user already chose a side: perform the sync.
-                val action = gogPreferredAction ?: "none"
-                Timber.tag("GOG").d("[Cloud Saves] Starting pre-game sync for $appId (action: $action)")
-                val syncSuccess = GOGService.syncCloudSaves(
-                    context = context,
-                    appId = appId,
-                    preferredAction = action,
-                )
-
-                if (!syncSuccess) {
-                    Timber.tag("GOG").w("[Cloud Saves] Pre-game sync failed for $appId, proceeding with launch anyway")
-                    // Don't block launch on sync failure - log warning and continue
-                } else {
-                    Timber.tag("GOG").i("[Cloud Saves] Pre-game sync completed successfully for $appId")
-                }
-            }
-
-            setLoadingDialogVisible(false)
-            onSuccess(context, appId)
-            return@launch
-        }
-
-        // For Amazon Games, skip cloud sync entirely (Amazon doesn't support cloud saves)
-        val isAmazonGame = gameSource == GameSource.AMAZON
-        if (isAmazonGame) {
-            Timber.tag("preLaunchApp").i("Amazon Game detected for $appId — skipping cloud sync and launching container")
-            setLoadingDialogVisible(false)
-            onSuccess(context, appId)
-            return@launch
-        }
-
-        val storeGame = if (StoreGames.isStore(gameSource)) StoreGames.game(gameId) else null
-        val store = storeGame?.let { StoreGames.adapter(it) }
-        if (storeGame != null && store != null) {
-            setLoadingMessage(context.getString(R.string.store_preparing, store.displayName))
-            setLoadingProgress(-1f)
-            // Save conflicts reuse the store's existing conflict dialog, which relaunches with its preferred save.
-            val ubisoft = gameSource == GameSource.UBISOFT
-            when (val prep = store.prepareLaunch(context, container, storeGame, if (ubisoft) ubisoftPreferredSave else eaPreferredSave)) {
-                is StoreLaunchPrep.Ready -> {
-                    setLoadingDialogVisible(false)
-                    onSuccess(context, appId)
-                }
-                is StoreLaunchPrep.SaveConflict -> {
-                    setLoadingDialogVisible(false)
-                    setMessageDialogState(
-                        MessageDialogState(
-                            visible = true,
-                            type = if (ubisoft) DialogType.UBISOFT_SYNC_CONFLICT else DialogType.EA_SYNC_CONFLICT,
-                            title = context.getString(R.string.main_save_conflict_title),
-                            message = context.getString(
-                                R.string.main_save_conflict_message,
-                                Date(prep.localMillis).toString(),
-                                prep.remoteMillis?.let { Date(it).toString() } ?: context.getString(R.string.container_storage_source_unknown),
-                            ),
-                            dismissBtnText = context.getString(R.string.main_keep_local),
-                            confirmBtnText = context.getString(R.string.main_keep_remote),
-                        ),
-                    )
-                }
-                is StoreLaunchPrep.Failed -> {
-                    setLoadingDialogVisible(false)
-                    setMessageDialogState(
-                        MessageDialogState(
-                            visible = true,
-                            type = DialogType.SYNC_FAIL,
-                            title = context.getString(R.string.store_launch_failed_title, store.displayName),
-                            message = prep.message,
-                            dismissBtnText = context.getString(R.string.ok),
-                        ),
-                    )
-                }
-            }
-            return@launch
-        }
-
-        // For Epic Games, sync cloud saves before launch (executable already verified above via EpicService.getLaunchExecutable)
-        val isEpicGame = gameSource == GameSource.EPIC
-        if (isEpicGame) {
-            if (isLocalSavesOnly) {
-                Timber.tag("Epic").i("[Cloud Saves] Local saves only enabled for $appId — skipping pre-game cloud sync")
-            } else {
-                // Handle Cloud Saves
-                Timber.tag("Epic").i("[Cloud Saves] Epic Game detected for $appId — syncing cloud saves before launch")
-                // Sync cloud saves (download latest saves before playing)
-                Timber.tag("Epic").d("[Cloud Saves] Starting pre-game download sync for $appId")
-                val syncSuccess = app.gamenative.service.epic.EpicCloudSavesManager.syncCloudSaves(
-                    context = context,
-                    appId = gameId,
-                )
-
-                if (!syncSuccess) {
-                    Timber.tag("Epic").w("[Cloud Saves] Download sync failed for $appId, proceeding with launch anyway")
-                    // Don't block launch on sync failure - log warning and continue
-                } else {
-                    Timber.tag("Epic").i("[Cloud Saves] Download sync completed successfully for $appId")
-                }
-            }
-
-            // Delete Ownership Token if exists
-            Timber.tag("Epic").i("[Ownership Tokens] Cleaning up launch tokens for Epic games...")
-            EpicService.cleanupLaunchTokens(context, container)
-
-            setLoadingDialogVisible(false)
-            onSuccess(context, appId)
-            return@launch
-        }
-
-        if (skipCloudSync || isLocalSavesOnly) {
-            if (isLocalSavesOnly) {
-                Timber.tag("preLaunchApp").i("Local saves only enabled for $appId — skipping Steam Cloud sync")
-            } else {
-                Timber.tag("preLaunchApp").w("Skipping Steam Cloud sync for $appId by user request")
-            }
-            runCatching { UbisoftCloudSavesManager.forgetSession(gameId) }
-            setLoadingDialogVisible(false)
-            onSuccess(context, appId)
-            return@launch
-        }
-
-        // For Steam games, sync save files and check no pending remote operations are running
-        val prefixToPath: (String) -> String = { prefix ->
-            PathType.from(prefix).toAbsPath(container, gameId, SteamService.userSteamId!!.accountID)
-        }
-
-        // Workshop mod sync: check for updates and download if needed
-        val appDao = SteamService.instance?.appDao
-        val workshopMods = appDao?.getWorkshopMods(gameId) ?: false
-        val enabledWorkshopIds = WorkshopManager.parseEnabledIds(
-            appDao?.getEnabledWorkshopItemIds(gameId),
-        )
-        Timber.tag("Workshop").i(
-            "Workshop launch check: workshopMods=$workshopMods, enabledIds=${enabledWorkshopIds.size}"
-        )
-        if (workshopMods && enabledWorkshopIds.isNotEmpty()) {
-            try {
-                // Skip workshop sync if Steam isn't fully connected yet
-                // (can happen if the user taps Play immediately after opening the app).
-                if (isOffline || !SteamService.isConnected || !SteamService.isLoggedIn) {
-                    Timber.tag("Workshop").w(
-                        "Steam not connected/logged in or offline, skipping workshop sync for appId=$gameId"
-                    )
-                    if (gameId == SlayTheSpireModTheSpireCompatibility.APP_ID) {
-                        setLoadingMessage(context.getString(R.string.workshop_processing))
-                        setLoadingProgress(-1f)
-                        WorkshopManager.configureLocalWorkshopContentForEnabledIds(
-                            context = context,
-                            appId = gameId,
-                            enabledIds = enabledWorkshopIds,
-                        )
-                    }
-                } else {
-                // If a background download is still running from the save
-                // handler, wait for it to finish so its markers are on disk
-                // before we check for updates (avoids false re-download prompt).
-                SteamService.getAppDownloadInfo(gameId)?.let { activeDownload ->
-                    Timber.tag("Workshop").i(
-                        "Active workshop download in progress for appId=$gameId, waiting…"
-                    )
-                    setLoadingMessage(context.getString(R.string.workshop_checking_mods))
-                    setLoadingProgress(-1f)
-                    activeDownload.awaitCompletion(timeoutMs = 120_000)
-                    Timber.tag("Workshop").i("Active download finished, proceeding with update check")
-                }
-
-                setLoadingMessage(context.getString(R.string.workshop_checking_mods))
-                setLoadingProgress(-1f)
-
-                val updateCheck = WorkshopManager.checkForWorkshopUpdates(
-                    appId = gameId,
-                    enabledIds = enabledWorkshopIds,
-                    context = context,
-                )
-
-                if (updateCheck != null) {
-                    val totalBytes = updateCheck.totalUpdateBytes
-                    val thresholdBytes = WorkshopManager.getUpdateThresholdBytes()
-                    val sizeMB = String.format(Locale.US, "%.0f", totalBytes / 1_048_576.0)
-                    Timber.tag("Workshop").i(
-                        "${updateCheck.itemsToSync.size} mod update(s), ${sizeMB}MB total"
-                    )
-
-                    // Decide whether to download: auto if under threshold, prompt if over
-                    val shouldDownload = if (totalBytes > thresholdBytes) {
-                        val userChoice = CompletableDeferred<Boolean>()
-                        setLoadingDialogVisible(false)
-                        setMessageDialogState(
-                            MessageDialogState(
-                                visible = true,
-                                type = DialogType.WORKSHOP_UPDATE_PROMPT,
-                                title = context.getString(R.string.workshop_update_title),
-                                message = context.getString(R.string.workshop_update_prompt, sizeMB),
-                                confirmBtnText = context.getString(R.string.workshop_download_btn),
-                                dismissBtnText = context.getString(R.string.workshop_skip_btn),
-                            )
-                        )
-                        workshopUpdateDeferred = userChoice
-                        val result = userChoice.await()
-                        workshopUpdateDeferred = null
-                        setMessageDialogState(MessageDialogState(false))
-                        setLoadingDialogVisible(true)
-                        result
-                    } else {
-                        true // Under threshold, download automatically
-                    }
-
-                    var downloadedItems = false
-
-                    if (shouldDownload) {
-                        val spaceError = WorkshopManager.checkDiskSpace(
-                            updateCheck.workshopContentDir, totalBytes * 2,
-                        )
-                        if (spaceError != null) {
-                            Timber.tag("Workshop").e(spaceError)
-                            SnackbarManager.show(spaceError)
-                        } else {
-                            val steamClient = SteamService.instance?.steamClient
-                            if (steamClient != null) {
-                                setLoadingMessage("Downloading Workshop Mods (0/${updateCheck.itemsToSync.size})")
-                                val licenses = SteamService.getLicensesFromDb()
-                                var currentCompleted = 0
-                                var currentTitle = updateCheck.itemsToSync.firstOrNull()?.title ?: ""
-
-                                val successCount = WorkshopManager.downloadItems(
-                                    items = updateCheck.itemsToSync,
-                                    steamClient = steamClient,
-                                    licenses = licenses,
-                                    workshopContentDir = updateCheck.workshopContentDir,
-                                    onItemProgress = { completed, total, title ->
-                                        currentCompleted = completed
-                                        currentTitle = title
-                                        setLoadingMessage(
-                                            context.getString(R.string.workshop_downloading, completed, total) +
-                                                "\n$title"
-                                        )
-                                    },
-                                    onBytesProgress = { downloaded, total ->
-                                        if (total > 0) {
-                                            setLoadingProgress(downloaded.toFloat() / total.toFloat())
-                                            setLoadingMessage(
-                                                context.getString(R.string.workshop_downloading, currentCompleted, updateCheck.itemsToSync.size) +
-                                                    "\n$currentTitle\n" +
-                                                    "${StringUtils.formatBytes(downloaded)} / ${StringUtils.formatBytes(total)}"
-                                            )
-                                        }
-                                    },
-                                )
-
-                                val failedCount = updateCheck.itemsToSync.size - successCount
-                                if (failedCount > 0) {
-                                    Timber.tag("Workshop").w("$failedCount mod update(s) failed")
-                                    SnackbarManager.show(context.getString(R.string.workshop_failed_count, failedCount))
-                                }
-                                downloadedItems = true
-                            }
-                        }
-                    } else {
-                        Timber.tag("Workshop").i("User skipped workshop mod updates")
-                    }
-
-                    // Post-processing and symlinks (runs for both download and skip paths)
-                    setLoadingMessage(context.getString(R.string.workshop_processing))
-                    setLoadingProgress(-1f)
-                    WorkshopManager.runPostProcessing(
-                        if (downloadedItems) updateCheck.itemsToSync else null,
-                        updateCheck.allItems, updateCheck.workshopContentDir,
-                    ) { status ->
-                        setLoadingMessage(status)
-                    }
-                    WorkshopManager.configureSymlinksForApp(
-                        context, gameId, updateCheck.allItems,
-                        updateCheck.winePrefix, updateCheck.workshopContentDir,
-                    )
-                }
-                // If updateCheck is null, checkForWorkshopUpdates already handled everything
-                Timber.tag("Workshop").i("Workshop mod sync complete for appId=$gameId")
-                } // else (isLoggedIn)
-            } catch (e: Exception) {
-                Timber.tag("Workshop").e(e, "Workshop mod sync failed, continuing without mods")
-            }
-        } else if (
-            gameId == SlayTheSpireModTheSpireCompatibility.APP_ID &&
-            File(SteamService.getAppDirPath(gameId)).isDirectory
-        ) {
-            withContext(Dispatchers.IO) {
-                WorkshopManager.cleanupDisabledWorkshopArtifactsForApp(context, gameId)
-            }
-        }
-
-        setLoadingMessage("Syncing cloud saves")
-        setLoadingProgress(-1f)
-        if (container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM) {
-            try {
-                val eaGameDir = File(SteamService.getAppDirPath(gameId))
-                if (EaLaunchSupport.isEaTitle(gameId, eaGameDir)) {
-                    val eaPreference = when (eaPreferredSave) {
-                        SaveLocation.Local -> EaCloudPreference.LOCAL
-                        SaveLocation.Remote -> EaCloudPreference.REMOTE
-                        SaveLocation.None -> EaCloudPreference.NONE
-                    }
-                    val eaPull = EaCloudSavesManager.syncBeforeLaunch(context, container, gameId, eaGameDir, eaPreference)
-                    if (eaPull is EaCloudSavesManager.PullResult.Conflict) {
-                        Timber.tag("EA").i("Cloud save conflict for $appId, prompting user")
-                        val localDate = Date(eaPull.localMillis).toString()
-                        val remoteDate = eaPull.remoteMillis?.let { Date(it).toString() }
-                            ?: context.getString(R.string.container_storage_source_unknown)
-                        setLoadingDialogVisible(false)
-                        setMessageDialogState(
-                            MessageDialogState(
-                                visible = true,
-                                type = DialogType.EA_SYNC_CONFLICT,
-                                title = context.getString(R.string.main_save_conflict_title),
-                                message = context.getString(R.string.main_save_conflict_message, localDate, remoteDate),
-                                dismissBtnText = context.getString(R.string.main_keep_local),
-                                confirmBtnText = context.getString(R.string.main_keep_remote),
-                            ),
-                        )
-                        return@launch
-                    }
-                    Timber.tag("EA").i("Cloud save pull for $appId: $eaPull")
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Timber.tag("EA").w("Cloud save pull failed for $appId: ${e.javaClass.simpleName}")
-            }
-        }
-
-        if (gameSource == GameSource.STEAM && (container.isLaunchHeadlessSteam || container.isLaunchBionicSteam) &&
-            !container.isLocalSavesOnly && !bootToContainer && !isOffline
-        ) {
-            try {
-                val rockstarGameDir = File(SteamService.getAppDirPath(gameId))
-                if (RockstarLaunchSupport.isRockstarTitle(rockstarGameDir)) {
-                    val rockstarPreference = when (rockstarPreferredSave) {
-                        SaveLocation.Local -> RockstarCloudPreference.LOCAL
-                        SaveLocation.Remote -> RockstarCloudPreference.REMOTE
-                        SaveLocation.None -> RockstarCloudPreference.NONE
-                    }
-                    val rockstarPull = RockstarCloudSavesManager.syncBeforeLaunch(context, container, rockstarGameDir, rockstarPreference)
-                    if (rockstarPull is RockstarCloudSavesManager.PullResult.Conflict) {
-                        Timber.tag("RockstarCloud").i("Cloud save conflict for $appId, prompting user")
-                        val localDate = Date(rockstarPull.localMillis).toString()
-                        val remoteDate = rockstarPull.remoteMillis?.let { Date(it).toString() }
-                            ?: context.getString(R.string.container_storage_source_unknown)
-                        setLoadingDialogVisible(false)
-                        setMessageDialogState(
-                            MessageDialogState(
-                                visible = true,
-                                type = DialogType.ROCKSTAR_SYNC_CONFLICT,
-                                title = context.getString(R.string.main_save_conflict_title),
-                                message = context.getString(R.string.main_save_conflict_message, localDate, remoteDate),
-                                dismissBtnText = context.getString(R.string.main_keep_local),
-                                confirmBtnText = context.getString(R.string.main_keep_remote),
-                            ),
-                        )
-                        return@launch
-                    }
-                    Timber.tag("RockstarCloud").i("Cloud save pull for $appId: $rockstarPull")
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Timber.tag("RockstarCloud").w("Cloud save pull failed for $appId: ${e.javaClass.simpleName}")
-            }
-        } else {
-            runCatching { RockstarCloudSavesManager.forgetSession(File(SteamService.getAppDirPath(gameId))) }
-        }
-
-        if (gameSource == GameSource.STEAM && (container.isLaunchHeadlessSteam || container.isLaunchBionicSteam) &&
-            !container.isLocalSavesOnly && !bootToContainer && !isOffline
-        ) {
-            try {
-                if (UbisoftLaunchSupport.isUbisoftTitle(File(SteamService.getAppDirPath(gameId)))) {
-                    val ubisoftPreference = when (ubisoftPreferredSave) {
-                        SaveLocation.Local -> UbisoftCloudPreference.LOCAL
-                        SaveLocation.Remote -> UbisoftCloudPreference.REMOTE
-                        SaveLocation.None -> UbisoftCloudPreference.NONE
-                    }
-                    val ubisoftPull = UbisoftCloudSavesManager.syncBeforeLaunch(context, container, gameId, ubisoftPreference)
-                    if (ubisoftPull is UbisoftCloudSavesManager.PullResult.Conflict) {
-                        Timber.tag("UbisoftCloud").i("Cloud save conflict for $appId, prompting user")
-                        val localDate = Date(ubisoftPull.localMillis).toString()
-                        val remoteDate = ubisoftPull.remoteMillis?.let { Date(it).toString() }
-                            ?: context.getString(R.string.container_storage_source_unknown)
-                        setLoadingDialogVisible(false)
-                        setMessageDialogState(
-                            MessageDialogState(
-                                visible = true,
-                                type = DialogType.UBISOFT_SYNC_CONFLICT,
-                                title = context.getString(R.string.main_save_conflict_title),
-                                message = context.getString(R.string.main_save_conflict_message, localDate, remoteDate),
-                                dismissBtnText = context.getString(R.string.main_keep_local),
-                                confirmBtnText = context.getString(R.string.main_keep_remote),
-                            ),
-                        )
-                        return@launch
-                    }
-                    Timber.tag("UbisoftCloud").i("Cloud save pull for $appId: $ubisoftPull")
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                Timber.tag("UbisoftCloud").w("Cloud save pull failed for $appId: ${e.javaClass.simpleName}")
-            }
-        } else {
-            runCatching { UbisoftCloudSavesManager.forgetSession(gameId) }
-        }
-
-        val postSyncInfo = SteamService.beginLaunchApp(
-            appId = gameId,
-            prefixToPath = prefixToPath,
-            ignorePendingOperations = ignorePendingOperations,
-            preferredSave = preferredSave,
-            parentScope = this,
-            isOffline = isOffline,
-            onProgress = { message, progress ->
-                setLoadingMessage(message)
-                setLoadingProgress(if (progress < 0) -1f else progress)
-            },
-        ).await()
-
         setLoadingDialogVisible(false)
-
-        when (postSyncInfo.syncResult) {
-            SyncResult.Conflict -> {
-                val localDate = Date(postSyncInfo.localTimestamp).toString()
-                val remoteDate = Date(postSyncInfo.remoteTimestamp).toString()
-                val (conflictTitle, conflictMessage) = postSyncInfo.conflictUfsVersion
-                    ?.let { v ->
-                        val titleId = context.resources.getIdentifier(
-                            "main_save_conflict_upgrade_v${v}_title", "string", context.packageName,
-                        )
-                        val msgId = context.resources.getIdentifier(
-                            "main_save_conflict_upgrade_v${v}_message", "string", context.packageName,
-                        )
-                        if (titleId != 0 && msgId != 0) {
-                            context.getString(titleId) to context.getString(msgId, localDate, remoteDate)
-                        } else {
-                            null
-                        }
-                    }
-                    ?: run {
-                        context.getString(R.string.main_save_conflict_title) to
-                            context.getString(R.string.main_save_conflict_message, localDate, remoteDate)
-                    }
-                setMessageDialogState(
-                    MessageDialogState(
-                        visible = true,
-                        type = DialogType.SYNC_CONFLICT,
-                        title = conflictTitle,
-                        message = conflictMessage,
-                        dismissBtnText = context.getString(R.string.main_keep_local),
-                        confirmBtnText = context.getString(R.string.main_keep_remote),
-                    ),
-                )
-            }
-
-            SyncResult.InProgress -> {
-                if (useTemporaryOverride && retryCount < 5) {
-                    // For intent launches, retry after a short delay (max 5 retries = ~10 seconds)
-                    Timber.i("Sync in progress for intent launch, retrying in 2 seconds... (attempt ${retryCount + 1}/5)")
-                    delay(2000)
-                    preLaunchApp(
-                        context = context,
-                        appId = appId,
-                        ignorePendingOperations = ignorePendingOperations,
-                        preferredSave = preferredSave,
-                        eaPreferredSave = eaPreferredSave,
-                        rockstarPreferredSave = rockstarPreferredSave,
-                        ubisoftPreferredSave = ubisoftPreferredSave,
-                        useTemporaryOverride = useTemporaryOverride,
-                        setLoadingDialogVisible = setLoadingDialogVisible,
-                        setLoadingProgress = setLoadingProgress,
-                        setLoadingMessage = setLoadingMessage,
-                        setMessageDialogState = setMessageDialogState,
-                        onSuccess = onSuccess,
-                        retryCount = retryCount + 1,
-                        bootToContainer = bootToContainer,
-                    )
-                } else {
-                    setMessageDialogState(
-                        MessageDialogState(
-                            visible = true,
-                            type = DialogType.SYNC_IN_PROGRESS,
-                            title = context.getString(R.string.sync_error_title),
-                            message = context.getString(R.string.main_sync_in_progress_launch_anyway_message),
-                            confirmBtnText = context.getString(R.string.main_launch_anyway),
-                            dismissBtnText = context.getString(R.string.main_wait),
-                        ),
-                    )
-                }
-            }
-
-            SyncResult.UnknownFail,
-            SyncResult.DownloadFail,
-            SyncResult.UpdateFail,
-            -> {
-                setMessageDialogState(
-                    MessageDialogState(
-                        visible = true,
-                        type = DialogType.SYNC_FAIL,
-                        title = context.getString(R.string.sync_error_title),
-                        message = context.getString(R.string.main_sync_failed, postSyncInfo.syncResult.toString()),
-                        dismissBtnText = context.getString(R.string.ok),
-                    ),
-                )
-            }
-
-            SyncResult.PendingOperations -> {
-                Timber.i(
-                    "Pending remote operations:${
-                        postSyncInfo.pendingRemoteOperations.joinToString("\n") { pro ->
-                            "\n\tmachineName: ${pro.machineName}" +
-                                "\n\ttimestamp: ${Date(pro.timeLastUpdated * 1000L)}" +
-                                "\n\toperation: ${pro.operation}"
-                        }
-                    }",
-                )
-                if (postSyncInfo.pendingRemoteOperations.size == 1) {
-                    val pro = postSyncInfo.pendingRemoteOperations.first()
-                    val gameName = SteamService.getAppInfoOf(ContainerUtils.extractGameIdFromContainerId(appId))?.name ?: ""
-                    val dateStr = Date(pro.timeLastUpdated * 1000L).toString()
-                    when (pro.operation) {
-                        ECloudPendingRemoteOperation.k_ECloudPendingRemoteOperationUploadInProgress -> {
-                            // maybe this should instead wait for the upload to finish and then
-                            // launch the app
-                            setMessageDialogState(
-                                MessageDialogState(
-                                    visible = true,
-                                    type = DialogType.PENDING_UPLOAD_IN_PROGRESS,
-                                    title = context.getString(R.string.main_upload_in_progress_title),
-                                    message = context.getString(
-                                        R.string.main_upload_in_progress_message,
-                                        gameName,
-                                        pro.machineName,
-                                        dateStr,
-                                    ),
-                                    dismissBtnText = context.getString(R.string.ok),
-                                ),
-                            )
-                        }
-
-                        ECloudPendingRemoteOperation.k_ECloudPendingRemoteOperationUploadPending -> {
-                            setMessageDialogState(
-                                MessageDialogState(
-                                    visible = true,
-                                    type = DialogType.PENDING_UPLOAD,
-                                    title = context.getString(R.string.main_pending_upload_title),
-                                    message = context.getString(
-                                        R.string.main_pending_upload_message,
-                                        gameName,
-                                        pro.machineName,
-                                        dateStr,
-                                    ),
-                                    confirmBtnText = context.getString(R.string.main_play_anyway),
-                                    dismissBtnText = context.getString(R.string.cancel),
-                                ),
-                            )
-                        }
-
-                        ECloudPendingRemoteOperation.k_ECloudPendingRemoteOperationAppSessionActive -> {
-                            setMessageDialogState(
-                                MessageDialogState(
-                                    visible = true,
-                                    type = DialogType.APP_SESSION_ACTIVE,
-                                    title = context.getString(R.string.main_app_running_title),
-                                    message = context.getString(
-                                        R.string.main_app_running_other_device,
-                                        pro.machineName,
-                                        gameName,
-                                        dateStr,
-                                    ),
-                                    confirmBtnText = context.getString(R.string.main_play_anyway),
-                                    dismissBtnText = context.getString(R.string.cancel),
-                                ),
-                            )
-                        }
-
-                        ECloudPendingRemoteOperation.k_ECloudPendingRemoteOperationAppSessionSuspended -> {
-                            // I don't know what this means, yet
-                            setMessageDialogState(
-                                MessageDialogState(
-                                    visible = true,
-                                    type = DialogType.APP_SESSION_SUSPENDED,
-                                    title = context.getString(R.string.sync_error_title),
-                                    message = context.getString(R.string.main_app_session_suspended),
-                                    dismissBtnText = context.getString(R.string.ok),
-                                ),
-                            )
-                        }
-
-                        ECloudPendingRemoteOperation.k_ECloudPendingRemoteOperationNone -> {
-                            // why are we here
-                            setMessageDialogState(
-                                MessageDialogState(
-                                    visible = true,
-                                    type = DialogType.PENDING_OPERATION_NONE,
-                                    title = context.getString(R.string.sync_error_title),
-                                    message = context.getString(R.string.main_pending_operation_none),
-                                    dismissBtnText = context.getString(R.string.ok),
-                                ),
-                            )
-                        }
-                    }
-                } else {
-                    val uploadInProgress = postSyncInfo.pendingRemoteOperations.firstOrNull {
-                        it.operation == ECloudPendingRemoteOperation.k_ECloudPendingRemoteOperationUploadInProgress
-                    }
-                    if (uploadInProgress != null) {
-                        val gameName = SteamService.getAppInfoOf(ContainerUtils.extractGameIdFromContainerId(appId))?.name ?: ""
-                        setMessageDialogState(
-                            MessageDialogState(
-                                visible = true,
-                                type = DialogType.PENDING_UPLOAD_IN_PROGRESS,
-                                title = context.getString(R.string.main_upload_in_progress_title),
-                                message = context.getString(
-                                    R.string.main_upload_in_progress_message,
-                                    gameName,
-                                    uploadInProgress.machineName,
-                                    Date(uploadInProgress.timeLastUpdated * 1000L).toString(),
-                                ),
-                                dismissBtnText = context.getString(R.string.ok),
-                            ),
-                        )
-                    } else {
-                        setMessageDialogState(
-                            MessageDialogState(
-                                visible = true,
-                                type = DialogType.MULTIPLE_PENDING_OPERATIONS,
-                                title = context.getString(R.string.sync_error_title),
-                                message = context.getString(R.string.main_multiple_pending_operations_message),
-                                confirmBtnText = context.getString(R.string.main_play_anyway),
-                                dismissBtnText = context.getString(R.string.cancel),
-                            ),
-                        )
-                    }
-                }
-            }
-
-            SyncResult.UpToDate,
-            SyncResult.Success,
-            -> onSuccess(context, appId)
-        }
+        onSuccess(context, appId)
     }
 }

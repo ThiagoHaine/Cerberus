@@ -29,8 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.lifecycleScope
 import app.gamenative.ui.component.LastInput
-import app.gamenative.html5.host.PAUSE_MEDIA_JS
-import app.gamenative.html5.host.RESUME_MEDIA_JS
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
@@ -39,15 +37,6 @@ import coil.request.CachePolicy
 import app.gamenative.BuildConfig
 import app.gamenative.PrefManager
 import app.gamenative.events.AndroidEvent
-import app.gamenative.mods.NexusAuthManager
-import app.gamenative.mods.NexusDownloadLinkInbox
-import app.gamenative.mods.NexusIntegrationStatus
-import app.gamenative.mods.NexusNxmSubmission
-import app.gamenative.mods.NexusPendingDownloadStore
-import app.gamenative.ui.screen.library.appscreen.BaseAppScreen
-import app.gamenative.service.SteamService
-import app.gamenative.service.gog.GOGService
-import app.gamenative.service.epic.EpicService
 import app.gamenative.ui.PluviaMain
 import app.gamenative.ui.trackAiDebug
 import app.gamenative.ui.enums.Orientation
@@ -55,7 +44,6 @@ import app.gamenative.ui.screen.support.SupportSession
 import app.gamenative.ui.util.LocalSnackbarHostController
 import app.gamenative.ui.util.SnackbarHostController
 import app.gamenative.utils.AnimatedPngDecoder
-import app.gamenative.data.GameSource
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.IconDecoder
@@ -63,17 +51,11 @@ import app.gamenative.utils.IntentLaunchManager
 import app.gamenative.utils.LauncherOrientation
 import app.gamenative.utils.LocaleHelper
 import app.gamenative.ui.util.SnackbarManager
-import com.posthog.PostHog
 import com.skydoves.landscapist.coil.LocalCoilImageLoader
 import com.winlator.core.AppUtils
 import com.winlator.inputcontrols.ControllerManager
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.util.EnumSet
 import kotlin.math.abs
 import okio.Path.Companion.toOkioPath
@@ -82,8 +64,6 @@ import timber.log.Timber
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     companion object {
-        private val nxmIntentMutex = Mutex()
-
         private var totalIndex = 0
 
         private var currentOrientationChangeValue: Int = 0
@@ -252,12 +232,6 @@ class MainActivity : ComponentActivity() {
         // Restore the orientation picked with the System menu rotate button.
         LauncherOrientation.applyStored(this)
 
-        // stale keepAlive from a prior crash/swipe — no container is actually running
-        if (SteamService.keepAlive && PluviaApp.xEnvironment == null && PluviaApp.activeWebView == null) {
-            Timber.w("onCreate: clearing stale keepAlive — no container running")
-            PluviaApp.shutdownEnvironment()
-        }
-
         // Apply immersive mode based on user preference
         applyImmersiveMode()
 
@@ -354,7 +328,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent.action == Intent.ACTION_VIEW &&
-            intent.data?.scheme.equals("gamenative", ignoreCase = true) &&
+            intent.data?.scheme.equals("cerberus", ignoreCase = true) &&
             intent.data?.host.equals("discord-linked", ignoreCase = true)
         ) {
             val token = intent.data?.getQueryParameter("token").orEmpty()
@@ -378,18 +352,6 @@ class MainActivity : ComponentActivity() {
             val conversationId = intent.getStringExtra(EXTRA_SUPPORT_CONVERSATION)
             setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
             if (!conversationId.isNullOrEmpty()) SupportSession.pendingConversationId.value = conversationId
-            return
-        }
-        if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme.equals("nxm", ignoreCase = true)) {
-            val rawNxmUrl = intent.dataString.orEmpty()
-            // Do not retain a signed NXM grant as the Activity's launch intent. Android can
-            // otherwise replay it after a configuration change or process recreation.
-            setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
-            lifecycleScope.launch {
-                withContext(NonCancellable) {
-                    nxmIntentMutex.withLock { handleNxmIntent(rawNxmUrl) }
-                }
-            }
             return
         }
         Timber.d("[IntentLaunch]: handleLaunchIntent called with action=${intent.action}, isNewIntent=$isNewIntent")
@@ -425,80 +387,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun handleNxmIntent(rawNxmUrl: String) {
-        if (!NexusIntegrationStatus.ONLINE_ACCESS_AVAILABLE) {
-            Timber.i("[NexusDownload]: Ignoring NXM callback while online Nexus access is disabled")
-            SnackbarManager.show(getString(R.string.nexus_integration_temporarily_unavailable))
-            return
-        }
-        if (!NexusAuthManager.hasStoredSession()) {
-            // A signed NXM grant is short lived and account-bound. Do not restore or consume
-            // it while disconnected: the user must reconnect and request a fresh grant.
-            Timber.i("[NexusDownload]: Ignoring NXM callback while the Nexus account is disconnected")
-            SnackbarManager.show(getString(R.string.nexus_oauth_sign_in_required))
-            return
-        }
-        val restoredDownloads = withContext(Dispatchers.IO) {
-            NexusPendingDownloadStore.restore(this@MainActivity)
-        }
-        restoredDownloads.forEach { NexusDownloadLinkInbox.expect(it) }
-        when (val submission = NexusDownloadLinkInbox.submitIntent(rawNxmUrl)) {
-            is NexusNxmSubmission.Expected -> {
-                BaseAppScreen.requestManageMods(submission.appId)
-                withContext(Dispatchers.IO) {
-                    NexusPendingDownloadStore.removeMatching(this@MainActivity, submission.reference)
-                }
-                Timber.i(
-                    "[NexusDownload]: Received expected NXM callback for %s/%d/%s",
-                    submission.reference.gameDomain,
-                    submission.reference.modId,
-                    submission.reference.fileId,
-                )
-                SnackbarManager.show(getString(R.string.nexus_nxm_callback_received))
-            }
-            is NexusNxmSubmission.BrowserFirst -> {
-                Timber.i(
-                    "[NexusDownload]: Routed browser-first NXM callback for %s/%d/%s",
-                    submission.reference.gameDomain,
-                    submission.reference.modId,
-                    submission.reference.fileId,
-                )
-            }
-            NexusNxmSubmission.Expired -> {
-                Timber.i("[NexusDownload]: Ignoring expired NXM callback")
-                SnackbarManager.show(getString(R.string.nexus_authorization_expired))
-            }
-            NexusNxmSubmission.NoActiveTarget -> {
-                Timber.i("[NexusDownload]: Browser-first NXM callback has no active target")
-                SnackbarManager.show(getString(R.string.nexus_nxm_no_active_target))
-            }
-            NexusNxmSubmission.AmbiguousTarget -> {
-                Timber.w("[NexusDownload]: Browser-first NXM callback has multiple active targets")
-                SnackbarManager.show(getString(R.string.nexus_nxm_ambiguous_target))
-            }
-            NexusNxmSubmission.DeliveryFailed -> {
-                Timber.w("[NexusDownload]: Could not deliver NXM callback to the active target")
-                SnackbarManager.show(getString(R.string.download_failed_try_again))
-            }
-            NexusNxmSubmission.Replayed,
-            NexusNxmSubmission.Malformed,
-            -> {
-                Timber.w("[NexusDownload]: Ignoring malformed, unsigned, or replayed NXM callback")
-                SnackbarManager.show(getString(R.string.nexus_invalid_nxm_callback))
-            }
-        }
-    }
-
     override fun onDestroy() {
         // emit before super so Compose DisposableEffects (which unregister
         // listeners during super.onDestroy's lifecycle transition) still fire
         if (!isChangingConfigurations) {
             PluviaApp.events.emit(AndroidEvent.ActivityDestroyed)
 
-            // if exit() didn't run (listener already unregistered, race, etc.)
-            // force-clear so the app isn't stuck on next launch
-            if (SteamService.keepAlive) {
-                Timber.w("onDestroy: keepAlive still set after ActivityDestroyed — forcing cleanup")
+            if (PluviaApp.xEnvironment != null) {
+                Timber.w("onDestroy: a container is still running — forcing cleanup")
                 PluviaApp.shutdownEnvironment()
             }
         }
@@ -515,38 +411,19 @@ class MainActivity : ComponentActivity() {
         PluviaApp.events.off<AndroidEvent.EndProcess, Unit>(onEndProcess)
 
         Timber.d(
-            "onDestroy - Index: %d, Connected: %b, Logged-In: %b, Changing-Config: %b",
+            "onDestroy - Index: %d, Changing-Config: %b",
             index,
-            SteamService.isConnected,
-            SteamService.isLoggedIn,
             isChangingConfigurations,
         )
-
-        if (SteamService.isConnected && !SteamService.isLoggedIn && !isChangingConfigurations && !SteamService.keepAlive) {
-            Timber.i("Stopping Steam Service")
-            SteamService.stop()
-        }
-
-        // A download or sync outlives the activity, as it does when the task is removed.
-        if (GOGService.isRunning && !isChangingConfigurations && !GOGService.hasActiveOperations()) {
-            Timber.i("Stopping GOG Service")
-            GOGService.stop()
-        }
-
-        if (EpicService.isRunning && !isChangingConfigurations && !EpicService.hasActiveOperations()) {
-            Timber.i("Stopping EpicService - app destroyed")
-            EpicService.stop()
-        }
     }
 
     private fun hasReadyGameLifecycleState(action: String): Boolean {
-        if (!SteamService.keepAlive) return false
-        if (!PluviaApp.hasValidSuspendPolicyState()) {
-            Timber.d("Skipping game %s because suspend policy state is not initialized", action)
+        if (PluviaApp.xEnvironment == null) {
+            Timber.d("Skipping game %s because xEnvironment is not ready", action)
             return false
         }
-        if (PluviaApp.xEnvironment == null && PluviaApp.activeWebView == null) {
-            Timber.d("Skipping game %s because xEnvironment is not ready", action)
+        if (!PluviaApp.hasValidSuspendPolicyState()) {
+            Timber.d("Skipping game %s because suspend policy state is not initialized", action)
             return false
         }
         return true
@@ -562,9 +439,6 @@ class MainActivity : ComponentActivity() {
         if (!desiredSystemUiVisible) {
             applyImmersiveMode()
         }
-
-        // disable auto-stop when returning to foreground
-        SteamService.autoStopWhenIdle = false
 
         // Resume game according to the active suspend policy.
         if (hasReadyGameLifecycleState("resume")) {
@@ -585,31 +459,9 @@ class MainActivity : ComponentActivity() {
                 }
                 else -> {
                     PluviaApp.xEnvironment?.onResume()
-                    // RESUME_MEDIA_JS needs live JS, so it MUST follow webView.onResume().
-                    PluviaApp.activeWebView?.let { webView ->
-                        runCatching { webView.onResume() }.onFailure { Timber.w(it, "webView.onResume failed") }
-                        webView.evaluateJavascript(RESUME_MEDIA_JS, null)
-                    }
                     Timber.d("Game resumed")
                 }
             }
-        }
-
-        // Restart GOG service if it went down
-        if (GOGService.hasStoredCredentials(this) && !GOGService.isRunning) {
-            Timber.i("GOG service was down on resume - restarting")
-            GOGService.start(this)
-        }
-
-        // Restart EpicService if it went down and user is authenticated
-        if (EpicService.hasStoredCredentials(this) &&
-            !EpicService.isRunning) {
-            Timber.i("EpicService was down on resume - restarting")
-            EpicService.start(this)
-        }
-
-        if (PrefManager.usageAnalyticsEnabled) {
-            PostHog.capture(event = "app_foregrounded")
         }
     }
 
@@ -628,12 +480,6 @@ class MainActivity : ComponentActivity() {
                 }
                 else -> {
                     PluviaApp.xEnvironment?.onPause()
-                    // suspend audio BEFORE freezing the renderer: webView.onPause() doesn't stop AudioContext/<audio>,
-                    // and once frozen evaluateJavascript can't run, so BGM would keep playing with the display off.
-                    PluviaApp.activeWebView?.let { webView ->
-                        webView.evaluateJavascript(PAUSE_MEDIA_JS, null)
-                        runCatching { webView.onPause() }.onFailure { Timber.w(it, "webView.onPause failed") }
-                    }
                     if (PluviaApp.isManualSuspendMode()) {
                         PluviaApp.isOverlayPaused = true
                         Timber.d("Game paused due to app backgrounded (manual resume required)")
@@ -644,7 +490,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (PrefManager.usageAnalyticsEnabled) {
-            PostHog.capture(event = "app_backgrounded")
         }
         super.onPause()
     }
@@ -664,8 +509,6 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         orientationSensorListener?.disable()
         orientationSensorListener = null
-        // enable auto-stop behavior if backgrounded
-        SteamService.autoStopWhenIdle = true
 
         // Library UI is no longer visible (e.g. a game is now in the foreground) —
         // drop the cover-art bitmap cache so its GPU memory is reclaimed for the game.
@@ -674,44 +517,7 @@ class MainActivity : ComponentActivity() {
             releaseImageCaches()
         }
 
-        Timber.d(
-            "onStop - Index: %d, Connected: %b, Logged-In: %b, Changing-Config: %b, Keep Alive: %b, Is Importing: %b",
-            index,
-            SteamService.isConnected,
-            SteamService.isLoggedIn,
-            isChangingConfigurations,
-            SteamService.keepAlive,
-            SteamService.isImporting,
-        )
-        // stop SteamService only if no downloads or sync are in progress
-        if (!isChangingConfigurations &&
-            SteamService.isConnected &&
-            !SteamService.hasActiveOperations() &&
-            !SteamService.isLoginInProgress &&
-            !SteamService.keepAlive &&
-            !SteamService.isImporting
-        ) {
-            Timber.i("Stopping SteamService - no active operations")
-            SteamService.stop()
-        }
-
-        // Stop GOGService if running and no downloads in progress
-        if (GOGService.isRunning && !isChangingConfigurations) {
-            if(!GOGService.hasActiveOperations()) {
-                Timber.i("Stopping GOG Service - no active operations")
-                GOGService.stop()
-            }
-        }
-
-        // Stop EpicService if running, unless there are active downloads or sync operations
-        if (EpicService.isRunning && !isChangingConfigurations) {
-            if (!EpicService.hasActiveOperations()) {
-                Timber.i("Stopping EpicService - no active operations")
-                EpicService.stop()
-            } else {
-                Timber.d("EpicService kept running - has active operations")
-            }
-        }
+        Timber.d("onStop - Index: %d, Changing-Config: %b", index, isChangingConfigurations)
     }
 
     // override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -736,7 +542,7 @@ class MainActivity : ComponentActivity() {
         //  Idealy, compose handles back presses automaticially in which we can override it in certain composables.
         //  Since LibraryScreen uses its own navigation system, this will need to be re-worked accordingly.
         if (!eventDispatched) {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK && SteamService.keepAlive) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && PluviaApp.xEnvironment != null) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     PluviaApp.events.emit(AndroidEvent.BackPressed)
                     eventDispatched = true

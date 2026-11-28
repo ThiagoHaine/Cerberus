@@ -47,19 +47,13 @@ import app.gamenative.data.LibraryItem
 import app.gamenative.data.StoreDetailsRepository
 import app.gamenative.data.withoutTitleOnlyDescription
 import app.gamenative.events.AndroidEvent
-import app.gamenative.mods.ModContainerResolver
-import app.gamenative.mods.NexusModManager
-import app.gamenative.html5.Html5OptInService
-import app.gamenative.html5.host.Html5Routing
 import app.gamenative.optimize.OptimizeController
 import app.gamenative.ui.component.dialog.CommunityConfigsDialog
 import app.gamenative.ui.component.dialog.CommunityHardwareScope
 import app.gamenative.ui.component.dialog.ContainerConfigDialog
-import app.gamenative.ui.component.dialog.Html5DialogOptions
 import app.gamenative.ui.component.dialog.ExportFilesDialog
 import app.gamenative.ui.component.dialog.ImportFilesDialog
 import app.gamenative.ui.component.dialog.LoadingDialog
-import app.gamenative.ui.component.dialog.NexusModsDialog
 import app.gamenative.ui.component.dialog.OptimizeDialog
 import app.gamenative.ui.component.dialog.SaveBackupRestoreDialog
 import app.gamenative.ui.component.dialog.dialogScrollKeys
@@ -91,7 +85,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import com.winlator.container.ContainerData
 import com.winlator.core.GPUInformation
-import com.posthog.PostHog
 import java.io.File
 import kotlin.text.Charsets
 import kotlinx.coroutines.CoroutineScope
@@ -676,7 +669,7 @@ abstract class BaseAppScreen {
         val gameId = getGameId(libraryItem)
         val gameSource = getGameSource(libraryItem).name
         val gameName = getGameName(context, libraryItem)
-        val uri = "gamenative://run?appid=$gameId&gamesource=$gameSource"
+        val uri = "cerberus://run?appid=$gameId&gamesource=$gameSource"
         val labelText = context.getString(R.string.app_name) + " $gameName"
         val clipboardManager = LocalClipboard.current
         val scope = rememberCoroutineScope()
@@ -718,8 +711,6 @@ abstract class BaseAppScreen {
         libraryItem: LibraryItem,
     ): AppMenuOption? {
         // optimize tunes the wine container from wine session samples; html5 runs never produce any.
-        val isHtml5 = Html5Routing.rememberIsHtml5App(context, libraryItem.appId)
-        if (isHtml5) return null
         return AppMenuOption(
             optionType = AppOptionMenuType.Optimize,
             onClick = { requestOptimize(libraryItem.appId) },
@@ -921,15 +912,7 @@ abstract class BaseAppScreen {
         libraryItem: LibraryItem,
         gameRootDir: File?,
     ) {
-        runCatching {
-            NexusModManager.deleteInstallsForApp(
-                context = context,
-                appId = libraryItem.appId,
-                gameRootDir = gameRootDir,
-            )
-        }.onFailure { error ->
-            Timber.w(error, "Failed to clean Nexus mods for app %s", libraryItem.appId)
-        }
+        Timber.d("Nexus mods are not available in this build for %s", libraryItem.appId)
     }
 
     /**
@@ -1067,45 +1050,8 @@ abstract class BaseAppScreen {
         val appId = libraryItem.appId
         val container = ContainerUtils.getOrCreateContainer(context, appId)
         val defaults = ContainerUtils.getDefaultContainerData().copy(drives = container.drives)
-        val isHtml5 = container.containerVariant
-            .equals(Container.CONTAINER_VARIANT_HTML5, ignoreCase = true)
-
-        if (!isHtml5) {
-            ContainerUtils.applyToContainer(context, appId, defaults)
-            SnackbarManager.show(context.getString(R.string.library_container_reset_success))
-            return
-        }
-
-        // the global default is never html5, so an html5 game keeps its variant or the reset flips it to wine.
-        val html5Defaults = defaults.copy(containerVariant = Container.CONTAINER_VARIANT_HTML5)
-        CoroutineScope(Dispatchers.IO).launch {
-            // re-run the install-time opt-in so reset yields a freshly fingerprinted WebViewContainer,
-            // before the wine container like applyGatedVariant.
-            val previous = ContainerUtils.loadWebViewContainerForAppId(appId)
-            runCatching {
-                if (Html5OptInService.optIn(context, appId, html5Defaults) == Html5OptInService.Result.Matched) {
-                    val slug = ContainerUtils.webViewContainerSlugForAppId(appId)
-                    val fresh = slug?.let { app.gamenative.runtime.WebViewContainer.load(it) }
-                    if (slug != null && fresh != null && previous != null) {
-                        app.gamenative.runtime.WebViewContainer.save(
-                            slug,
-                            Html5OptInService.keepLaunchState(previous, fresh),
-                        )
-                    }
-                }
-            }.onFailure {
-                Timber.tag("BaseAppScreen").w(it, "html5 reset optIn failed for $appId")
-            }
-
-            ContainerUtils.applyToContainer(context, appId, html5Defaults)
-            // the storage of a page that runs at its own origin belongs to the container.
-            runCatching { app.gamenative.html5.host.Html5PageProfiles.remove(context, appId) }
-                .onFailure { Timber.tag("BaseAppScreen").w(it, "html5 page profile reset failed for $appId") }
-            runCatching { app.gamenative.html5.host.Html5DefaultProfilePages.clear(context, appId, uninstall = false) }
-                .onFailure { Timber.tag("BaseAppScreen").w(it, "html5 default-profile page reset failed for $appId") }
-
-            SnackbarManager.show(context.getString(R.string.library_container_reset_success))
-        }
+        ContainerUtils.applyToContainer(context, appId, defaults)
+        SnackbarManager.show(context.getString(R.string.library_container_reset_success))
     }
 
     /**
@@ -1423,7 +1369,6 @@ abstract class BaseAppScreen {
         menuOptions.addAll(getSourceSpecificMenuOptions(context, libraryItem, onEditContainer, onBack, onClickPlay, isInstalled))
 
         if (isInstalled) {
-            menuOptions.add(getManageModsOption(context, libraryItem))
         }
 
         // Add config-related options (export/import) after source-specific options,
@@ -1717,9 +1662,8 @@ abstract class BaseAppScreen {
             uiScope.launch {
                 // html5 settings (inputMap, renderScale) live in the html5 sidecar, not the wine Container
                 containerData = withContext(Dispatchers.IO) {
-                    ContainerUtils.mergeHtml5SidecarFields(loadContainerData(context, libraryItem), libraryItem.appId)
+                    loadContainerData(context, libraryItem)
                 }
-                html5Available = withContext(Dispatchers.IO) { Html5OptInService.isWebViewCapable(libraryItem.appId) }
                 showConfigDialog = true
             }
         }
@@ -1994,17 +1938,6 @@ abstract class BaseAppScreen {
             {
                 val result = StorePageLauncher.launch(context, target)
                 if (PrefManager.usageAnalyticsEnabled) {
-                    PostHog.capture(
-                        event = "store_page_opened",
-                        properties = mapOf(
-                            "store" to target.source.name.lowercase(),
-                            "route" to when (result) {
-                                StorePageLaunchResult.NativeLaunched -> "native"
-                                StorePageLaunchResult.WebLaunched -> "web"
-                                is StorePageLaunchResult.Failed -> "failed"
-                            },
-                        ),
-                    )
                 }
                 when (result) {
                     StorePageLaunchResult.NativeLaunched,
@@ -2028,14 +1961,7 @@ abstract class BaseAppScreen {
         )
 
         // Get download info based on game source for progress tracking
-        val downloadInfo = when (libraryItem.gameSource) {
-            app.gamenative.data.GameSource.STEAM -> app.gamenative.service.SteamService.getAppDownloadInfo(displayInfo.gameId)
-            app.gamenative.data.GameSource.EPIC -> app.gamenative.service.epic.EpicService.getDownloadInfo(displayInfo.gameId)
-            app.gamenative.data.GameSource.GOG -> app.gamenative.service.gog.GOGService.getDownloadInfo(displayInfo.gameId.toString())
-            app.gamenative.data.GameSource.CUSTOM_GAME -> null // Custom games don't support downloads yet
-            app.gamenative.data.GameSource.AMAZON -> app.gamenative.service.amazon.AmazonService.getDownloadInfoByAppId(libraryItem.gameId)
-            else -> app.gamenative.service.store.StoreGames.downloadInfo(libraryItem.gameId)
-        }
+        val downloadInfo = null
 
         DisposableEffect(libraryItem.appId) {
             val dispose = observeGameState(
@@ -2072,11 +1998,6 @@ abstract class BaseAppScreen {
                 hasLeftoverInstall = hasLeftoverInstallState,
                 isUpdatePending = canShowUpdatePending(isInstalledState, isDownloadingState) &&
                     isUpdatePendingState,
-                html5SwitchHint = { modifier ->
-                    app.gamenative.html5.host.Html5SwitchHint(libraryItem.appId, isInstalledState, showConfigDialog, modifier) {
-                        loadContainerData(context, libraryItem)
-                    }
-                },
             ),
             downloadInfo = downloadInfo,
             immersiveMode = app.gamenative.ui.screen.library.ImmersiveModeUiState(
@@ -2197,22 +2118,6 @@ abstract class BaseAppScreen {
                     saveContainerConfig(context, libraryItem, it)
                     showConfigDialog = false
                 },
-                html5 = Html5DialogOptions(
-                    appId = libraryItem.appId,
-                    available = html5Available,
-                    onSave = { newConfig, onComplete ->
-                        // html5 has no per-language depot, so no store re-download on a language change.
-                        uiScope.launch {
-                            try {
-                                if (ContainerUtils.applyToContainerGated(context, libraryItem.appId, newConfig)) {
-                                    showConfigDialog = false
-                                }
-                            } finally {
-                                onComplete()
-                            }
-                        }
-                    },
-                ),
             )
         }
 
@@ -2312,7 +2217,7 @@ abstract class BaseAppScreen {
                 visible = true,
                 gameName = libraryItem.name,
                 gameRootDir = getInstallPath(context, libraryItem)?.let { File(it) },
-                winePrefix = ModContainerResolver.getWinePrefix(context, libraryItem.appId),
+                winePrefix = "",
                 onDismissRequest = {
                     clearImportFilesRequest(appId)
                 },
@@ -2324,21 +2229,9 @@ abstract class BaseAppScreen {
                 visible = true,
                 gameName = libraryItem.name,
                 gameRootDir = getInstallPath(context, libraryItem)?.let { File(it) },
-                winePrefix = ModContainerResolver.getWinePrefix(context, libraryItem.appId),
+                winePrefix = "",
                 onDismissRequest = {
                     clearExportFilesRequest(appId)
-                },
-            )
-        }
-
-        if (manageModsRequested) {
-            NexusModsDialog(
-                visible = true,
-                libraryItem = libraryItem,
-                gameRootDir = getInstallPath(context, libraryItem)?.let { File(it) },
-                winePrefix = ModContainerResolver.getWinePrefix(context, libraryItem.appId),
-                onDismissRequest = {
-                    clearManageModsRequest(appId)
                 },
             )
         }

@@ -8,7 +8,6 @@ import android.view.WindowManager
 import java.util.concurrent.Executors
 import app.gamenative.BuildConfig
 import app.gamenative.display.GameNativeDrm
-import app.gamenative.service.SteamService
 import com.winlator.container.Container
 import com.winlator.container.ContainerManager
 import com.winlator.core.FileUtils
@@ -144,8 +143,7 @@ object LsfgVkManager {
 
     /** Whether the user owns Lossless Scaling in their Steam library. */
     @JvmStatic
-    fun ownsLosslessScaling(): Boolean =
-        SteamService.getAppInfoOf(LOSSLESS_SCALING_APP_ID) != null
+    fun ownsLosslessScaling(): Boolean = false
 
     /** Get the DLL path inside the container, or null if the copy doesn't exist. */
     @JvmStatic
@@ -650,12 +648,8 @@ object LsfgVkManager {
      * @return File pointing to Lossless.dll if found, null otherwise
      */
     private fun findSteamDllDirect(): File? {
-        // Get app info to find the install directory name
-        val appInfo = SteamService.getAppInfoOf(LOSSLESS_SCALING_APP_ID)
-        val installDirName = appInfo?.installDir?.takeIf { it.isNotBlank() } ?: "Lossless Scaling"
-
-        // Search all possible Steam install paths
-        val searchPaths = SteamService.allInstallPaths
+        val installDirName = "Lossless Scaling"
+        val searchPaths = emptyList<String>()
 
         for (basePath in searchPaths) {
             val appDir = File(basePath, installDirName)

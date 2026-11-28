@@ -2,7 +2,6 @@ package app.gamenative.optimize
 
 import app.gamenative.BuildConfig
 import app.gamenative.PrefManager
-import com.posthog.PostHog
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -139,20 +138,6 @@ object OptimizeEvents {
         try {
             if (!PrefManager.usageAnalyticsEnabled) return
             val game = event.optJSONObject("game")
-            PostHog.capture(
-                event = "optimize_$name",
-                properties = buildMap<String, Any> {
-                    game?.optStringOrNull("store")?.let { put("game_store", it) }
-                    game?.optStringOrNull("name")?.let { put("game_name", it) }
-                    event.optStringOrNull("profile")?.let { put("profile", it) }
-                    event.optStringOrNull("class")?.let { put("verdict_class", it) }
-                    event.optStringOrNull("card_kind")?.let { put("card_kind", it) }
-                    event.optStringOrNull("rung_id")?.let { put("rung_id", it) }
-                    event.optStringOrNull("rules_version")?.let { put("rules_version", it) }
-                    if (event.optBoolean("unverified", false)) put("unverified", true)
-                    MIRRORED_EXTRA.forEach { key -> event.opt(key)?.takeIf { it != JSONObject.NULL }?.let { put(key, it) } }
-                },
-            )
         } catch (e: Exception) {
             Timber.tag("Optimize").w(e, "Mirroring $name to PostHog failed")
         }

@@ -9,38 +9,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavController
-import app.gamenative.db.dao.AmazonGameDao
-import app.gamenative.db.dao.AppInfoDao
-import app.gamenative.db.dao.EpicGameDao
-import app.gamenative.db.dao.GOGGameDao
 import app.gamenative.display.GamescopeCommandQueue
 import app.gamenative.events.EventDispatcher
-import app.gamenative.mods.NexusAuthManager
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.DownloadService
-import app.gamenative.service.SteamService
 import app.gamenative.shadercache.FossilizeManager
-import app.gamenative.sync.FrontendSyncManager
 import app.gamenative.ui.screen.xserver.RadialMenuCoordinator
 import app.gamenative.utils.AppExitRecorder
 import app.gamenative.utils.ContainerMigrator
 import app.gamenative.utils.DebugReportUtils
 import app.gamenative.utils.DeviceInfo
 import app.gamenative.utils.IntentLaunchManager
-import app.gamenative.utils.PlayIntegrity
 import app.gamenative.utils.downloader.ContainerFilesDownloader
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import com.google.android.play.core.splitcompat.SplitCompatApplication
-import com.posthog.PersonProfiles
 
 // Add PostHog imports
 import app.gamenative.billing.PlayBilling
-import com.posthog.android.PostHogAndroid
-import com.posthog.PostHogPropertiesSanitizer
-import com.posthog.android.PostHogAndroidConfig
 import com.winlator.container.Container
 import com.winlator.inputcontrols.InputControlsManager
 import com.winlator.widget.InputControlsView
@@ -60,11 +48,6 @@ typealias NavChangedListener = NavController.OnDestinationChangedListener
 
 @HiltAndroidApp
 class PluviaApp : SplitCompatApplication() {
-
-    @Inject lateinit var gogGameDao: GOGGameDao
-    @Inject lateinit var amazonGameDao: AmazonGameDao
-    @Inject lateinit var appInfoDao: AppInfoDao
-    @Inject lateinit var epicGameDao: EpicGameDao
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -89,7 +72,6 @@ class PluviaApp : SplitCompatApplication() {
         }
 
         NetworkMonitor.init(this)
-        app.gamenative.service.store.StoreGames.attach(this)
 
         // Init our custom crash handler.
         CrashHandler.initialize(this)
@@ -110,15 +92,8 @@ class PluviaApp : SplitCompatApplication() {
         app.gamenative.theme.ThemeManager.init(this) { spec -> app.gamenative.ui.theme.preloadThemeFont(spec.fontFile) }
         app.gamenative.theme.sound.SoundPackManager.init(this)
         PlayBilling.init(this)
-        NexusAuthManager.initialize(this)
-        FrontendSyncManager.init(this)
-
-        // Initialize GOGConstants
-        app.gamenative.service.gog.GOGConstants.init(this)
 
         DownloadService.populateDownloadService(this)
-
-        migrateGogAmazonPaths()
 
         appScope.launch {
             ContainerMigrator.migrateLegacyContainersIfNeeded(
@@ -139,7 +114,7 @@ class PluviaApp : SplitCompatApplication() {
 
         if (PrefManager.sharedShaderCache && Build.FINGERPRINT != "robolectric") {
             appScope.launch {
-                FossilizeManager.checkPoolsAtStart(applicationContext, appInfoDao, gogGameDao, epicGameDao, amazonGameDao)
+                FossilizeManager.checkPoolsAtStart(applicationContext)
             }
         }
 
@@ -151,114 +126,13 @@ class PluviaApp : SplitCompatApplication() {
             Timber.e(e, "[PluviaApp]: Failed to clear temporary config overrides")
         }
 
-        // Initialize PostHog Analytics
-        val postHogConfig = PostHogAndroidConfig(
-            apiKey = BuildConfig.POSTHOG_API_KEY,
-            host = BuildConfig.POSTHOG_HOST,
-        ).apply {
-            /* turn every event into an identified one */
-            personProfiles = PersonProfiles.ALWAYS
-            propertiesSanitizer = PostHogPropertiesSanitizer { properties ->
-                // SDK deep-link capture copies every query parameter (OAuth code, relay token,
-                // nxm key) into its own property. Our own events only carry https urls, so a
-                // non-http url marks a deep link: keep where it pointed, drop the parameters.
-                val uri = (properties["url"] as? String)?.let(android.net.Uri::parse)
-                val scheme = uri?.scheme
-                if (uri == null || scheme == null || scheme == "http" || scheme == "https") {
-                    return@PostHogPropertiesSanitizer properties
-                }
-                val trimmed = buildString {
-                    append(scheme).append("://").append(uri.host.orEmpty())
-                    if (scheme != "content") append(uri.path.orEmpty())
-                }
-                properties.filterKeys { it.startsWith("$") }.toMutableMap().apply { put("url", trimmed) }
-            }
-        }
-        PostHogAndroid.setup(this, postHogConfig)
-        com.posthog.PostHog.register("build_flavor", BuildConfig.FLAVOR)
         DeviceInfo.registerSuperProperties(this)
         Thread({ DeviceInfo.registerGpuSuperProperties(applicationContext) }, "device-info").apply { isDaemon = true }.start()
-
-        if (PrefManager.usageAnalyticsEnabled) {
-            com.posthog.PostHog.capture(
-                event = "\$set",
-                properties = mapOf(
-                    "\$set" to mapOf("recommendation_enabled" to PrefManager.showRecommendations),
-                ),
-            )
-        }
-
-        PlayIntegrity.warmUp(this)
 
         Thread {
             PowerManager.initialize(this)
             DeviceInfo.registerPowerSuperProperties()
         }.start()
-    }
-
-    /**
-     * One-time migration: moves GOG/Amazon game directories from
-     * {filesDir}/ to {dataDir}/ to match Steam/Epic, and updates DB paths.
-     */
-    private fun migrateGogAmazonPaths() {
-        if (PrefManager.gogAmazonPathMigrated) return
-
-        val dataDir = dataDir.path
-        val filesDir = filesDir.absolutePath
-        Timber.i("[Migration] Migrating GOG/Amazon install paths from $filesDir to $dataDir")
-
-        val migrations = listOf(
-            File(filesDir, "GOG") to File(dataDir, "GOG"),
-            File(filesDir, "Amazon") to File(dataDir, "Amazon"),
-        )
-
-        for ((oldDir, newDir) in migrations) {
-            if (!oldDir.exists()) continue
-            if (newDir.exists()) {
-                Timber.w("[Migration] Target already exists, skipping rename: ${newDir.path}")
-                continue
-            }
-            val renamed = oldDir.renameTo(newDir)
-            if (renamed) {
-                Timber.i("[Migration] Renamed ${oldDir.path} -> ${newDir.path}")
-            } else {
-                Timber.w("[Migration] Failed to rename ${oldDir.path} -> ${newDir.path}")
-            }
-        }
-
-        val oldPrefix = "$filesDir/"
-        val newPrefix = "$dataDir/"
-
-        runBlocking(Dispatchers.IO) {
-            try {
-                val gogGames = gogGameDao.getAllAsList()
-                for (game in gogGames) {
-                    if (game.installPath.isNotEmpty() && game.installPath.contains(oldPrefix)) {
-                        val updated = game.copy(installPath = game.installPath.replace(oldPrefix, newPrefix))
-                        gogGameDao.update(updated)
-                    }
-                }
-                Timber.i("[Migration] Updated ${gogGames.count { it.installPath.contains(oldPrefix) }} GOG install paths")
-            } catch (e: Exception) {
-                Timber.e(e, "[Migration] Failed to update GOG DB paths")
-            }
-
-            try {
-                val amazonGames = amazonGameDao.getAllAsList()
-                for (game in amazonGames) {
-                    if (game.installPath.isNotEmpty() && game.installPath.contains(oldPrefix)) {
-                        val newPath = game.installPath.replace(oldPrefix, newPrefix)
-                        amazonGameDao.markAsInstalled(game.productId, newPath, game.installSize, game.versionId)
-                    }
-                }
-                Timber.i("[Migration] Updated ${amazonGames.count { it.installPath.contains(oldPrefix) }} Amazon install paths")
-            } catch (e: Exception) {
-                Timber.e(e, "[Migration] Failed to update Amazon DB paths")
-            }
-        }
-
-        PrefManager.gogAmazonPathMigrated = true
-        Timber.i("[Migration] GOG/Amazon path migration complete")
     }
 
     companion object {
@@ -277,7 +151,6 @@ class PluviaApp : SplitCompatApplication() {
         var touchpadView: TouchpadView? = null
         var radialMenuCoordinator: RadialMenuCoordinator? = null
         var achievementWatcher: app.gamenative.service.AchievementWatcher? = null
-        var steamHostAchievementPoller: app.gamenative.service.SteamHostAchievementPoller? = null
 
         // html5 counterpart of xEnvironment. owned by WebViewScreen (set on attach, cleared on dispose).
         var activeWebView: android.webkit.WebView? = null
@@ -311,10 +184,6 @@ class PluviaApp : SplitCompatApplication() {
             // per-step catch so one failing teardown doesn't prevent the rest from running
             runCatching { achievementWatcher?.stop() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: achievementWatcher.stop") }
-            runCatching { steamHostAchievementPoller?.stop() }
-                .onFailure { Timber.e(it, "shutdownEnvironment: steamHostAchievementPoller.stop") }
-            runCatching { SteamService.clearCachedAchievements() }
-                .onFailure { Timber.e(it, "shutdownEnvironment: clearCachedAchievements") }
             runCatching { touchpadView?.releasePointerCapture() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: releasePointerCapture") }
             runCatching { radialMenuCoordinator?.detach() }
@@ -331,14 +200,8 @@ class PluviaApp : SplitCompatApplication() {
             touchpadView = null
             radialMenuCoordinator = null
             achievementWatcher = null
-            steamHostAchievementPoller = null
-            // MainActivity's stale-keepAlive guard needs BOTH xEnvironment and activeWebView null;
-            // leaving this set wedges keepAlive on the next same-process launch.
             activeWebView = null
             ActiveGameRegistry.clear()
-            SteamService.clearSuspendedGameState()
-            SteamService.keepAlive = false
-            SteamService.clearPlayingConflict()
             clearActiveSuspendState()
         }
 

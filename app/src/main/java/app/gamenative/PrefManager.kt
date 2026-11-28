@@ -17,7 +17,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.gamenative.data.EulaInfo
 import app.gamenative.data.GameSource
-import app.gamenative.data.SteamApp
 import app.gamenative.data.filterForCountry
 import app.gamenative.display.GamescopeSettings
 import app.gamenative.powercontrol.autotuning.DeviceGate
@@ -31,7 +30,6 @@ import com.materialkolor.PaletteStyle
 import com.winlator.box86_64.Box86_64Preset
 import com.winlator.container.Container
 import com.winlator.core.DefaultVersion
-import `in`.dragonbra.javasteam.enums.EPersonaState
 import java.io.IOException
 import java.util.EnumSet
 import java.util.concurrent.Executors
@@ -115,7 +113,6 @@ object PrefManager {
                 pref.remove(ACCESS_TOKEN_ENC)
                 pref.remove(REFRESH_TOKEN_ENC)
                 pref.remove(CLIENT_ID)
-                pref.remove(PERSONA_STATE)
                 pref.remove(STEAM_USER_ACCOUNT_ID)
                 pref.remove(STEAM_USER_STEAM_ID_64)
                 pref.remove(STEAM_USER_AVATAR_HASH)
@@ -1143,19 +1140,6 @@ object PrefManager {
             setPref(LIBRARY_TAB_PREFERENCES, LibraryTab.serializeVisibleTabs(normalized))
         }
 
-    /**
-     * Get or Set the last known Persona State. See [EPersonaState]
-     */
-    private val PERSONA_STATE = intPreferencesKey("persona_state")
-    var personaState: EPersonaState
-        get() {
-            val value = getPref(PERSONA_STATE, EPersonaState.Online.code())
-            return EPersonaState.from(value)
-        }
-        set(value) {
-            setPref(PERSONA_STATE, value.code())
-        }
-
     private val STEAM_USER_ACCOUNT_ID = intPreferencesKey("steam_user_account_id")
     var steamUserAccountId: Int
         get() = getPref(STEAM_USER_ACCOUNT_ID, 0)
@@ -1869,14 +1853,6 @@ object PrefManager {
                 emptySet()
             }
         }
-
-    fun getPendingSteamEulas(app: SteamApp): List<EulaInfo> {
-        if (app.eulas.isEmpty()) return emptyList()
-        val accepted = acceptedSteamEulas
-        return app.eulas
-            .filterForCountry(steamIpCountryCode)
-            .filter { it.acceptanceKey !in accepted }
-    }
 
     fun markSteamEulasAccepted(eulas: List<EulaInfo>) {
         if (eulas.isEmpty()) return

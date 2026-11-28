@@ -1,9 +1,9 @@
 package app.gamenative.utils
+import app.gamenative.service.RuntimeDownloads
 
 import android.content.Context
 import android.net.Uri
 import app.gamenative.R
-import app.gamenative.service.SteamService
 import com.winlator.contents.AdrenotoolsManager
 import com.winlator.contents.ContentProfile
 import com.winlator.contents.ContentsManager
@@ -28,7 +28,7 @@ object ManifestInstaller {
         var destFile: File? = null
         try {
             destFile = File(context.cacheDir, entry.url.substringAfterLast("/"))
-            SteamService.fetchFile(entry.url, destFile, onProgress)
+            RuntimeDownloads.fetchFile(entry.url, destFile, onProgress)
             val uri = Uri.fromFile(destFile)
             val name = AdrenotoolsManager(context).installDriver(uri)
             if (name.isEmpty()) {
@@ -91,7 +91,7 @@ object ManifestInstaller {
             val cacheDir = File(context.filesDir, "assets/dxwrapper")
             cacheDir.mkdirs()
             val dest = File(cacheDir, entry.url.substringAfterLast("/"))
-            SteamService.fetchFile(entry.url, dest, onProgress)
+            RuntimeDownloads.fetchFile(entry.url, dest, onProgress)
             if (!dest.exists() || dest.length() == 0L) {
                 dest.delete()
                 return@withContext ManifestInstallResult(
@@ -124,7 +124,7 @@ object ManifestInstaller {
         var destFile: File? = null
         try {
             destFile = File(context.cacheDir, entry.url.substringAfterLast("/"))
-            SteamService.fetchFile(entry.url, destFile, onProgress)
+            RuntimeDownloads.fetchFile(entry.url, destFile, onProgress)
             val uri = Uri.fromFile(destFile)
             val mgr = ContentsManager(context)
 

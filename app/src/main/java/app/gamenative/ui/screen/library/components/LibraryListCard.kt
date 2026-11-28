@@ -48,7 +48,6 @@ import app.gamenative.data.GameCompatibilityStatus
 import app.gamenative.data.CommunityCompatibilitySummary
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
-import app.gamenative.service.SteamService
 import app.gamenative.ui.component.CompatibilityBadge
 import app.gamenative.ui.component.CommunityCompatibilityBadge
 import app.gamenative.ui.component.GameStatsRow
@@ -285,43 +284,11 @@ private fun InstallStatusBadge(
     appInfo: LibraryItem,
     isRefreshing: Boolean,
 ) {
-    val isSteam = appInfo.gameSource == GameSource.STEAM
-    val downloadInfo = remember(appInfo.appId) {
-        if (isSteam) SteamService.getAppDownloadInfo(appInfo.gameId) else null
-    }
-    var downloadProgress by remember(downloadInfo) {
-        mutableFloatStateOf(downloadInfo?.getProgress() ?: 0f)
-    }
-    val isDownloading = downloadInfo != null && downloadProgress < 1f
-    var isInstalled by remember(appInfo.appId) {
-        mutableStateOf(
-            if (isSteam) {
-                SteamService.isAppInstalled(appInfo.gameId)
-            } else {
-                true // Custom Games always installed
-            },
-        )
-    }
-
-    LaunchedEffect(isRefreshing) {
-        if (!isRefreshing && isSteam) {
-            isInstalled = SteamService.isAppInstalled(appInfo.gameId)
-        }
-    }
-
-    DisposableEffect(downloadInfo) {
-        val onProgress: (Float) -> Unit = { downloadProgress = it }
-        downloadInfo?.addProgressListener(onProgress)
-        onDispose { downloadInfo?.removeProgressListener(onProgress) }
-    }
-
+    val isCustom = appInfo.gameSource == GameSource.CUSTOM_GAME
+    val isInstalled = isCustom || appInfo.isInstalled
     val (text, color) = when {
-        !isSteam -> stringResource(R.string.library_status_ready) to MaterialTheme.colorScheme.tertiary
-
-        isDownloading -> "${(downloadProgress * 100).toInt()}%" to MaterialTheme.colorScheme.primary
-
+        isCustom -> stringResource(R.string.library_status_ready) to MaterialTheme.colorScheme.tertiary
         isInstalled -> stringResource(R.string.library_installed) to MaterialTheme.colorScheme.tertiary
-
         else -> stringResource(R.string.library_not_installed) to MaterialTheme.colorScheme.onSurfaceVariant.copy(
             alpha = 0.6f,
         )

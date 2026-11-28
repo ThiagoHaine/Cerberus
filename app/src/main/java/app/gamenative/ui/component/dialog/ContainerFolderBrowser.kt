@@ -54,9 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
-import app.gamenative.data.ModTargetRoot
-import app.gamenative.mods.ModTargetResolver
-import app.gamenative.mods.ResolvedModTargetRoot
 import app.gamenative.ui.component.NoExtractOutlinedTextField
 import app.gamenative.ui.component.RingButton
 import app.gamenative.ui.component.RingTextButton
@@ -73,29 +70,50 @@ import timber.log.Timber
 
 private data class FolderListing(val folders: List<File>, val files: List<Pair<File, Long>>)
 
-private val BROWSABLE_ROOTS = listOf(
-    ModTargetRoot.GAME_DIR,
-    ModTargetRoot.WINE_C,
-    ModTargetRoot.DOCUMENTS,
-    ModTargetRoot.MY_GAMES,
-    ModTargetRoot.APPDATA_ROAMING,
-    ModTargetRoot.APPDATA_LOCAL,
-)
-
-private fun buildContainerRoots(gameRootDir: File?, winePrefix: String): List<ResolvedModTargetRoot> {
-    val resolved = runCatching { ModTargetResolver.roots(gameRootDir, winePrefix) }
-        .onFailure { Timber.w(it, "Failed to resolve container roots for %s", winePrefix) }
-        .getOrElse { runCatching { ModTargetResolver.roots(gameRootDir, "") }.getOrDefault(emptyList()) }
-    return resolved
-        .filter { it.type in BROWSABLE_ROOTS && it.dir.isDirectory }
-        .sortedBy { BROWSABLE_ROOTS.indexOf(it.type) }
+internal enum class BrowserRootType {
+    GAME_DIR,
+    WINE_C,
+    DOCUMENTS,
+    MY_GAMES,
+    APPDATA_ROAMING,
+    APPDATA_LOCAL,
 }
 
-private fun iconFor(type: ModTargetRoot): ImageVector = when (type) {
-    ModTargetRoot.GAME_DIR -> Icons.Default.SportsEsports
-    ModTargetRoot.WINE_C -> Icons.Default.Storage
-    ModTargetRoot.DOCUMENTS -> Icons.Default.Description
-    ModTargetRoot.MY_GAMES -> Icons.Default.VideogameAsset
+internal data class BrowserRoot(
+    val type: BrowserRootType,
+    val label: String,
+    val dir: File,
+)
+
+private fun wineUserHome(winePrefix: String): File {
+    val users = File(winePrefix, "drive_c/users")
+    return users.listFiles()
+        ?.firstOrNull { it.isDirectory && !it.name.equals("Public", ignoreCase = true) }
+        ?: File(users, "xuser")
+}
+
+private fun buildContainerRoots(gameRootDir: File?, winePrefix: String): List<BrowserRoot> {
+    val result = mutableListOf<BrowserRoot>()
+    if (gameRootDir?.isDirectory == true) {
+        result += BrowserRoot(BrowserRootType.GAME_DIR, "Game Directory", gameRootDir)
+    }
+    val driveC = File(winePrefix, "drive_c")
+    if (winePrefix.isNotBlank() && driveC.isDirectory) {
+        val userHome = wineUserHome(winePrefix)
+        result += BrowserRoot(BrowserRootType.WINE_C, "C: Drive", driveC)
+        result += BrowserRoot(BrowserRootType.DOCUMENTS, "My Documents", File(userHome, "Documents"))
+        result += BrowserRoot(BrowserRootType.MY_GAMES, "My Games", File(userHome, "Documents/My Games"))
+        result += BrowserRoot(BrowserRootType.APPDATA_ROAMING, "AppData / Roaming", File(userHome, "AppData/Roaming"))
+        result += BrowserRoot(BrowserRootType.APPDATA_LOCAL, "AppData / Local", File(userHome, "AppData/Local"))
+    }
+    return result.filter { it.dir.isDirectory }
+}
+
+private fun iconFor(type: BrowserRootType): ImageVector = when (type) {
+    BrowserRootType.GAME_DIR -> Icons.Default.SportsEsports
+    BrowserRootType.WINE_C -> Icons.Default.Storage
+    BrowserRootType.DOCUMENTS -> Icons.Default.Description
+    BrowserRootType.MY_GAMES -> Icons.Default.VideogameAsset
     else -> Icons.Default.Settings
 }
 
@@ -131,12 +149,12 @@ internal class ContainerFolderBrowserState(
         private set
     var roots by mutableStateOf(buildContainerRoots(gameRootDir, winePrefix))
         private set
-    var selectedRoot by mutableStateOf<ResolvedModTargetRoot?>(null)
+    var selectedRoot by mutableStateOf<BrowserRoot?>(null)
     var currentDir by mutableStateOf<File?>(null)
     var showNewFolder by mutableStateOf(false)
     var newFolderName by mutableStateOf("")
 
-    val root: ResolvedModTargetRoot?
+    val root: BrowserRoot?
         get() = roots.firstOrNull { it.dir == selectedRoot?.dir } ?: roots.firstOrNull()
 
     val folder: File?
@@ -157,7 +175,7 @@ internal class ContainerFolderBrowserState(
             return "C:\\" + relativeWindowsPath(driveC, dir)
         }
         if (gameRootDir != null && ContainerFileImporter.ensureInside(gameRootDir, dir)) {
-            val gameLabel = roots.firstOrNull { it.type == ModTargetRoot.GAME_DIR }?.label ?: gameRootDir.name
+            val gameLabel = roots.firstOrNull { it.type == BrowserRootType.GAME_DIR }?.label ?: gameRootDir.name
             val relative = relativeWindowsPath(gameRootDir, dir)
             return if (relative.isEmpty()) gameLabel else "$gameLabel\\$relative"
         }
@@ -509,7 +527,7 @@ internal fun ContainerFolderBrowser(
 
 @Composable
 private fun ContainerRootCard(
-    root: ResolvedModTargetRoot,
+    root: BrowserRoot,
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,

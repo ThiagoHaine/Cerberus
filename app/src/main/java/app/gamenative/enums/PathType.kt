@@ -1,7 +1,6 @@
 package app.gamenative.enums
 
 import android.content.Context
-import app.gamenative.service.SteamService
 import com.winlator.container.Container
 import com.winlator.xenvironment.ImageFs
 import java.nio.file.Paths
@@ -32,7 +31,13 @@ enum class PathType {
     fun toAbsPath(container: Container, appId: Int, accountId: Long): String {
         val root = container.rootDir.absolutePath
         val path = when (this) {
-            GameInstall -> SteamService.getAppDirPath(appId)
+            GameInstall -> {
+                var found = ""
+                for (drive in Container.drivesIterator(container.drives)) {
+                    if (drive[0] == "A") found = drive[1]
+                }
+                found
+            }
             SteamUserData -> Paths.get(
                 root,
                 ".wine/drive_c/Program Files (x86)/Steam/userdata/$accountId/$appId/remote",
@@ -79,7 +84,7 @@ enum class PathType {
             ).toString()
             else -> {
                 Timber.e("Did not recognize or unsupported path type $this")
-                SteamService.getAppDirPath(appId)
+                ""
             }
         }
         return if (!path.endsWith("/")) "$path/" else path

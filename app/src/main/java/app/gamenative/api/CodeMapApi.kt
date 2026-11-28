@@ -1,6 +1,5 @@
 package app.gamenative.api
 
-import app.gamenative.utils.PlayIntegrity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -25,14 +24,9 @@ object CodeMapApi {
             .addFormDataPart("map", "map.bin.gz", gzMap.asRequestBody("application/gzip".toMediaType()))
             .build()
 
-        val integrityToken = runBlocking(Dispatchers.IO) { PlayIntegrity.requestToken(metaString.toByteArray()) }
-
         val builder = Request.Builder()
             .url("${GameNativeApi.BASE_URL}/api/code-maps")
             .post(body)
-        if (integrityToken != null) {
-            builder.header("X-Integrity-Token", integrityToken)
-        }
         runBlocking(Dispatchers.IO) { AccountApi.currentAccessTokenOrNull() }?.let {
             builder.header("Authorization", "Bearer $it")
         }

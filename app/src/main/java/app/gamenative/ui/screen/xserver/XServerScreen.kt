@@ -1,7 +1,5 @@
 package app.gamenative.ui.screen.xserver
 
-import app.gamenative.service.store.StoreGames
-import app.gamenative.service.store.StoreLaunch
 import android.app.Activity
 import android.content.Context
 import android.database.ContentObserver
@@ -98,7 +96,6 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
-import app.gamenative.SteamBootstrap
 import app.gamenative.data.GameSource
 import app.gamenative.data.GyroSettings
 import app.gamenative.gamefixes.GameFixesRegistry
@@ -108,7 +105,6 @@ import app.gamenative.data.LaunchInfo
 import app.gamenative.filedetect.GameFileDetection
 import app.gamenative.data.LibraryItem
 import app.gamenative.data.ShooterModeConfig
-import app.gamenative.data.SteamApp
 import app.gamenative.display.GameNativeDrm
 import app.gamenative.display.GamescopeCommandQueue
 import app.gamenative.display.GamescopeServerComponent
@@ -124,23 +120,10 @@ import app.gamenative.powercontrol.ContainerAffinity
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.powercontrol.metrics.SessionPerfSampler
 import app.gamenative.service.AchievementWatcher
-import app.gamenative.service.SteamHostAchievementPoller
-import app.gamenative.service.SteamService
-import app.gamenative.service.ea.EaLaunchSupport
-import app.gamenative.service.epic.EpicConstants
-import app.gamenative.service.rockstar.RockstarHelperDeployment
-import app.gamenative.service.rockstar.RockstarLaunchSupport
-import app.gamenative.service.ubisoft.UbisoftHelperDeployment
-import app.gamenative.service.ubisoft.UbisoftLaunchSupport
-import app.gamenative.service.epic.EpicOverlayManager
-import app.gamenative.service.epic.EpicService
-import app.gamenative.service.gog.GOGService
-import app.gamenative.service.gog.GogGalaxyService
 import app.gamenative.ui.component.LsfgQuickMenuState
 import app.gamenative.ui.component.PerformanceQuickMenuState
 import app.gamenative.ui.component.QuickMenu
 import app.gamenative.ui.component.QuickMenuAction
-import app.gamenative.ui.component.SteamInviteState
 import app.gamenative.ui.component.dialog.MessageDialog
 import app.gamenative.ui.component.dialog.ScConfigManagerDialog
 import app.gamenative.ui.component.dialog.ScOverlayEditorDialog
@@ -174,28 +157,23 @@ import app.gamenative.utils.WindowActivity
 import app.gamenative.utils.PerfSampler
 import app.gamenative.utils.GameCompatibilityService
 import app.gamenative.utils.SessionReport
-import app.gamenative.utils.launchdependencies.BionicSteamAssetsDependency
 import app.gamenative.utils.downloader.DXWrapperDownloader
 import app.gamenative.utils.downloader.GraphicsDriverDownloader
 import app.gamenative.utils.PreInstallSteps
 import app.gamenative.utils.SteamHostAuth
-import app.gamenative.utils.SteamInstallScriptRegistry
 import app.gamenative.utils.RedistComponents
 import app.gamenative.utils.RedistInstallerExtractor
 import app.gamenative.utils.WinComponentInstall
 import app.gamenative.utils.BrightnessManager
-import app.gamenative.utils.SteamTokenLogin
 import app.gamenative.enums.Marker
 import app.gamenative.utils.MarkerUtils
 import app.gamenative.utils.OpenALRedist
 import app.gamenative.utils.OptimizeState
 import app.gamenative.utils.PhysXLayout
-import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.WineMono
 import app.gamenative.utils.WineMsiCache
 import app.gamenative.utils.downloader.WinComponentDownloader
 import app.gamenative.utils.WineProcessSnapshotHelper
-import com.posthog.PostHog
 import com.winlator.alsaserver.ALSAClient
 import com.winlator.container.Container
 import com.winlator.container.ContainerFiles
@@ -353,7 +331,6 @@ internal fun detectRefreshRateHz(context: Context, attachedView: View?): Int {
         ?.coerceAtLeast(5)
         ?: DEFAULT_FPS_LIMITER_MAX_HZ
 }
-
 
 /** Re-reports the panel's active refresh rate to the daemon while a session runs. */
 private var panelRefreshListener: Pair<DisplayManager, DisplayManager.DisplayListener>? = null
@@ -525,8 +502,7 @@ private fun ubisoftWorkDir(launchInfo: LaunchInfo?, exePath: String, gameRootWin
 }
 
 /** Bionic Steam starts the stand-in only when preLaunchApp staged its stub. */
-private fun usesUbisoftStandIn(appDir: File): Boolean =
-    UbisoftLaunchSupport.isUbisoftTitle(appDir) && UbisoftHelperDeployment.isDeployed(appDir)
+private fun usesUbisoftStandIn(appDir: File): Boolean = false
 
 private fun buildEssentialProcessAllowlist(realSteam: Boolean): Set<String> {
     val essentialServices = WineUtils.getEssentialServiceNames()
@@ -675,13 +651,7 @@ fun XServerScreen(
     // var pointerEventListener by remember { mutableStateOf<Callback<MotionEvent>?>(null) }
 
     val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-    val appLaunchInfo = SteamService.getAppInfoOf(gameId)?.let { appInfo ->
-        SteamService.getWindowsLaunchInfos(gameId).firstOrNull()
-    }
-
-    var currentAppInfo = SteamService.getAppInfoOf(gameId)
-
-
+    val appLaunchInfo: LaunchInfo? = null
 
     val sc = remember { app.gamenative.steamcontroller.ScSessionState() }
     val keyboardEscMenuHandler = remember(scope) { KeyboardEscMenuHandler(scope) }
@@ -837,7 +807,6 @@ fun XServerScreen(
 
     fun effectiveFpsLimit(): Int =
         if (fpsLimiterEnabled) fpsLimiterTarget else 0
-
 
     fun applyLsfgSettings() {
         LsfgQuickMenuHelper.applySettings(
@@ -1079,11 +1048,7 @@ fun XServerScreen(
         val winHandler = ui.xServerView?.getxServer()?.winHandler ?: return
         if (ui.exitWatchJob?.isActive == true) return
         // The launch exe may be a patcher that exits early; the stub names the game it is following.
-        val rockstarExecutable = realSteamRockstarDirectory?.let(RockstarHelperDeployment::gameExecutable)
-            ?: realSteamUbisoftDirectory?.let(UbisoftHelperDeployment::gameExecutable)
-        val targetExecutable = extractExecutableBasename(
-            rockstarExecutable ?: if (container.isLaunchRealSteam && realSteamGameExecutable.isNotEmpty()) realSteamGameExecutable else container.executablePath,
-        )
+        val targetExecutable = extractExecutableBasename(container.executablePath)
         if (!windowMatchesExecutable(window, targetExecutable)) return
         Timber.i("Exit watch started for $targetExecutable (unmapped class=${window.className})")
 
@@ -1138,7 +1103,6 @@ fun XServerScreen(
                                 exit(
                                     winHandler,
                                     ui.frameRating,
-                                    currentAppInfo,
                                     container,
                                     appId,
                                     onExit,
@@ -1317,7 +1281,6 @@ fun XServerScreen(
         anchor.post {
             if (anchor.windowToken != null) {
                 val show = {
-                    if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = analyticsEvent)
                     val isExternalDisplaySession =
                         (anchor.display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
 
@@ -1346,10 +1309,8 @@ fun XServerScreen(
 
             QuickMenuAction.INPUT_CONTROLS -> {
                 if (ui.areControlsVisible) {
-                    if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = "onscreen_controller_disabled")
                     hideInputControls()
                 } else {
-                    if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = "onscreen_controller_enabled")
                     val manager = PluviaApp.inputControlsManager
                     val profiles = manager?.getProfiles(false) ?: listOf()
                     if (profiles.isNotEmpty()) {
@@ -1433,7 +1394,6 @@ fun XServerScreen(
             }
 
             QuickMenuAction.EDIT_CONTROLS -> {
-                if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = "edit_controls_in_game")
                 ui.keepPausedForEditor = true
 
                 // Get or create profile for this container
@@ -1550,7 +1510,6 @@ fun XServerScreen(
             }
 
             QuickMenuAction.EDIT_PHYSICAL_CONTROLLER -> {
-                if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = "edit_physical_controller_from_menu")
                 ui.keepPausedForEditor = true
                 ui.physicalControllerDialogMode = PHYSICAL_CONTROLLER_DIALOG_BINDINGS
                 true
@@ -1568,7 +1527,6 @@ fun XServerScreen(
             QuickMenuAction.SC_LAYOUT -> { ui.keepPausedForEditor = true; sc.showLayout = true; true }
 
             QuickMenuAction.RADIAL_MENU -> {
-                if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = "edit_radial_menu_from_menu")
                 PluviaApp.radialMenuCoordinator?.showSettingsDialog() == true
             }
 
@@ -1578,26 +1536,11 @@ fun XServerScreen(
                 PrefManager.showFps = enabled
                 updatePerformanceHud(enabled)
                 if (PrefManager.usageAnalyticsEnabled) {
-                    PostHog.capture(
-                        event = "performance_hud_toggled",
-                        properties = mapOf("enabled" to enabled),
-                    )
                 }
                 false
             }
 
             QuickMenuAction.EXIT_GAME -> {
-                PostHog.capture(
-                    event = "game_closed",
-                    properties = buildMap {
-                        put("game_name", ContainerUtils.resolveGameName(appId))
-                        put("game_store", ContainerUtils.extractGameSourceFromContainerId(appId).name)
-                        if (PrefManager.usageAnalyticsEnabled) {
-                            put("max_controllers", ControllerManager.getInstance().sessionUsedControllerCount)
-                            put("external_controller_used", ControllerManager.getInstance().sessionUsedExternalController)
-                        }
-                    },
-                )
                 ui.imeInputReceiver?.hideKeyboard()
                 // Resume processes before exiting so they can receive SIGTERM cleanly.
                 // Don't resume audio to avoid resume->suspend race condition causing ANR.
@@ -1605,7 +1548,7 @@ fun XServerScreen(
                     PluviaApp.xEnvironment?.resumeGameProcesses()
                 }
                 clearOverlayPauseState()
-                exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "quick_menu")
+                exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, container, appId, onExit, navigateBack, "quick_menu")
                 true
             }
 
@@ -1618,7 +1561,6 @@ fun XServerScreen(
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
         if (imeVisible) {
-            if (PrefManager.usageAnalyticsEnabled) PostHog.capture(event = "onscreen_keyboard_disabled")
             ui.imeInputReceiver?.hideKeyboard()
             view.post {
                 if (Build.VERSION.SDK_INT >= 30) {
@@ -1745,7 +1687,7 @@ fun XServerScreen(
             ui.performanceHudHost = null
             ui.imeInputReceiver?.hideKeyboard()
             ui.imeInputReceiver = null
-            if (!SteamService.keepAlive) {
+            if (PluviaApp.xEnvironment == null) {
                 PluviaApp.clearActiveSuspendState()
             } else if (!manualResumeMode) {
                 PluviaApp.isOverlayPaused = false
@@ -1758,7 +1700,7 @@ fun XServerScreen(
     // Event handlers defined in composable scope to capture latest state on each recomposition
     val onActivityDestroyed: (AndroidEvent.ActivityDestroyed) -> Unit = {
         Timber.i("onActivityDestroyed")
-        exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "activity_destroyed")
+        exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, container, appId, onExit, navigateBack, "activity_destroyed")
     }
     val onKeyEvent: (AndroidEvent.KeyEvent) -> Boolean = {
         val isKeyboard = Keyboard.isKeyboardDevice(it.event.device)
@@ -1904,12 +1846,12 @@ fun XServerScreen(
         SteamHostStatusWatch.stop()
         // steamhost quits right after reporting a failure; the session ends when its dialog is closed.
         if (steamHostFailure == null) {
-            exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "guest_terminated")
+            exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, container, appId, onExit, navigateBack, "guest_terminated")
         }
     }
     val onForceCloseApp: (SteamEvent.ForceCloseApp) -> Unit = {
         Timber.i("onForceCloseApp")
-        exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "force_close")
+        exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, container, appId, onExit, navigateBack, "force_close")
     }
     val onPlayingBlocked: (SteamEvent.PlayingBlocked) -> Unit = { event ->
         if (isOffline || container.isSteamOfflineMode()) {
@@ -3350,9 +3292,8 @@ fun XServerScreen(
                 if (isMenuVisible) {
                     // An invite dialog the game asked for must not suspend it -- the game has to
                     // keep running to receive the peer that's joining.
-                    if (!SteamInviteState.openedForGameRequest) pauseForOverlayIfAllowed()
+                    pauseForOverlayIfAllowed()
                 } else {
-                    SteamInviteState.openedForGameRequest = false
                     if (ui.shouldForceResumeOnMenuClose) {
                         forceResumeIfSuspended()
                         ui.shouldForceResumeOnMenuClose = false
@@ -3446,10 +3387,6 @@ fun XServerScreen(
                 TextButton(onClick = {
                     showPlayingBlockedDialog = false
                     playingBlockedRemoteName = null
-                    SteamService.clearPlayingConflict()
-                    scope.launch {
-                        SteamService.kickPlayingSession(onlyGame = true)
-                    }
                 }) {
                     Text(text = stringResource(R.string.main_play_anyway))
                 }
@@ -3458,7 +3395,7 @@ fun XServerScreen(
                 TextButton(onClick = {
                     showPlayingBlockedDialog = false
                     playingBlockedRemoteName = null
-                    exit(ui.xServerView?.getxServer()?.winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "playing_blocked")
+                    exit(ui.xServerView?.getxServer()?.winHandler, ui.frameRating, container, appId, onExit, navigateBack, "playing_blocked")
                 }) {
                     Text(text = stringResource(R.string.cancel))
                 }
@@ -3469,7 +3406,7 @@ fun XServerScreen(
     steamHostFailure?.let { message ->
         val closeSession = {
             steamHostFailure = null
-            exit(ui.xServerView?.getxServer()?.winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "steamhost_failed")
+            exit(ui.xServerView?.getxServer()?.winHandler, ui.frameRating, container, appId, onExit, navigateBack, "steamhost_failed")
         }
         MessageDialog(
             visible = true,
@@ -4415,59 +4352,8 @@ private fun runSteamHostCegPass(
     launcher: GuestProgramLauncherComponent,
     onGameLaunchError: ((String) -> Unit)?,
 ) {
-    val steamAppId = runCatching { ContainerUtils.extractGameIdFromContainerId(appId) }.getOrNull() ?: return
-    val appDirPath = SteamService.getAppDirPath(steamAppId)
-    if (MarkerUtils.hasMarker(appDirPath, Marker.STEAM_CEG_WRAPPED)) return
-    if (!SteamUtils.hasCustomExecutables(steamAppId)) return
-
-    if (launcher.envVars.has("STEAMHOST_OFFLINE")) return
-
-    val resultFile = File(imageFs.wineprefix, "drive_c/Program Files (x86)/Steam/steamhost_ceg_result")
-    resultFile.delete()
-    val progressFile = File(imageFs.wineprefix, "drive_c/Program Files (x86)/Steam/steamhost_ceg")
-    progressFile.delete()
-    val batch = File(imageFs.wineprefix, "drive_c/steamhost_ceg.bat")
-    batch.writeText("@\"C:\\Program Files (x86)\\Steam\\steam.exe\"\r\n")
-    // Headless Steam never enters DRM through Steamless, so the CEG pass is this boot's DRM step.
-    BootProgress.phase(
-        BootProgress.Phase.DRM,
-        BootProgress.text(R.string.boot_progress_steam_signing_in),
-        legacy = "Preparing game executable...",
-    )
-    launcher.envVars.put("STEAMHOST_CEG_ONLY", "1")
-    val passStartedAt = System.currentTimeMillis()
-    val pollProgress = AtomicBoolean(true)
-    thread(name = "steamhost-ceg-progress") {
-        var lastText = ""
-        while (pollProgress.get()) {
-            lastText = reportCegProgress(progressFile, passStartedAt, lastText)
-            Thread.sleep(500)
-        }
-    }
-    try {
-        Timber.i("Running steamhost CEG pass for $steamAppId")
-        val output = launcher.execShellCommand("wine cmd /c C:\\steamhost_ceg.bat")
-        Timber.i("Result of steamhost CEG pass $output")
-    } catch (e: Exception) {
-        Timber.e(e, "steamhost CEG pass failed to run")
-    } finally {
-        pollProgress.set(false)
-        launcher.envVars.remove("STEAMHOST_CEG_ONLY")
-    }
-    try {
-        launcher.execShellCommand("wineserver -k")
-        launcher.execShellCommand("wineserver -w")
-    } catch (e: Exception) {
-        Timber.w(e, "wineserver -k after steamhost CEG pass (non-fatal)")
-    }
-    val result = runCatching { resultFile.readText().trim() }.getOrDefault("")
-    Timber.i("steamhost CEG pass result: '$result'")
-    if (result == "ok") {
-        MarkerUtils.addMarker(appDirPath, Marker.STEAM_CEG_WRAPPED)
-    } else {
-        onGameLaunchError?.invoke("Steam could not prepare the game executable (${result.ifEmpty { "steamhost gave no result" }})")
-    }
 }
+
 
 /**
  * Puts the steamhost CEG progress file on the splash through [BootProgress]. The legacy text is
@@ -4653,21 +4539,12 @@ private fun setupXEnvironment(
         } catch (e: Exception) {
             Timber.tag("GameFixes").w(e, "Game fixes failed before launch")
         }
-        try {
-            SteamInstallScriptRegistry.applyForLaunch(container, appId)
-        } catch (e: Exception) {
-            Timber.w(e, "Install-script registry apply failed before launch")
-        }
         if (container.startupSelection == Container.STARTUP_SELECTION_AGGRESSIVE) {
             if (container.containerVariant.equals(Container.BIONIC)){
                 Timber.d("Incorrect startup selection detected. Reverting to essential startup selection")
                 container.startupSelection = Container.STARTUP_SELECTION_ESSENTIAL
                 container.putExtra("startupSelection", java.lang.String.valueOf(Container.STARTUP_SELECTION_ESSENTIAL))
                 container.saveData()
-            } else if (!container.isDisableEpicOverlay && EpicOverlayManager.isOverlayInstalled(container)) {
-                // The EOS overlay needs RpcSs/BITS; services were forced to normal
-                // in setupWineSystemFiles, so don't kill services.exe here.
-                Timber.d("Keeping services.exe alive for EOS overlay despite aggressive startup selection")
             } else {
                 xServer.winHandler.killProcess("services.exe");
             }
@@ -4715,7 +4592,6 @@ private fun setupXEnvironment(
 
         envVars.putAll(container.envVars)
         if (container.isLoadMods && !bootToContainer && !testGraphics) ModDllOverrides.apply(container, envVars)
-        StoreLaunch.applyEnvironment(envVars, storeLaunchEnvironment)
         immersiveHooks?.windowsVr?.afterContainerEnvironmentMerged(envVars, container)
         envVars.remove("DXVK_FRAME_RATE")
         envVars.remove("VKD3D_FRAME_RATE")
@@ -4955,15 +4831,6 @@ private fun setupXEnvironment(
 
     // Moved here, as guestProgramLauncherComponent.environment is setup after addComponent()
     if (container != null) {
-        if (container.isLaunchRealSteam && !container.isLaunchHeadlessSteam) {
-            SteamTokenLogin(
-                steamId = PrefManager.steamUserSteamId64.toString(),
-                login = PrefManager.username,
-                token = PrefManager.refreshToken,
-                imageFs = imageFs,
-                guestProgramLauncherComponent = guestProgramLauncherComponent,
-            ).setupSteamFiles()
-        }
     }
 
     // Log container settings before starting
@@ -4989,23 +4856,6 @@ private fun setupXEnvironment(
         Timber.i("---------------------------")
     }
 
-    // Request encrypted app ticket for Steam games at launch time
-    val isCustomGame = gameSource == GameSource.CUSTOM_GAME
-    val gameIdForTicket = ContainerUtils.extractGameIdFromContainerId(appId)
-    if (!bootToContainer && !isCustomGame && gameIdForTicket != null && !container.isLaunchRealSteam && !container.isLaunchBionicSteam) {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val ticket = SteamService.instance?.getEncryptedAppTicket(gameIdForTicket)
-                if (ticket != null) {
-                    Timber.i("Successfully retrieved encrypted app ticket for app $gameIdForTicket")
-                } else {
-                    Timber.w("Failed to retrieve encrypted app ticket for app $gameIdForTicket")
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "Error requesting encrypted app ticket for app $gameIdForTicket")
-            }
-        }
-    }
 
     if (container.wineVersion.lowercase().contains("proton-10") && container.getExtra("xaudioDllsExtracted").isEmpty()) {
         try {
@@ -5038,57 +4888,6 @@ private fun setupXEnvironment(
         throw e
     }
 
-    if (gameSource == GameSource.STEAM && container.isLaunchHeadlessSteam) {
-        val gameIdInt = ContainerUtils.extractGameIdFromContainerId(appId)
-        if (gameIdInt != null && !bootToContainer) {
-            PluviaApp.steamHostAchievementPoller = SteamHostAchievementPoller(gameIdInt, context).also { it.start() }
-        }
-    } else if (gameSource == GameSource.STEAM) {
-        Timber.tag("achievements").d("Setting up achievements for Steam appID=$appId...")
-        val gameIdInt = ContainerUtils.extractGameIdFromContainerId(appId)
-        val configDirectory = gameIdInt?.let { SteamService.findSteamSettingsDir(context, it) }
-        var cachedAchAppId = SteamService.cachedAchievementsAppId
-
-        if (gameIdInt != null && configDirectory != null) {
-            // Re-generate achievements (it should keep the already existing ones if they're there).
-            if (cachedAchAppId != gameIdInt && SteamService.isLoggedIn) {
-                try {
-                    runBlocking {
-                        SteamService.generateAchievements(gameIdInt, configDirectory)
-                        // Update reference to new value set by generateAchievements
-                        cachedAchAppId = SteamService.cachedAchievementsAppId
-                    }
-                } catch (e: Exception) {
-                    Timber.tag("achievements").e(e, "Failed to refresh achievement cache for appId=$gameIdInt")
-                }
-            }
-
-            val watchDirs = SteamService.getGseSaveDirs(context, gameIdInt)
-            val cachedAchievements = SteamService.cachedAchievements
-                .takeIf { cachedAchAppId == gameIdInt }
-            val displayNameMap = cachedAchievements?.associate { ach ->
-                ach.name to (ach.displayName?.get(container.language)
-                    ?: ach.displayName?.get("english")
-                    ?: ach.name)
-            } ?: emptyMap()
-            val iconUrlMap = SteamService.cachedAchievements?.associate { ach ->
-                ach.name to ach.icon?.let {
-                    "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/$cachedAchAppId/$it"
-                }
-            } ?: emptyMap()
-            PluviaApp.achievementWatcher = AchievementWatcher(
-                appId = gameIdInt,
-                watchDirs = watchDirs,
-                displayNameMap = displayNameMap,
-                iconUrlMap = iconUrlMap,
-                configDirectory = configDirectory,
-                context = context,
-            ).also { it.start() }
-        } else {
-            Timber.tag("achievements").w("Skipping achievement watcher, no steam_settings dir found for appId=$appId")
-        }
-    }
-
     envVars.clear()
     xServerState.value = xServerState.value.copy(
         dxwrapperConfig = null,
@@ -5107,354 +4906,14 @@ private fun getWineStartCommand(
     gameSource: GameSource,
     offline: Boolean
 ): String {
-    realSteamRockstarDirectory = null
-    realSteamUbisoftDirectory = null
-    storeLaunchEnvironment = emptyMap()
     val tempDir = File(container.getRootDir(), ".wine/drive_c/windows/temp")
     FileUtils.clear(tempDir)
-
-    Timber.tag("XServerScreen").d("appLaunchInfo is $appLaunchInfo")
-
-    val isCustomGame = gameSource == GameSource.CUSTOM_GAME
-    val isGOGGame = gameSource == GameSource.GOG
-    val isEpicGame = gameSource == GameSource.EPIC
-    val isSteamGame = gameSource == GameSource.STEAM
-    val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-
-    if (isSteamGame) {
-        // Steam-specific setup
-        SteamService.dropMissingExecutable(gameId, container)
-        if (container.executablePath.isEmpty()){
-            container.executablePath = SteamService.getInstalledExe(gameId)
-            container.saveData()
-        }
-        if (!container.isUseLegacyDRM && !ContainerUtils.isAbsoluteWindowsPath(container.executablePath)){
-            // Create ColdClientLoader.ini file
-            SteamUtils.writeColdClientIni(gameId, container, appLaunchInfo)
-        }
-        val controllerVdfText = SteamService.resolveSteamControllerVdfText(gameId)
-        if (controllerVdfText.isNullOrEmpty()) {
-            Timber.tag("XServerScreen").i("No steam controller VDF resolved for $gameId")
-        } else {
-            Timber.tag("XServerScreen").i("Resolved steam controller VDF for $gameId")
-        }
-    }
-
     val args = if (testGraphics) {
         "\"Z:/opt/apps/TestD3D.exe\""
     } else if (bootToContainer) {
         "\"wfm.exe\""
-    } else if (isGOGGame) {
-        // For GOG games, use GOGService to get the launch command
-        Timber.tag("XServerScreen").i("Launching GOG game: $gameId")
-
-        // Create a LibraryItem from the appId
-        val libraryItem = LibraryItem(
-            appId = appId,
-            name = "", // Name not needed for launch command
-            gameSource = GameSource.GOG
-        )
-
-        if (GogGalaxyService.isActive(context, offline)) {
-            GogGalaxyService.preparePrefix(context, container)
-            GogGalaxyService.start(context)
-        } else {
-            GogGalaxyService.stop()
-        }
-
-        val gogCommand = GOGService.getGogWineStartCommand(
-            libraryItem = libraryItem,
-            container = container,
-            bootToContainer = bootToContainer,
-            appLaunchInfo = appLaunchInfo,
-            envVars = envVars,
-            guestProgramLauncherComponent = guestProgramLauncherComponent,
-            gameId = gameId,
-        )
-
-        Timber.tag("XServerScreen").i("GOG launch command: $gogCommand")
-        return "winhandler.exe $gogCommand"
-    } else if (isEpicGame) {
-        // For Epic games, get the launch command
-        Timber.tag("XServerScreen").i("Launching Epic game: $gameId")
-        val game = runBlocking {
-            EpicService.getInstance()?.epicManager?.getGameById(gameId)
-        }
-
-        if (game == null || !game.isInstalled || game.installPath.isEmpty()) {
-            Timber.tag("XServerScreen").e("Cannot launch: Epic game not installed")
-            return "\"explorer.exe\""
-        }
-
-        // A Rockstar title starts through the stand-in, which starts the game with these arguments.
-        realSteamRockstarDirectory = File(game.installPath).takeIf { RockstarLaunchSupport.servesEpicCopy(context.filesDir, it) }
-        // Use container's configured executable path if available, otherwise auto-detect and persist
-        val exePath = realSteamRockstarDirectory?.let(RockstarHelperDeployment::executable) ?: if (container.executablePath.isNotEmpty()) {
-            container.executablePath
-        } else {
-            val detectedPath = runBlocking {
-                EpicService.getInstance()?.epicManager?.getInstalledExe(game.id) ?: ""
-            }
-            if (detectedPath.isNotEmpty()) {
-                container.executablePath = detectedPath
-                container.saveData()
-            }
-            detectedPath
-        }
-
-        if (exePath.isEmpty()) {
-            Timber.tag("XServerScreen").e("Cannot launch: executable not found for Epic game")
-            return "\"explorer.exe\""
-        }
-
-        // Convert to relative path from install directory
-        val relativePath = exePath.removePrefix(game.installPath).removePrefix("/")
-
-        // Use A: drive (or the mapped drive letter) instead of Z:
-        // The container setup in ContainerUtils maps the game install path to A: drive
-        val isAbsoluteExe = ContainerUtils.isAbsoluteWindowsPath(exePath)
-        val epicCommand = if (isAbsoluteExe) exePath else "A:\\$relativePath".replace("/", "\\")
-
-        // Get Epic launch parameters
-        Timber.tag("XServerScreen").d("Building Epic launch parameters for ${game.appName}...")
-        val runArguments: List<String> = runBlocking {
-            val epicLocale = EpicConstants.containerLanguageToEpicLocale(container.language)
-            val result = EpicService.buildLaunchParameters(
-                context,
-                container,
-                game,
-                container.isEpicOfflineMode,
-                epicLocale,
-            )
-            if (result.isFailure) {
-                Timber.tag("XServerScreen").e(result.exceptionOrNull(), "Failed to build Epic launch parameters")
-            }
-            val params = result.getOrNull() ?: listOf()
-            Timber.tag("XServerScreen").i("Got ${params.size} Epic launch parameters")
-            params
-        }
-        // Set working directory to the folder containing the executable
-        if (!isAbsoluteExe) {
-            val executableDir = game.installPath + "/" + relativePath.substringBeforeLast("/", "")
-            guestProgramLauncherComponent.workingDir = File(executableDir)
-        }
-
-        Timber.tag("XServerScreen").i("Epic launch command: \"$epicCommand\"")
-
-        val launchCommand = if (runArguments.isNotEmpty()) {
-            // Quote each argument to handle spaces in paths (e.g., ownership token paths)
-            val args = runArguments.joinToString(" ") { arg ->
-                // If argument contains '=' and the value part might have spaces, quote the whole arg
-                if (arg.contains("=") && arg.substringAfter("=").contains(" ")) {
-                    val (key, value) = arg.split("=", limit = 2)
-                    "$key=\"$value\""
-                } else if (arg.contains(" ")) {
-                    // Quote standalone arguments with spaces
-                    "\"$arg\""
-                } else {
-                    arg
-                }
-            }
-            "winhandler.exe \"$epicCommand\" $args"
-        } else {
-            Timber.tag("XServerScreen").w("No Epic launch parameters available, launching without authentication")
-            "winhandler.exe \"$epicCommand\""
-        }
-
-        // Log command with sensitive auth tokens redacted
-        // Handle both quoted values (with spaces) and unquoted values
-        val redactedCommand = launchCommand
-            .replace(Regex("-AUTH_PASSWORD=(\"[^\"]*\"|[^ ]+)"), "-AUTH_PASSWORD=[REDACTED]")
-            .replace(Regex("-epicovt=(\"[^\"]*\"|[^ ]+)"), "-epicovt=[REDACTED]")
-        Timber.tag("XServerScreen").i("Epic launch command: $redactedCommand")
-
-        return launchCommand
-    } else if (gameSource == GameSource.AMAZON) {
-        // For Amazon games, convert appId (integer) to productId (Amazon UUID string)
-        val appIdInt = runCatching { ContainerUtils.extractGameIdFromContainerId(appId) }.getOrNull()
-        val productId = if (appIdInt != null) {
-            app.gamenative.service.amazon.AmazonService.getProductIdByAppId(appIdInt)
-        } else null
-        Timber.tag("XServerScreen").i("Launching Amazon game: appId=$appIdInt, productId=$productId")
-
-        val installPath = if (appIdInt != null) {
-            app.gamenative.service.amazon.AmazonService.getInstallPathByAppId(appIdInt)
-        } else null
-
-        if (installPath.isNullOrEmpty()) {
-            Timber.tag("XServerScreen").e("Cannot launch: Amazon game not installed")
-            return "\"explorer.exe\""
-        }
-
-        // ── Try fuel.json first (Amazon's launch manifest) ──────────────
-        val fuelFile = File(installPath, "fuel.json")
-        var fuelCommand: String? = null
-        var fuelArgs: List<String> = emptyList()
-        var fuelWorkingDir: String? = null
-
-        if (fuelFile.exists()) {
-            try {
-                val json = org.json.JSONObject(fuelFile.readText())
-                val main = json.optJSONObject("Main")
-                if (main != null) {
-                    fuelCommand = main.optString("Command", "").takeIf { it.isNotEmpty() }
-                    fuelWorkingDir = main.optString("WorkingSubdirOverride", "").takeIf { it.isNotEmpty() }
-                    val argsArray = main.optJSONArray("Args")
-                    if (argsArray != null) {
-                        fuelArgs = (0 until argsArray.length()).mapNotNull { argsArray.optString(it) }
-                    }
-                }
-                Timber.tag("XServerScreen").i(
-                    "fuel.json parsed: command=$fuelCommand, args=$fuelArgs, workingDir=$fuelWorkingDir"
-                )
-            } catch (e: Exception) {
-                Timber.tag("XServerScreen").w(e, "Failed to parse fuel.json, falling back to heuristic")
-            }
-        } else {
-            Timber.tag("XServerScreen").d("No fuel.json found at ${fuelFile.path}, using heuristic")
-        }
-
-        // Resolve executable path (fuel.json command, or fallback to largest .exe heuristic)
-        if (fuelCommand != null) {
-            val exeFile = File(installPath, fuelCommand.replace("\\", "/"))
-            if (!exeFile.exists()) {
-                Timber.tag("XServerScreen").w(
-                    "fuel.json executable not found: ${exeFile.path}, falling back to heuristic"
-                )
-                fuelCommand = null
-            }
-        }
-
-        var resolvedRelativePath = container.executablePath
-        if (resolvedRelativePath.isEmpty()) {
-            // Steam-style caching: resolve only once, then persist on the container.
-            resolvedRelativePath = if (fuelCommand != null) {
-                fuelCommand.replace("\\", "/")
-            } else {
-                val exeFile = ExecutableSelectionUtils.choosePrimaryExeFromDisk(
-                    installDir = File(installPath),
-                    gameName = File(installPath).name,
-                )
-
-                if (exeFile == null) {
-                    Timber.tag("XServerScreen").e("Cannot find executable for Amazon game")
-                    return "\"explorer.exe\""
-                }
-                Timber.tag("XServerScreen").d("Heuristic selected exe: ${exeFile.path}")
-                exeFile.relativeTo(File(installPath)).path
-            }
-            container.executablePath = resolvedRelativePath
-            container.saveData()
-        } else {
-            Timber.tag("XServerScreen").i("Using cached Amazon executablePath: $resolvedRelativePath")
-        }
-
-        val isAbsoluteExe = ContainerUtils.isAbsoluteWindowsPath(resolvedRelativePath)
-        val winPath = resolvedRelativePath.replace("/", "\\")
-        val amazonCommand = if (isAbsoluteExe) resolvedRelativePath else "A:\\$winPath"
-
-        if (!isAbsoluteExe) {
-            val workDir = if (fuelCommand != null && fuelWorkingDir != null && resolvedRelativePath.replace("\\", "/") == fuelCommand.replace("\\", "/")) {
-                installPath + "/" + fuelWorkingDir.replace("\\", "/")
-            } else {
-                val exeDir = resolvedRelativePath.substringBeforeLast("/", "")
-                if (exeDir.isNotEmpty()) installPath + "/" + exeDir else installPath
-            }
-            guestProgramLauncherComponent.workingDir = File(workDir)
-        }
-
-        // ── Set FuelPump environment variables (P3-2) ────────────────
-        // Nile reference: nile/utils/launch.py — sets these for Amazon Games SDK / FuelPump DRM.
-        // The CONFIG_PATH maps to C:\ProgramData inside the Wine prefix.
-        val configPath = "C:\\ProgramData"
-        envVars.put("FUEL_DIR", "$configPath\\Amazon Games Services\\Legacy")
-        envVars.put("AMAZON_GAMES_SDK_PATH", "$configPath\\Amazon Games Services\\AmazonGamesSDK")
-
-        // Fetch game metadata for per-game env vars
-        val amazonGame = if (productId != null) {
-            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                app.gamenative.service.amazon.AmazonService.getAmazonGameOf(productId)
-            }
-        } else null
-        if (amazonGame != null) {
-            envVars.put("AMAZON_GAMES_FUEL_ENTITLEMENT_ID", amazonGame.entitlementId)
-            if (amazonGame.productSku.isNotEmpty()) {
-                envVars.put("AMAZON_GAMES_FUEL_PRODUCT_SKU", amazonGame.productSku)
-            }
-            Timber.tag("XServerScreen").i(
-                "FuelPump env: entitlementId=${amazonGame.entitlementId}, sku=${amazonGame.productSku}"
-            )
-        } else {
-            Timber.tag("XServerScreen").w("Could not load AmazonGame for appId=$appIdInt — FuelPump env vars incomplete")
-        }
-        // Display name — Amazon doesn't expose the user's name in our auth flow;
-        // use "Player" as a safe fallback (same as Nile when user info is unavailable).
-        envVars.put("AMAZON_GAMES_FUEL_DISPLAY_NAME", "Player")
-
-        // ── Deploy Amazon Games SDK files to Wine prefix (P3-1) ─────────
-        // Downloads the FuelSDK + AmazonGamesSDK DLLs from Amazon's launcher
-        // channel (once, cached on disk), then copies them into the Wine
-        // prefix at C:\ProgramData\Amazon Games Services\{Legacy,AmazonGamesSDK}.
-        val prefixProgramData = File(container.getRootDir(), ".wine/drive_c/ProgramData")
-        try {
-            File(prefixProgramData, "Amazon Games Services/Legacy").mkdirs()
-            File(prefixProgramData, "Amazon Games Services/AmazonGamesSDK").mkdirs()
-
-            // Ensure SDK files are downloaded (first launch downloads, subsequent are no-op)
-            val sdkToken = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                app.gamenative.service.amazon.AmazonService.getInstance()
-                    ?.amazonManager?.getBearerToken()
-            }
-            if (sdkToken != null) {
-                val cached = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                    app.gamenative.service.amazon.AmazonSdkManager.ensureSdkFiles(context, sdkToken)
-                }
-                if (cached) {
-                    val deployed = app.gamenative.service.amazon.AmazonSdkManager
-                        .deploySdkToPrefix(context, prefixProgramData)
-                    Timber.tag("XServerScreen").i("SDK deployed: $deployed file(s) to Wine prefix")
-                } else {
-                    Timber.tag("XServerScreen").w("SDK download failed — game may not authenticate (non-fatal)")
-                }
-            } else {
-                Timber.tag("XServerScreen").w("No Amazon bearer token — SDK files not deployed (non-fatal)")
-            }
-        } catch (e: Exception) {
-            Timber.tag("XServerScreen").w(e, "Failed to deploy SDK files (non-fatal)")
-        }
-
-        // Build launch command with optional args
-        val launchCommand = if (fuelArgs.isNotEmpty()) {
-            val argsStr = fuelArgs.joinToString(" ") { arg ->
-                if (arg.contains(" ")) "\"$arg\"" else arg
-            }
-            Timber.tag("XServerScreen").i("Amazon launch command: \"$amazonCommand\" $argsStr")
-            "winhandler.exe \"$amazonCommand\" $argsStr"
-        } else {
-            Timber.tag("XServerScreen").i("Amazon launch command: \"$amazonCommand\"")
-            "winhandler.exe \"$amazonCommand\""
-        }
-
-        return launchCommand
-    } else if (StoreGames.isStore(gameSource)) {
-        val game = StoreGames.game(gameId)?.takeIf { it.isInstalled }
-        val store = game?.let { StoreGames.adapter(it) }
-        if (game == null || store == null) {
-            Timber.tag("XServerScreen").e("Cannot launch $appId: not installed")
-            return "\"explorer.exe\""
-        }
-        if (gameSource == GameSource.UBISOFT) realSteamUbisoftDirectory = File(game.installPath)
-        val launch = store.launchCommand(context, container, game, StoreGames.windowsDir(container, game.installPath))
-        launch.workingDir?.let { guestProgramLauncherComponent.workingDir = it }
-        storeLaunchEnvironment = launch.environment
-        return launch.command
-    } else if (isCustomGame) {
-        // For Custom Games, we can launch even without appLaunchInfo
-        // Use the executable path from container config. If missing, try to auto-detect
-        // a unique .exe in the game folder (ignoring installers like "unins*").
+    } else if (gameSource == GameSource.CUSTOM_GAME) {
         var executablePath = container.executablePath
-
-        // Find the A: drive (which should map to the game folder)
         var gameFolderPath: String? = null
         for (drive in Container.drivesIterator(container.drives)) {
             if (drive[0] == "A") {
@@ -5462,16 +4921,13 @@ private fun getWineStartCommand(
                 break
             }
         }
-
         if (executablePath.isEmpty()) {
-            // Attempt auto-detection only when we have the physical folder path
             if (gameFolderPath == null) {
                 Timber.tag("XServerScreen").e("Could not find A: drive for Custom Game: $appId")
                 return "winhandler.exe \"wfm.exe\""
             }
-            val auto = CustomGameScanner.findUniqueExeRelativeToFolder(gameFolderPath!!)
+            val auto = CustomGameScanner.findUniqueExeRelativeToFolder(gameFolderPath)
             if (auto != null) {
-                Timber.tag("XServerScreen").i("Auto-selected Custom Game exe: $auto")
                 executablePath = auto
                 container.executablePath = auto
                 container.saveData()
@@ -5480,192 +4936,40 @@ private fun getWineStartCommand(
                 return "winhandler.exe \"wfm.exe\""
             }
         }
-
         if (ContainerUtils.isAbsoluteWindowsPath(executablePath)) {
             return "winhandler.exe \"$executablePath\""
         }
-
         if (gameFolderPath == null) {
             Timber.tag("XServerScreen").e("Could not find A: drive for Custom Game: $appId")
             return "winhandler.exe \"wfm.exe\""
         }
-
-        // Set working directory to the game folder
         val executableDir = gameFolderPath + "/" + executablePath.substringBeforeLast("/", "")
         guestProgramLauncherComponent.workingDir = File(executableDir)
-
-        // Normalize path separators (ensure Windows-style backslashes)
         val normalizedPath = executablePath.replace('/', '\\')
         envVars.put("WINEPATH", "A:\\")
         "\"A:\\${normalizedPath}\""
-    } else if (container.executablePath.isEmpty()) {
-        // For Steam games, we need appLaunchInfo
-        Timber.tag("XServerScreen").w("appLaunchInfo is null for Steam game: $appId")
-        "\"wfm.exe\""
     } else {
-        if (ContainerUtils.isAbsoluteWindowsPath(container.executablePath)) {
-            "\"${container.executablePath}\""
-        } else if (container.isLaunchBionicSteam) {
-            // Bionic-Steam mode: launch the game executable directly.
-            // The native libsteamclient.so is already running in the Android process
-            // and will monitor the game via nativeWaitAppExit.
-            val appDirPath = SteamService.getAppDirPath(gameId)
-            val isRockstar = RockstarLaunchSupport.isRockstarTitle(File(appDirPath))
-            val isUbisoft = usesUbisoftStandIn(File(appDirPath))
-            val originalExe by lazy { container.executablePath.ifEmpty { SteamService.getInstalledExe(gameId) } }
-            val exePath = when {
-                isRockstar -> RockstarHelperDeployment.executable(File(appDirPath))
-                isUbisoft -> UbisoftHelperDeployment.EXECUTABLE
-                else -> originalExe
-            }
-            realSteamRockstarDirectory = if (isRockstar) File(appDirPath) else null
-            realSteamUbisoftDirectory = if (isUbisoft) File(appDirPath) else null
-            // The prefix pattern can be unpacked after the pre-launch step and replaces the registry files.
-            if (isUbisoft) UbisoftLaunchSupport.writeRegistry(container, File(appDirPath), UbisoftLaunchSupport.productId(context, gameId))
-            val normalizedExe = exePath.replace('/', '\\').trimStart('\\')
-            // The stub starts the original exe itself, from that exe's folder.
-            val workExe = if (isUbisoft) originalExe else exePath
-            val executableDir = appDirPath + "/" + workExe.substringBeforeLast("/", "")
-            guestProgramLauncherComponent.workingDir = File(executableDir)
-            Timber.i("Bionic-Steam working directory is $executableDir")
-            val gameFolderName = appDirPath.substringAfterLast('/').ifEmpty { gameId.toString() }
-            val stubArgs = if (isUbisoft) {
-                val gameRoot = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\$gameFolderName"
-                val original = "$gameRoot\\" + originalExe.replace('/', '\\').trimStart('\\')
-                val originalArgs = SteamUtils.launchConfigArguments(appLaunchInfo, originalExe)
-                " " + UbisoftHelperDeployment.stubArguments(original, originalArgs, ubisoftWorkDir(appLaunchInfo, originalExe, gameRoot))
-                    .replace("\\", "\\\\")
-            } else {
-                ""
-            }
-            "\"C:\\\\Program Files (x86)\\\\Steam\\\\steamapps\\\\common\\\\$gameFolderName\\\\$normalizedExe\"" + stubArgs
-        } else if (container.isLaunchRealSteam && !container.isLaunchHeadlessSteam) {
-            // Valve GUI client boots and starts the game itself
-            "\"C:\\\\Program Files (x86)\\\\Steam\\\\steam.exe\" -silent -vgui -tcp " +
-                    "-nobigpicture -nofriendsui -nochatui -nointro -applaunch $gameId"
-        } else if (container.isLaunchHeadlessSteam) {
-            val appDirPath = SteamService.getAppDirPath(gameId)
-            // Mirror Steam's LaunchApp: the app's launch config supplies executable,
-            // arguments and working dir; a user-chosen exe in the container wins,
-            // and keeps the config's arguments only when it is the same executable.
-            val isEaLaunch = EaLaunchSupport.isEaTitle(gameId, File(appDirPath))
-            val isRockstar = RockstarLaunchSupport.isRockstarTitle(File(appDirPath))
-            realSteamRockstarDirectory = if (isRockstar) File(appDirPath) else null
-            // The prefix pattern can be unpacked after the pre-launch step and replaces the registry files.
-            if (!isEaLaunch && UbisoftLaunchSupport.isUbisoftTitle(File(appDirPath))) {
-                UbisoftLaunchSupport.writeRegistry(container, File(appDirPath), UbisoftLaunchSupport.productId(context, gameId))
-            }
-            val launchExe = if (isEaLaunch) "" else appLaunchInfo?.executable?.trim('/').orEmpty()
-            val exePath = if (isRockstar) RockstarHelperDeployment.executable(File(appDirPath)) else container.executablePath.ifEmpty { launchExe.ifEmpty { SteamService.getInstalledExe(gameId) } }
-            val launchArgs = SteamUtils.launchConfigArguments(appLaunchInfo?.takeUnless { isEaLaunch }, exePath)
-            val normalizedExe = exePath.replace('/', '\\').trimStart('\\')
-            val gameFolderName = appDirPath.substringAfterLast('/').ifEmpty { gameId.toString() }
-            val steamRoot = "C:\\Program Files (x86)\\Steam"
-            val gameCmd = "\"$steamRoot\\steamapps\\common\\$gameFolderName\\$normalizedExe\"" + (if (launchArgs.isNotEmpty()) " $launchArgs" else "")
-            val launchWorkDir = if (isRockstar) "" else appLaunchInfo?.workingDir?.trim('/').orEmpty()
-            val relDir = if (launchWorkDir.isNotEmpty()) launchWorkDir else exePath.replace('\\', '/').substringBeforeLast("/", "")
-            val exeSubDir = relDir.replace('/', '\\')
-            val gameDir = "$steamRoot\\steamapps\\common\\$gameFolderName" + (if (exeSubDir.isNotEmpty()) "\\$exeSubDir" else "")
-            guestProgramLauncherComponent.workingDir = File(appDirPath + (if (relDir.isNotEmpty()) "/$relDir" else ""))
-            realSteamGameExecutable = normalizedExe
-            if (isEaLaunch) {
-                EaLaunchSupport.start(
-                    context = context,
-                    container = container,
-                    steamAppId = gameId,
-                    gameDir = File(appDirPath),
-                    gameDirWindows = "$steamRoot\\steamapps\\common\\$gameFolderName",
-                    exeRelative = normalizedExe,
-                    arguments = launchArgs,
-                )
-            }
-            envVars.put("PROTON_DISABLE_LSTEAMCLIENT", "1")
-            envVars.put("PROTON_LIMIT_ADDRESS_SPACE", "1")
-            if (offline || container.isSteamOfflineMode) envVars.put("STEAMHOST_OFFLINE", "1")
-            envVars.put("STEAMHOST_ACCOUNT", PrefManager.username)
-            envVars.put("STEAMHOST_TOKEN", SteamHostAuth.seal(context.packageName, PrefManager.refreshToken))
-            envVars.put("STEAMHOST_STEAMID64", PrefManager.steamUserSteamId64.toString())
-            envVars.put("STEAMHOST_APPID", gameId.toString())
-            envVars.put("STEAMHOST_GAME_CMD", gameCmd)
-            envVars.put("STEAMHOST_GAME_DIR", gameDir)
-            envVars.put("STEAMHOST_INSTALL_DIR", "$steamRoot\\steamapps\\common\\$gameFolderName")
-            val exeRel = exePath.replace('\\', '/').trim('/')
-            val launchOption = (SteamService.getWindowsLaunchInfos(gameId).firstOrNull { it.executable.trim('/').equals(exeRel, ignoreCase = true) } ?: appLaunchInfo)
-                ?.option?.takeIf { it >= 0 }
-            if (launchOption != null) envVars.put("STEAMHOST_LAUNCH_OPTION", launchOption.toString())
-            if (isRockstar) {
-                val launcher = "$steamRoot\\steamapps\\common\\$gameFolderName\\$normalizedExe"
-                envVars.put("STEAMHOST_LAUNCH_PARAMS", "-forceLauncherPath \"$launcher\" -skipInstallers")
-            }
-            if (SteamUtils.isSteamInputEnabled(container, gameId)) envVars.put("STEAMHOST_STEAMINPUT", "1")
-            Timber.i("Real-Steam via steamhost: game=$gameCmd dir=$gameDir option=$launchOption")
-            "\"C:\\\\Program Files (x86)\\\\Steam\\\\steam.exe\""
-        } else {
-            var executablePath = ""
-            if (container.executablePath.isNotEmpty()) {
-                executablePath = container.executablePath
-            } else {
-                executablePath = SteamService.getInstalledExe(gameId)
-                container.executablePath = executablePath
-                container.saveData()
-            }
-            if (container.isUseLegacyDRM || executablePath.endsWith(".bat", ignoreCase = true)) {
-                val appDirPath = SteamService.getAppDirPath(gameId)
-                val executableDir = appDirPath + "/" + executablePath.substringBeforeLast("/", "")
-                guestProgramLauncherComponent.workingDir = File(executableDir);
-                Timber.i("Working directory is ${executableDir}")
-
-                Timber.i("Final exe path is " + executablePath)
-                val drives = container.drives
-                val driveIndex = drives.indexOf(appDirPath)
-                // greater than 1 since there is the drive character and the colon before the app dir path
-                val drive = if (driveIndex > 1) {
-                    drives[driveIndex - 2]
-                } else {
-                    Timber.e("Could not locate game drive")
-                    'D'
-                }
-                if (appLaunchInfo != null){
-                    envVars.put("WINEPATH", "$drive:/${appLaunchInfo.workingDir}")
-                }
-                "\"$drive:/${executablePath}\""
-            } else {
-                "\"C:\\\\Program Files (x86)\\\\Steam\\\\steamclient_loader_x64.exe\""
-            }
-        }
+        Timber.tag("XServerScreen").e("Refusing to launch $appId: only a local Windows game is supported")
+        "\"wfm.exe\""
     }
-
     return "winhandler.exe $args"
 }
+
 private fun getSteamlessTarget(
     appId: String,
     container: Container,
     appLaunchInfo: LaunchInfo?,
 ): String {
-    val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-    val appDirPath = SteamService.getAppDirPath(gameId)
-    // Use container.executablePath if set, otherwise fall back to auto-detection
-    val executablePath = if (container.executablePath.isNotEmpty()) {
-        container.executablePath
-    } else {
-        SteamService.getInstalledExe(gameId)
-    }
-    val drives = container.drives
-    val driveIndex = drives.indexOf(appDirPath)
-    // greater than 1 since there is the drive character and the colon before the app dir path
-    val drive = if (driveIndex > 1) {
-        drives[driveIndex - 2]
-    } else {
-        Timber.e("Could not locate game drive")
-        'D'
-    }
-    return "$drive:\\${executablePath}"
+    val executablePath = container.executablePath
+    if (executablePath.isEmpty()) return ""
+    if (ContainerUtils.isAbsoluteWindowsPath(executablePath)) return executablePath
+    return "A:\\${executablePath.replace('/', '\\')}"
 }
+
 
 private fun exit(
     winHandler: WinHandler?,
     frameRating: FrameRating?,
-    appInfo: SteamApp?,
     container: Container,
     appId: String,
     onExit: (onComplete: (() -> Unit)?) -> Unit,
@@ -5709,10 +5013,6 @@ private fun exit(
     val exitProperties = OptimizeController.exitProperties(
         (frameRating?.context ?: PluviaApp.xServerView?.context)?.applicationContext, container, sessionProperties,
     )
-    PostHog.capture(
-        event = "game_exited",
-        properties = exitProperties,
-    )
     val optimizeContext = (frameRating?.context ?: PluviaApp.xServerView?.context)?.applicationContext
     val judging = CoroutineScope(Dispatchers.IO).launch {
         val run = SessionReport.recordRun(container, exitProperties)
@@ -5744,7 +5044,6 @@ private fun exit(
 
     GameNativeDrm.nativeStop()
     PluviaApp.shutdownEnvironment()
-    EaLaunchSupport.stop()
 
     // FEX writes its code maps as it goes and flushes on a normal guest exit; a process the teardown
     // had to kill loses only its unflushed tail. Ship what is on disk once the environment is down.
@@ -5766,24 +5065,11 @@ private fun exit(
             OptimizeController.revertCrashed(appContext, container)
         }
     }
-    GogGalaxyService.stop(blocking = false)
 
     // Bionic-Steam mode brought up libsteamclient.so inside this Android process
     // (see BionicProgramLauncherComponent.bootstrapNativeSteamClient). Tear it
     // down so the next launch can stand up a fresh pipe / user instead of
     // inheriting the previous session's half-dead state.
-    if (container.isLaunchBionicSteam) {
-        // Launch async to avoid ANR if nativeShutdown() takes >5s
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                Timber.d("SteamBootstrap stopping...")
-                SteamBootstrap.stop()
-                Timber.d("SteamBootstrap stopped successfully")
-            } catch (e: Exception) {
-                Timber.e(e, "SteamBootstrap.stop() failed during exit")
-            }
-        }
-    }
 
     // empty Wine/XDG trash in background after container stops
     CoroutineScope(Dispatchers.IO).launch {
@@ -5831,28 +5117,8 @@ private fun getRedistDirectory(
     appId: String,
     container: Container,
     guestProgramLauncherComponent: GuestProgramLauncherComponent
-): RedistContext? {
-    val steamAppId = ContainerUtils.extractGameIdFromContainerId(appId)
-    val gameDirPath = SteamService.getAppDirPath(steamAppId)
-    val commonRedistDir = File(gameDirPath, "_CommonRedist")
+): RedistContext? = null
 
-    if (!commonRedistDir.exists() || !commonRedistDir.isDirectory()) {
-        Timber.tag("installRedist").i("_CommonRedist directory not found at ${commonRedistDir.absolutePath}")
-        return null
-    }
-
-    // Get the drive letter for the game directory
-    val drives = container.drives
-    val driveIndex = drives.indexOf(gameDirPath)
-    val driveLetter = if (driveIndex > 1) {
-        drives[driveIndex - 2]
-    } else {
-        Timber.tag("installRedist").e("Could not locate game drive for redistributables")
-        return null
-    }
-
-    return RedistContext(commonRedistDir, driveLetter, guestProgramLauncherComponent)
-}
 
 /**
  * Installs redistributables from _CommonRedist folder
@@ -5865,34 +5131,8 @@ private fun installRedistributables(
     guestProgramLauncherComponent: GuestProgramLauncherComponent,
     imageFs: ImageFs,
 ) {
-    try {
-        val steamAppId = ContainerUtils.extractGameIdFromContainerId(appId)
-
-        val installedBranch = SteamService.getInstalledApp(steamAppId)?.branch ?: "public"
-        val downloadableDepots = SteamService.getDownloadableDepots(steamAppId)
-        val sharedDepots = downloadableDepots.filter { (_, depotInfo) ->
-            val manifest = depotInfo.manifests[installedBranch]
-            manifest == null || manifest.gid == 0L
-        }
-
-        if (sharedDepots.isEmpty()) {
-            Timber.tag("installRedist").i("No shared depots found, skipping redistributable installation")
-            return
-        }
-
-        Timber.tag("installRedist").i("Found ${sharedDepots.size} shared depot(s), checking for redistributables")
-
-        // Get redistributable directory context
-        val redistContext = getRedistDirectory(appId, container, guestProgramLauncherComponent) ?: run {
-            Timber.tag("installRedist").i("Could not set up redistributable context, skipping installation")
-            return
-        }
-
-        Timber.tag("installRedist").i("Finished checking for redistributables")
-    } catch (e: Exception) {
-        Timber.tag("installRedist").e(e, "Error in installRedistributables: ${e.message}")
-    }
 }
+
 
 private fun unpackExecutableFile(
     context: Context,
@@ -6280,20 +5520,7 @@ private suspend fun setupWineSystemFiles(
     // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
     CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
 
-    // The EOS overlay's CEF browser needs RpcSs and BITS: without them it
-    // crash-loops and EOS login fails. Force normal services only for containers
-    // that actually have the overlay installed.
-    val overlayInstalled = EpicOverlayManager.isOverlayInstalled(container)
-    val needsOverlayServices = overlayInstalled && !container.isDisableEpicOverlay
-    if (overlayInstalled && container.isDisableEpicOverlay) {
-        EpicOverlayManager.removeRegistryPath(container)
-    }
-    if (needsOverlayServices) {
-        // Prefix re-provisioning above (wine/proton version change) replaces user.reg,
-        // so the overlay registry entries must be repaired here, not just at install time.
-        EpicOverlayManager.ensureRegistryEntries(container)
-    }
-    val effectiveStartupSelection = if (needsOverlayServices) Container.STARTUP_SELECTION_NORMAL else container.startupSelection
+    val effectiveStartupSelection = container.startupSelection
     val startupSelection = effectiveStartupSelection.toString()
     if (startupSelection != container.getExtra("startupSelection")) {
         WineUtils.changeServicesStatus(container, effectiveStartupSelection != Container.STARTUP_SELECTION_NORMAL)
@@ -6356,7 +5583,6 @@ private suspend fun applyGeneralPatches(
         }
     }
     WineUtils.applySystemTweaks(context, wineInfo)
-    SteamInstallScriptRegistry.clearPrefixStamps(File(container.rootDir, ".wine"))
     container.putExtra("graphicsDriver", null)
     container.putExtra("desktopTheme", null)
     container.putExtra("xaudioDllsExtracted", null)
@@ -7141,133 +6367,8 @@ private fun extractSteamFiles(
     container: Container,
     onExtractFileListener: OnExtractFileListener?,
 ) {
-    val imageFs = ImageFs.find(context)
-    val steamExe = File(
-        imageFs.rootDir.absolutePath,
-        ImageFs.WINEPREFIX + "/drive_c/Program Files (x86)/Steam/steam.exe",
-    )
-
-    if (container.isLaunchBionicSteam) {
-        val steamDir = steamExe.parentFile ?: return
-        steamDir.mkdirs()
-        val staleSessionFiles = listOf(
-            File(steamDir, ".gamenative_headless"),
-            File(steamDir, "config/config.vdf"),
-            File(steamDir, "config/loginusers.vdf"),
-            File(steamDir, "local.vdf"),
-            File(
-                imageFs.rootDir,
-                ImageFs.WINEPREFIX + "/drive_c/users/${ImageFs.USER}/AppData/Local/Steam/local.vdf",
-            ),
-            File(imageFs.rootDir, "/opt/apps/steam-token.exe"),
-        )
-        for (f in staleSessionFiles) {
-            try {
-                if (Files.deleteIfExists(f.toPath())) {
-                    Timber.i("Deleted stale session file ${f.absolutePath} (bionic mode)")
-                }
-            } catch (e: IOException) {
-                Timber.w(e, "Failed to delete ${f.absolutePath}")
-            }
-        }
-
-        val steamclientDllsArchive = File(imageFs.getFilesDir(), "steamclient-dlls-20260619.tzst")
-        if (steamclientDllsArchive.exists()) {
-            Timber.i("Extracting steamclient-dlls.tzst (genuine Valve steamclient.dll for SteamStub)")
-            TarCompressorUtils.extract(
-                TarCompressorUtils.Type.ZSTD,
-                steamclientDllsArchive,
-                imageFs.getRootDir(),
-                onExtractFileListener,
-            )
-        } else {
-            Timber.e("steamclient-dlls-20260619.tzst missing at ${steamclientDllsArchive.absolutePath}")
-        }
-
-        try {
-            val steamExeSource = File(imageFs.getFilesDir(), BionicSteamAssetsDependency.steamExeAssetFor(container))
-            if (!steamExeSource.exists()) {
-                Timber.e("steam.exe cache missing at ${steamExeSource.absolutePath} (expected from BionicSteamAssetsDependency)")
-            } else {
-                steamExeSource.inputStream().use { input ->
-                    Files.copy(input, steamExe.toPath(), REPLACE_EXISTING)
-                }
-            }
-        } catch (e: IOException) {
-            Timber.e(e, "Failed to copy cached steam.exe")
-        }
-
-        // Re-extract the active Proton's lsteamclient into its tree + prefix every boot,
-        // so switching a container's Proton version can't leave a stale ABI-mismatched build.
-        BionicSteamAssetsDependency.extractLsteamclientIntoPrefix(context, container)
-
-        try {
-            val accountId = SteamService.userSteamId?.accountID?.toInt() ?: 0
-            val userRegFile = File(container.rootDir, ".wine/user.reg")
-            val steamRoot = "C:\\Program Files (x86)\\Steam"
-            val activeProcessKey = "Software\\Valve\\Steam\\ActiveProcess"
-            WineRegistryEditor(userRegFile).use { editor ->
-                editor.setCreateKeyIfNotExist(true)
-                editor.setDwordValue(activeProcessKey, "ActiveUser", accountId)
-                editor.setStringValue(activeProcessKey, "SteamClientDll", "$steamRoot\\steamclient.dll")
-                editor.setStringValue(activeProcessKey, "SteamClientDll64", "$steamRoot\\steamclient64.dll")
-                editor.setStringValue(activeProcessKey, "Universe", "Public")
-            }
-            Timber.i("Set HKCU\\Software\\Valve\\Steam\\ActiveProcess registry values (bionic mode, ActiveUser=$accountId)")
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to write ActiveProcess registry values")
-        }
-        return
-    }
-
-    // Real-Steam mode: extract the full real-Steam tree once; subsequent boots
-    val installedIsBionic = BionicSteamAssetsDependency.bionicSteamExeNames().any { name ->
-        val cached = File(imageFs.getFilesDir(), name)
-        cached.exists() && FileUtils.contentEquals(steamExe, cached)
-    }
-    val steamhostArchive = File(imageFs.getFilesDir(), app.gamenative.ui.REAL_STEAM_CLIENT_ARCHIVE)
-    val steamDir = steamExe.parentFile
-    val headlessMarker = steamDir?.let { File(it, ".gamenative_headless") }
-    // Client binaries only; per-game data (steamapps, config, userdata, logs, appcache) is kept.
-    val clearClientBinaries = {
-        if (steamDir != null && steamDir.isDirectory) {
-            steamDir.listFiles()?.forEach { f ->
-                val n = f.name.lowercase()
-                if (f.isFile && (n.endsWith(".dll") || n.endsWith(".exe") || n.endsWith(".old") || n.endsWith(".crypt"))) f.delete()
-                if (f.isDirectory && (n == "bin" || n == "win64")) f.deleteRecursively()
-            }
-        }
-    }
-    if (container.isLaunchHeadlessSteam && steamhostArchive.exists()) {
-        if (headlessMarker?.takeIf { it.isFile }?.readText() == steamhostArchive.name) return
-        // Current Valve client tree (build 1788652215, 2026-09-03) + headless host as steam.exe.
-        clearClientBinaries()
-        Timber.i("Extracting ${steamhostArchive.name} (Valve client 1788652215 + headless steam.exe)")
-        TarCompressorUtils.extract(
-            TarCompressorUtils.Type.ZSTD,
-            steamhostArchive,
-            imageFs.getRootDir(),
-            onExtractFileListener,
-        )
-        headlessMarker?.writeText(steamhostArchive.name)
-        return
-    }
-
-    val headlessInstalled = headlessMarker?.exists() == true
-    if (steamExe.exists() && !installedIsBionic && !headlessInstalled) return
-    if (headlessInstalled) {
-        clearClientBinaries()
-        headlessMarker?.delete()
-    }
-    val downloaded = File(imageFs.getFilesDir(), "steam.tzst")
-    Timber.i("Extracting steam.tzst")
-    TarCompressorUtils.extract(
-        TarCompressorUtils.Type.ZSTD,
-        downloaded,
-        imageFs.getRootDir(),
-        onExtractFileListener,
-    )
 }
+
 
 private fun cleanupBionicSteamAssets(imageFs: ImageFs) {
     val targets = listOf(

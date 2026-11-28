@@ -1,7 +1,7 @@
 package app.gamenative.display
+import app.gamenative.service.RuntimeDownloads
 
 import android.content.Context
-import app.gamenative.service.SteamService
 import app.gamenative.utils.AssetUtils
 import com.winlator.core.TarCompressorUtils
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +37,7 @@ object GamescopePayload {
                 onProgress(1.0f)
             } else {
                 try {
-                    SteamService.fetchFileWithFallback(ARCHIVE, archive, context, onProgress)
+                    RuntimeDownloads.fetchFileWithFallback(ARCHIVE, archive, context, onProgress)
                 } catch (e: Exception) {
                     archive.delete()
                     throw e

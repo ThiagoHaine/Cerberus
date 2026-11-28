@@ -88,7 +88,7 @@ data class LibraryItem(
                 } else if (iconHash.startsWith("http")) {
                     iconHash
                 } else {
-                    "${GOGGame.GOG_IMAGE_BASE_URL}/$iconHash"
+                    iconHash
                 }
             }
             GameSource.EPIC, GameSource.AMAZON, GameSource.EA, GameSource.UBISOFT -> iconHash

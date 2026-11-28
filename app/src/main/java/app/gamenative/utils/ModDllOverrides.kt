@@ -1,6 +1,5 @@
 package app.gamenative.utils
 
-import app.gamenative.mods.WindowsTargetNamespace
 import com.winlator.container.Container
 import com.winlator.core.envvars.EnvVars
 import java.io.File
@@ -35,7 +34,7 @@ object ModDllOverrides {
         val root = (if (letter == "C") driveC else null)
             ?: drives.entries.firstOrNull { it.key.equals(letter, ignoreCase = true) }?.value
             ?: return null
-        return WindowsTargetNamespace(root).resolve(relative).file?.takeIf { it.isFile }
+        return File(root, relative).takeIf { it.isFile }
     }
 
     fun detect(dir: File): List<String> {

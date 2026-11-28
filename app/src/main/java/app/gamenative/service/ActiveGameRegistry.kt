@@ -1,33 +1,26 @@
 package app.gamenative.service
 
-import app.gamenative.data.GameProcessInfo
-
 /**
- * Tracks the single Steam game session currently managed by GameNative.
- *
- * GameNative only supports one active game at a time, so storing a single slot
- * avoids stale entries being re-announced after reconnect.
+ * Tracks the single local game session. Store presence announcements are gone.
  */
 object ActiveGameRegistry {
     @Volatile
-    private var activeGame: GameProcessInfo? = null
+    private var activeAppId: Int? = null
 
-    fun get(): GameProcessInfo? = activeGame
+    fun getAppId(): Int? = activeAppId
 
     @Synchronized
-    fun set(gameProcessInfo: GameProcessInfo) {
-        activeGame = gameProcessInfo
+    fun set(appId: Int) {
+        activeAppId = appId
     }
 
     @Synchronized
     fun clearIfMatches(appId: Int) {
-        if (activeGame?.appId == appId) {
-            activeGame = null
-        }
+        if (activeAppId == appId) activeAppId = null
     }
 
     @Synchronized
     fun clear() {
-        activeGame = null
+        activeAppId = null
     }
 }

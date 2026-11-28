@@ -32,7 +32,7 @@ object Membership {
     fun tierKnown(): Boolean = !PrefManager.gameNativeSignedIn.value || AccountApi.account.value != null
 
     /** The occasional membership pitch; the "ask for tip" switch turns only this off. */
-    fun canPitch(): Boolean = tierKnown() && !isMember() && !PrefManager.tipped
+    fun canPitch(): Boolean = false
 
     /** The account's tier, "none" when signed out, for noticing a plan change; null while the tier is not loaded. */
     fun planKey(): String? = if (tierKnown()) AccountApi.account.value?.tier ?: "none" else null
