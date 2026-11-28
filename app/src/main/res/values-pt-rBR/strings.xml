@@ -3455,4 +3455,9 @@
     <string name="cerberus_reset_profile">Restaurar perfil de runtime</string>
     <string name="cerberus_install_failed">A instalação não terminou. Dá para tentar de novo.</string>
     <string name="cerberus_download_rates">%1$d B/s descida · %2$d B/s subida · %3$d peers</string>
+    <string name="cerberus_ignore_file">Ignorar %1$s</string>
+    <string name="cerberus_ignored_file">Ignorado: %1$s</string>
+    <string name="cerberus_export_saves">Exportar saves</string>
+    <string name="cerberus_import_saves">Importar saves</string>
+    <string name="cerberus_saves_done">Saves atualizados.</string>
 </resources>

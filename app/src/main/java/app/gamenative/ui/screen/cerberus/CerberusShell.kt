@@ -54,8 +54,10 @@ import app.gamenative.install.GameInstaller
 import app.gamenative.library.LibraryAction
 import app.gamenative.library.LibraryGame
 import app.gamenative.library.LibraryRepository
+import app.gamenative.library.SaveTransfer
 import app.gamenative.library.libraryAction
 import app.gamenative.torrent.TorrentEngine
+import app.gamenative.torrent.TorrentFiles
 import app.gamenative.torrent.TorrentJob
 import app.gamenative.torrent.TorrentService
 import app.gamenative.torrent.TorrentState
@@ -329,9 +331,48 @@ private fun LibraryPane(
     onRemove: (LibraryGame, Boolean) -> Unit,
 ) {
     var pending by remember { mutableStateOf<LibraryGame?>(null) }
+    var saveGame by remember { mutableStateOf<LibraryGame?>(null) }
+    var saveMessage by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val exportSaves = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val game = saveGame
+        val folder = game?.folder?.let { File(it) }
+        if (uri == null || folder == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val temp = File(context.cacheDir, "cerberus-saves.zip")
+                SaveTransfer.exportToZip(folder, "saves", temp)
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    temp.inputStream().use { input -> input.copyTo(output) }
+                }
+                saveMessage = context.getString(R.string.cerberus_saves_done)
+            } catch (error: Exception) {
+                saveMessage = error.message
+            }
+        }
+    }
+    val importSaves = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val game = saveGame
+        val folder = game?.folder?.let { File(it) }
+        if (uri == null || folder == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val temp = File(context.cacheDir, "cerberus-saves-in.zip")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                }
+                SaveTransfer.importFromZip(folder, "saves", temp)
+                saveMessage = context.getString(R.string.cerberus_saves_done)
+            } catch (error: Exception) {
+                saveMessage = error.message
+            }
+        }
+    }
     Button(onClick = onImport, modifier = Modifier.heightIn(min = CerberusTokens.touch)) {
         Text(stringResource(R.string.cerberus_import_folder))
     }
+    saveMessage?.let { Text(it, color = CerberusTokens.accent) }
     if (games.isEmpty()) Text(stringResource(R.string.cerberus_library_empty), color = CerberusTokens.muted)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         items(games, key = { it.id }) { game ->
@@ -363,6 +404,20 @@ private fun LibraryPane(
                     }
                     TextButton(onClick = { pending = game }, modifier = Modifier.heightIn(min = CerberusTokens.touch)) {
                         Text(stringResource(R.string.cerberus_remove), color = CerberusTokens.paper)
+                    }
+                    if (game.folder != null) {
+                        TextButton(onClick = {
+                            saveGame = game
+                            exportSaves.launch("${game.title}-saves.zip")
+                        }, modifier = Modifier.heightIn(min = CerberusTokens.touch)) {
+                            Text(stringResource(R.string.cerberus_export_saves), color = CerberusTokens.paper)
+                        }
+                        TextButton(onClick = {
+                            saveGame = game
+                            importSaves.launch(arrayOf("application/zip", "*/*"))
+                        }, modifier = Modifier.heightIn(min = CerberusTokens.touch)) {
+                            Text(stringResource(R.string.cerberus_import_saves), color = CerberusTokens.paper)
+                        }
                     }
                 }
                 if (action == LibraryAction.CONFIRM) {
@@ -435,6 +490,21 @@ private fun DownloadsPane(onInstalled: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 color = CerberusTokens.accent,
             )
+            val entries = remember(job.uri) {
+                val file = File(job.uri)
+                if (!file.isFile) emptyList() else runCatching { TorrentFiles.listFiles(file.readBytes()) }.getOrDefault(emptyList())
+            }
+            val ignored = job.ignoredFiles.split(',').filter { it.isNotBlank() }.toSet()
+            entries.forEach { entry ->
+                if (ignored.contains(entry.index.toString())) {
+                    Text(stringResource(R.string.cerberus_ignored_file, entry.path), color = CerberusTokens.muted)
+                } else {
+                    TextButton(
+                        onClick = { TorrentService.ignore(context, job.id, entry.index, entries.size) },
+                        modifier = Modifier.heightIn(min = CerberusTokens.touch),
+                    ) { Text(stringResource(R.string.cerberus_ignore_file, entry.path), color = CerberusTokens.paper) }
+                }
+            }
             Row {
                 if (job.state == TorrentState.COMPLETED) {
                     TextButton(onClick = {

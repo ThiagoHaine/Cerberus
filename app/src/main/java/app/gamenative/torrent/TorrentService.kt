@@ -33,6 +33,12 @@ class TorrentService : Service() {
                 ACTION_PAUSE -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.pause(it) }
                 ACTION_RESUME -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.resume(it) }
                 ACTION_CANCEL -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.cancel(it, deleteFiles = true) }
+                ACTION_IGNORE -> {
+                    val id = intent.getLongExtra(EXTRA_ID, jobId)
+                    val fileIndex = intent.getIntExtra(EXTRA_INDEX, -1)
+                    val fileCount = intent.getIntExtra(EXTRA_COUNT, -1)
+                    if (id >= 0 && fileIndex >= 0 && fileCount > 0) current.ignoreFile(id, fileIndex, fileCount)
+                }
                 ACTION_ENQUEUE -> {
                     val uri = intent.getStringExtra(EXTRA_URI) ?: return@launch
                     val job = current.enqueue(
@@ -120,7 +126,10 @@ class TorrentService : Service() {
         const val ACTION_RESUME = "app.cerberus.torrent.RESUME"
         const val ACTION_CANCEL = "app.cerberus.torrent.CANCEL"
         const val ACTION_ENQUEUE = "app.cerberus.torrent.ENQUEUE"
+        const val ACTION_IGNORE = "app.cerberus.torrent.IGNORE"
         const val EXTRA_ID = "id"
+        const val EXTRA_INDEX = "index"
+        const val EXTRA_COUNT = "count"
         const val EXTRA_URI = "uri"
         const val EXTRA_NAME = "name"
         const val EXTRA_IDENTITY = "identity"
@@ -141,6 +150,15 @@ class TorrentService : Service() {
 
         fun command(context: Context, action: String, jobId: Long) {
             val intent = Intent(context, TorrentService::class.java).setAction(action).putExtra(EXTRA_ID, jobId)
+            context.startForegroundService(intent)
+        }
+
+        fun ignore(context: Context, jobId: Long, fileIndex: Int, fileCount: Int) {
+            val intent = Intent(context, TorrentService::class.java)
+                .setAction(ACTION_IGNORE)
+                .putExtra(EXTRA_ID, jobId)
+                .putExtra(EXTRA_INDEX, fileIndex)
+                .putExtra(EXTRA_COUNT, fileCount)
             context.startForegroundService(intent)
         }
     }
