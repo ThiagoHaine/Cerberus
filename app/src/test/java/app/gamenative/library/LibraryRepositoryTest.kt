@@ -3,6 +3,9 @@ package app.gamenative.library
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.gamenative.install.DownloadInstallBridge
+import app.gamenative.install.GameInstaller
+import app.gamenative.install.InstallState
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -51,5 +54,23 @@ class LibraryRepositoryTest {
         assertEquals(listOf(false), deleted)
         assertNull(database.libraryDao().get(game.id))
         assertEquals("Open", database.libraryDao().get("steam:570")!!.title)
+
+        val adopted = repository.recordInstall("Open", "steam:570", GameInstaller.inspect(folder))
+        assertEquals("FAILED", adopted.installState)
+        File(folder, "Game.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        repository.recordInstall("Open", "steam:570", GameInstaller.inspect(folder))
+        repository.resetRuntimeProfile("steam:570")
+        assertEquals("mode=restore-default", database.libraryDao().get("steam:570")!!.runtimeProfile)
+        assertTrue(File(folder, ".cerberus-profile.txt").readText().contains("restore-default"))
+
+        repository.recordInstall(
+            "Open",
+            "steam:570",
+            GameInstaller.inspect(folder).copy(state = InstallState.INSTALLING),
+        )
+        DownloadInstallBridge.beginInteractive(folder)
+        repository.reconcileInterrupted()
+        assertEquals("FAILED", database.libraryDao().get("steam:570")!!.installState)
+        assertTrue(File(folder, "Game.exe").isFile)
     }
 }

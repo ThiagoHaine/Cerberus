@@ -3698,4 +3698,17 @@
     <string name="cerberus_disable">Disable</string>
     <string name="cerberus_save">Save to library</string>
     <string name="cerberus_saved">Saved to the library.</string>
+    <string name="cerberus_install">Install</string>
+    <string name="cerberus_obtain">Get</string>
+    <string name="cerberus_run_installer">Run installer</string>
+    <string name="cerberus_choose_exe">Choose executable</string>
+    <string name="cerberus_locate">Locate folder</string>
+    <string name="cerberus_retry">Try again</string>
+    <string name="cerberus_open_sheet">Open sheet</string>
+    <string name="cerberus_import_folder">Import an existing folder</string>
+    <string name="cerberus_pick_source_file">Choose a JSON file</string>
+    <string name="cerberus_source_file_empty">That file is empty.</string>
+    <string name="cerberus_reset_profile">Reset runtime profile</string>
+    <string name="cerberus_install_failed">The installation did not finish. You can try again.</string>
+    <string name="cerberus_download_rates">%1$d B/s down · %2$d B/s up · %3$d peers</string>
 </resources>

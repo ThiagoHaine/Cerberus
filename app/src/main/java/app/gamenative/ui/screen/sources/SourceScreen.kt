@@ -1,5 +1,7 @@
 package app.gamenative.ui.screen.sources
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,6 +61,30 @@ fun SourceScreen(onBack: () -> Unit) {
         OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sources_name_hint)) }, singleLine = true)
         OutlinedTextField(location, { location = it }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sources_url_hint)) }, singleLine = true)
         OutlinedTextField(document, { document = it }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.sources_document_hint)) }, minLines = 3)
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                message = null
+                try {
+                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    if (text.isNullOrBlank()) {
+                        message = context.getString(R.string.cerberus_source_file_empty)
+                    } else {
+                        repository.add(name = name.ifBlank { "source" }, location = null, document = text)
+                        name = ""
+                        document = ""
+                        sources = repository.sources()
+                    }
+                } catch (error: SourceException) {
+                    message = error.message
+                } catch (error: Exception) {
+                    message = error.message
+                }
+            }
+        }
+        Button(onClick = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.cerberus_pick_source_file))
+        }
         Button(onClick = {
             scope.launch {
                 message = null

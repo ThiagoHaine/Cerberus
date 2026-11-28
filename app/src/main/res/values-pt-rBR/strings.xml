@@ -3442,4 +3442,17 @@
     <string name="cerberus_disable">Desativar</string>
     <string name="cerberus_save">Guardar na biblioteca</string>
     <string name="cerberus_saved">Guardado na biblioteca.</string>
+    <string name="cerberus_install">Instalar</string>
+    <string name="cerberus_obtain">Obter</string>
+    <string name="cerberus_run_installer">Executar instalador</string>
+    <string name="cerberus_choose_exe">Escolher executável</string>
+    <string name="cerberus_locate">Localizar pasta</string>
+    <string name="cerberus_retry">Tentar de novo</string>
+    <string name="cerberus_open_sheet">Abrir ficha</string>
+    <string name="cerberus_import_folder">Importar uma pasta existente</string>
+    <string name="cerberus_pick_source_file">Escolher um arquivo JSON</string>
+    <string name="cerberus_source_file_empty">Esse arquivo está vazio.</string>
+    <string name="cerberus_reset_profile">Restaurar perfil de runtime</string>
+    <string name="cerberus_install_failed">A instalação não terminou. Dá para tentar de novo.</string>
+    <string name="cerberus_download_rates">%1$d B/s descida · %2$d B/s subida · %3$d peers</string>
 </resources>

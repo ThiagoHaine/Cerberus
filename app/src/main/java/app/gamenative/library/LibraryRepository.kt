@@ -2,7 +2,9 @@ package app.gamenative.library
 
 import android.content.Context
 import androidx.room.Room
+import app.gamenative.install.DownloadInstallBridge
 import app.gamenative.install.GameInstaller
+import app.gamenative.install.InstallInspection
 import app.gamenative.install.InstallState
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,48 @@ class LibraryRepository internal constructor(
         )
         dao.upsert(game.toEntity())
         return game
+    }
+
+    suspend fun recordInstall(
+        title: String,
+        catalogueIdentity: String?,
+        inspection: InstallInspection,
+        coverUrl: String? = null,
+    ): LibraryGame {
+        val id = catalogueIdentity ?: "local:${inspection.folder}"
+        val existing = dao.get(id)?.toModel()
+        val game = LibraryGame(
+            id = id,
+            title = title.ifBlank { existing?.title ?: File(inspection.folder).name },
+            catalogueIdentity = catalogueIdentity ?: existing?.catalogueIdentity,
+            folder = inspection.folder,
+            executable = inspection.executable,
+            workingDirectory = inspection.workingDirectory,
+            launchArgs = inspection.launchArgs,
+            favorite = existing?.favorite ?: false,
+            playTimeSeconds = existing?.playTimeSeconds ?: 0,
+            lastPlayedAt = existing?.lastPlayedAt,
+            installState = inspection.state.name,
+            sessionStartedAt = existing?.sessionStartedAt,
+            lastHeartbeatAt = existing?.lastHeartbeatAt,
+            coverUrl = coverUrl ?: existing?.coverUrl,
+            runtimeProfile = existing?.runtimeProfile ?: "",
+        )
+        dao.upsert(game.toEntity())
+        return game
+    }
+
+    suspend fun reconcileInterrupted() {
+        dao.all().filter { it.installState == InstallState.INSTALLING.name && it.folder != null }.forEach { row ->
+            val inspection = DownloadInstallBridge.reconcile(File(row.folder!!))
+            dao.upsert(row.toModel().copy(installState = inspection.state.name, executable = inspection.executable).toEntity())
+        }
+    }
+
+    suspend fun resetRuntimeProfile(id: String) {
+        val current = require(id)
+        current.folder?.let { RuntimeProfile.writeRestore(File(it)) }
+        dao.upsert(current.copy(runtimeProfile = "mode=restore-default").toEntity())
     }
 
     suspend fun addCatalogue(identity: String, title: String, coverUrl: String?): LibraryGame {
@@ -148,8 +192,12 @@ class LibraryRepository internal constructor(
         private val heartbeatScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private var heartbeat: Job? = null
 
+        @Volatile
+        private var watchedId: String? = null
+
         fun watch(context: Context, id: String) {
             heartbeat?.cancel()
+            watchedId = id
             val repository = create(context)
             heartbeat = heartbeatScope.launch {
                 while (isActive) {
@@ -163,8 +211,17 @@ class LibraryRepository internal constructor(
             heartbeat?.cancel()
         }
 
+        suspend fun endWatched(context: Context) {
+            stopWatching()
+            val id = watchedId ?: return
+            watchedId = null
+            create(context).endSession(id)
+        }
+
         fun create(context: Context): LibraryRepository {
-            val database = Room.databaseBuilder(context, LibraryDatabase::class.java, "cerberus-library.db").build()
+            val database = Room.databaseBuilder(context, LibraryDatabase::class.java, "cerberus-library.db")
+                .addMigrations(LibraryDatabase.MIGRATION_1_2)
+                .build()
             return LibraryRepository(database.libraryDao())
         }
     }
@@ -185,14 +242,15 @@ data class LibraryGame(
     val sessionStartedAt: Long?,
     val lastHeartbeatAt: Long?,
     val coverUrl: String?,
+    val runtimeProfile: String = "",
 )
 
 private fun LibraryGameEntity.toModel() = LibraryGame(
     id, title, catalogueIdentity, folder, executable, workingDirectory, launchArgs, favorite,
-    playTimeSeconds, lastPlayedAt, installState, sessionStartedAt, lastHeartbeatAt, coverUrl,
+    playTimeSeconds, lastPlayedAt, installState, sessionStartedAt, lastHeartbeatAt, coverUrl, runtimeProfile,
 )
 
 private fun LibraryGame.toEntity() = LibraryGameEntity(
     id, title, catalogueIdentity, folder, executable, workingDirectory, launchArgs, favorite,
-    playTimeSeconds, lastPlayedAt, installState, sessionStartedAt, lastHeartbeatAt, coverUrl,
+    playTimeSeconds, lastPlayedAt, installState, sessionStartedAt, lastHeartbeatAt, coverUrl, runtimeProfile,
 )

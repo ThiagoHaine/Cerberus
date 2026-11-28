@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +50,7 @@ import com.skydoves.landscapist.coil.CoilImage
 import kotlinx.coroutines.launch
 
 @Composable
-fun CatalogueScreen(onBack: () -> Unit) {
+fun CatalogueScreen(onBack: () -> Unit, initialIdentity: String? = null) {
     val context = LocalContext.current
     val repository = remember { CatalogueRepository.get(context) }
     val sources = remember { SourceRepository.create(context) }
@@ -62,6 +63,21 @@ fun CatalogueScreen(onBack: () -> Unit) {
     var options by remember { mutableStateOf<List<SourceCandidate>>(emptyList()) }
     var message by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialIdentity) {
+        val appId = initialIdentity?.removePrefix("steam:")?.toIntOrNull() ?: return@LaunchedEffect
+        loading = true
+        message = null
+        try {
+            val sheet = repository.details(appId)
+            selected = sheet
+            options = sources.optionsFor(sheet.identity)
+        } catch (error: CatalogueException) {
+            message = error.message
+        } finally {
+            loading = false
+        }
+    }
 
     Column(
         modifier = Modifier

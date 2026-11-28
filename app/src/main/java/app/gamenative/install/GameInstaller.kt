@@ -1,13 +1,15 @@
 package app.gamenative.install
 
 import android.content.Context
+import android.util.Log
 import app.gamenative.PrefManager
+import app.gamenative.library.RuntimeProfile
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.CustomGameScanner
 import com.winlator.container.Container
 import java.io.File
 
-enum class InstallState { PENDING, INSTALLING, READY, FAILED, REMOVING }
+enum class InstallState { PENDING, INSTALLING, READY, FAILED, REMOVING, AWAITING_SESSION }
 
 data class InstallInspection(
     val state: InstallState,
@@ -84,12 +86,18 @@ object GameInstaller {
 
     fun applyLaunchPreferences(container: Container) {
         val folderPath = ContainerUtils.getADrivePath(container.drives) ?: return
-        val saved = readMarker(File(folderPath)) ?: return
-        val exe = File(folderPath, saved.executable.replace('/', File.separatorChar))
-        if (!exe.isFile) return
-        container.executablePath = saved.executable.replace('/', '\\')
-        container.execArgs = saved.launchArgs
-        container.saveData()
+        val folder = File(folderPath)
+        val saved = readMarker(folder)
+        if (saved != null) {
+            val exe = File(folder, saved.executable.replace('/', File.separatorChar))
+            if (exe.isFile) {
+                container.executablePath = saved.executable.replace('/', '\\')
+                container.execArgs = saved.launchArgs
+                container.saveData()
+            }
+        }
+        runCatching { RuntimeProfile.applyIfNeeded(container, folder) }
+            .onFailure { Log.w("Cerberus", "Runtime profile was not applied", it) }
     }
 
     private fun writeMarker(folder: File, executable: String, workingDirectory: String, launchArgs: String) {

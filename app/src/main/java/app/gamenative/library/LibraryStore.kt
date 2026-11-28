@@ -7,6 +7,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "library_game")
@@ -25,6 +27,7 @@ data class LibraryGameEntity(
     val sessionStartedAt: Long?,
     val lastHeartbeatAt: Long?,
     val coverUrl: String?,
+    val runtimeProfile: String = "",
 )
 
 @Dao
@@ -45,7 +48,15 @@ interface LibraryDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [LibraryGameEntity::class], version = 1, exportSchema = false)
+@Database(entities = [LibraryGameEntity::class], version = 2, exportSchema = false)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE library_game ADD COLUMN runtimeProfile TEXT NOT NULL DEFAULT ''")
+            }
+        }
+    }
 }
