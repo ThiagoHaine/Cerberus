@@ -1,0 +1,165 @@
+package app.gamenative.ui.screen.cerberus
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Source
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.gamenative.BuildConfig
+import app.gamenative.R
+
+@Composable
+internal fun CerberusSettingsPane(
+    onAdvanced: () -> Unit,
+    onSources: () -> Unit,
+    onRuntime: () -> Unit,
+    onImportFolder: () -> Unit,
+    onToggleOrientation: () -> Unit,
+) {
+    val context = LocalContext.current
+    var noticesText by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(CerberusTokens.spaceLg),
+        verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceXl),
+    ) {
+        item(key = "group_content") {
+            CerberusSettingsGroup(title = stringResource(R.string.cerberus_settings_group_content)) {
+                CerberusSettingsRow(
+                    icon = Icons.Rounded.Source,
+                    title = stringResource(R.string.sources_title),
+                    subtitle = stringResource(R.string.cerberus_sources_subtitle),
+                    onClick = onSources,
+                    showDivider = true,
+                )
+                CerberusSettingsRow(
+                    icon = Icons.Rounded.CreateNewFolder,
+                    title = stringResource(R.string.cerberus_import_folder),
+                    subtitle = stringResource(R.string.cerberus_import_folder_subtitle),
+                    onClick = onImportFolder,
+                    showDivider = false,
+                )
+            }
+        }
+
+        item(key = "group_runtime") {
+            CerberusSettingsGroup(title = stringResource(R.string.cerberus_settings_group_runtime)) {
+                CerberusSettingsRow(
+                    icon = Icons.Rounded.DeveloperBoard,
+                    title = stringResource(R.string.cerberus_runtime),
+                    subtitle = stringResource(R.string.cerberus_runtime_subtitle),
+                    onClick = onRuntime,
+                    showDivider = true,
+                )
+                CerberusSettingsRow(
+                    icon = Icons.Rounded.Tune,
+                    title = stringResource(R.string.cerberus_advanced_settings),
+                    subtitle = stringResource(R.string.cerberus_advanced_settings_subtitle),
+                    onClick = onAdvanced,
+                    showDivider = false,
+                )
+            }
+        }
+
+        item(key = "group_display") {
+            CerberusSettingsGroup(title = stringResource(R.string.cerberus_settings_group_display)) {
+                CerberusSettingsRow(
+                    icon = Icons.Rounded.ScreenRotation,
+                    title = stringResource(R.string.toggle_orientation),
+                    subtitle = stringResource(R.string.cerberus_orientation_subtitle),
+                    onClick = onToggleOrientation,
+                    showDivider = false,
+                )
+            }
+        }
+
+        item(key = "group_about") {
+            CerberusSettingsGroup(title = stringResource(R.string.cerberus_settings_group_about)) {
+                CerberusSettingsRow(
+                    icon = Icons.Rounded.Description,
+                    title = stringResource(R.string.cerberus_licenses),
+                    subtitle = stringResource(R.string.cerberus_licenses_subtitle),
+                    onClick = {
+                        noticesText = runCatching {
+                            context.assets.open("cerberus/NOTICES.txt").bufferedReader().use { it.readText() }
+                        }.getOrDefault("GPL-3.0")
+                    },
+                    showDivider = false,
+                    trailing = {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CerberusTokens.textMuted,
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    noticesText?.let { notices ->
+        AlertDialog(
+            onDismissRequest = { noticesText = null },
+            containerColor = CerberusTokens.bgSurfaceElevated,
+            titleContentColor = CerberusTokens.textPrimary,
+            shape = RoundedCornerShape(CerberusTokens.radiusXl),
+            title = {
+                Text(
+                    text = stringResource(R.string.cerberus_licenses),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = notices,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CerberusTokens.textSecondary,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { noticesText = null },
+                    modifier = Modifier.heightIn(min = CerberusTokens.touch),
+                ) {
+                    Text(
+                        text = stringResource(R.string.cerberus_close),
+                        color = CerberusTokens.accentLight,
+                    )
+                }
+            },
+        )
+    }
+}

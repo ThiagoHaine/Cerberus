@@ -1,233 +1,349 @@
 package app.gamenative.ui.screen.catalogue
 
+import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Source
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.gamenative.R
 import app.gamenative.catalogue.CatalogueException
 import app.gamenative.catalogue.CatalogueGame
 import app.gamenative.catalogue.CatalogueRepository
+import app.gamenative.library.LibraryGame
 import app.gamenative.library.LibraryRepository
 import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceRepository
 import app.gamenative.torrent.TorrentService
+import app.gamenative.ui.screen.cerberus.CerberusCoverPoster
 import app.gamenative.ui.screen.cerberus.CerberusEmptyState
 import app.gamenative.ui.screen.cerberus.CerberusErrorState
-import app.gamenative.ui.screen.cerberus.CerberusSkeleton
+import app.gamenative.ui.screen.cerberus.CerberusNoticeBanner
+import app.gamenative.ui.screen.cerberus.CerberusPosterCard
+import app.gamenative.ui.screen.cerberus.CerberusPrimaryButton
+import app.gamenative.ui.screen.cerberus.CerberusSearchField
+import app.gamenative.ui.screen.cerberus.CerberusSecondaryButton
+import app.gamenative.ui.screen.cerberus.CerberusSectionHeader
+import app.gamenative.ui.screen.cerberus.CerberusStatusBadge
+import app.gamenative.ui.screen.cerberus.CerberusTheme
+import app.gamenative.ui.screen.cerberus.CerberusTokens
+import app.gamenative.ui.screen.cerberus.CerberusTonalButton
+import app.gamenative.ui.screen.cerberus.cerberusFocusRing
+import app.gamenative.ui.screen.cerberus.cerberusInstallStatus
+import app.gamenative.ui.screen.cerberus.steamHeroBannerUrl
+import app.gamenative.ui.screen.cerberus.steamPortraitCoverUrl
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import kotlinx.coroutines.launch
 
 @Composable
-fun CatalogueScreen(onBack: () -> Unit, initialIdentity: String? = null) {
+fun CatalogueScreen(
+    onBack: () -> Unit,
+    initialIdentity: String? = null,
+    onManageSources: (() -> Unit)? = null,
+    onOpenDownloads: (() -> Unit)? = null,
+    onPlayLibraryGame: ((LibraryGame) -> Unit)? = null,
+    onOpenRuntime: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val repository = remember { CatalogueRepository.get(context) }
     val sources = remember { SourceRepository.create(context) }
+    val libraryRepository = remember { LibraryRepository.create(context) }
+    val libraryGames by libraryRepository.observe().collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var appIdText by remember { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var hasSearched by rememberSaveable { mutableStateOf(false) }
     var games by remember { mutableStateOf<List<CatalogueGame>>(emptyList()) }
     var cursor by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<CatalogueGame?>(null) }
     var options by remember { mutableStateOf<List<SourceCandidate>>(emptyList()) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var noticeMessage by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
 
-    LaunchedEffect(initialIdentity) {
-        val appId = initialIdentity?.removePrefix("steam:")?.toIntOrNull() ?: return@LaunchedEffect
-        loading = true
-        message = null
-        try {
-            val sheet = repository.details(appId)
-            selected = sheet
-            options = sources.optionsFor(sheet.identity)
-        } catch (error: CatalogueException) {
-            message = error.message
-        } finally {
-            loading = false
+    fun performSearch() {
+        keyboard?.hide()
+        scope.launch {
+            loading = true
+            errorMessage = null
+            hasSearched = true
+            try {
+                val page = repository.search(query)
+                games = page.games
+                cursor = page.nextCursor
+            } catch (error: Exception) {
+                errorMessage = error.message
+            } finally {
+                loading = false
+            }
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {
-                if (selected != null) selected = null else onBack()
-            }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cancel))
+    fun openDetails(game: CatalogueGame) {
+        scope.launch {
+            loading = true
+            errorMessage = null
+            noticeMessage = null
+            try {
+                val sheet = repository.details(game.appId)
+                selected = sheet
+                options = sources.optionsFor(sheet.identity)
+            } catch (error: CatalogueException) {
+                errorMessage = error.message
+                selected = game
+                options = runCatching { sources.optionsFor(game.identity) }.getOrDefault(emptyList())
+            } finally {
+                loading = false
             }
-            Text(stringResource(R.string.catalogue_title), style = MaterialTheme.typography.titleLarge)
         }
-        val open = selected
-        if (open != null) {
-            CatalogueDetail(open, options, onSave = {
-                scope.launch {
-                    LibraryRepository.create(context).addCatalogue(open.identity, open.name, open.headerUrl)
-                    message = context.getString(R.string.cerberus_saved)
-                }
-            })
-            message?.let { Text(it) }
-            return
-        }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.catalogue_search_hint)) },
-            singleLine = true,
-        )
-        Spacer(Modifier.height(8.dp))
-        var showAppId by remember { mutableStateOf(false) }
-        TextButton(onClick = { showAppId = !showAppId }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.catalogue_app_id_hint))
-        }
-        if (showAppId) {
-            OutlinedTextField(
-                value = appIdText,
-                onValueChange = { appIdText = it.filter { char -> char.isDigit() } },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.catalogue_app_id_hint)) },
-                singleLine = true,
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                scope.launch {
-                    loading = true
-                    message = null
-                    val page = repository.search(query)
+    }
+
+    LaunchedEffect(initialIdentity) {
+        val appId = initialIdentity?.removePrefix("steam:")?.toIntOrNull()
+        if (appId != null) {
+            loading = true
+            errorMessage = null
+            try {
+                val sheet = repository.details(appId)
+                selected = sheet
+                options = sources.optionsFor(sheet.identity)
+            } catch (error: CatalogueException) {
+                errorMessage = error.message
+            } finally {
+                loading = false
+            }
+        } else if (games.isEmpty() && !hasSearched) {
+            // Carrega jogos já em cache local se houver, para evitar tela em branco
+            runCatching { repository.search("") }.onSuccess { page ->
+                if (page.games.isNotEmpty()) {
                     games = page.games
                     cursor = page.nextCursor
-                    loading = false
                 }
-            }            ) {
-                Text(stringResource(R.string.catalogue_search))
             }
-            if (showAppId) {
-            Button(
-                enabled = appIdText.isNotBlank() && !loading,
-                onClick = {
-                    val appId = appIdText.toIntOrNull() ?: return@Button
+        }
+    }
+
+    CerberusTheme {
+        val open = selected
+        if (open != null) {
+            val libraryEntry = remember(libraryGames, open.identity) {
+                libraryGames.firstOrNull { it.catalogueIdentity == open.identity || it.id == open.identity }
+            }
+            CatalogueGameDetail(
+                game = open,
+                options = options,
+                libraryEntry = libraryEntry,
+                notice = noticeMessage,
+                onDismissNotice = { noticeMessage = null },
+                onBack = {
+                    noticeMessage = null
+                    selected = null
+                    if (initialIdentity != null) onBack()
+                },
+                onSaveToLibrary = {
                     scope.launch {
-                        loading = true
-                        message = null
-                        try {
-                            val game = repository.refresh(appId)
-                            selected = game
-                            games = listOf(game) + games.filter { it.appId != game.appId }
-                        } catch (error: CatalogueException) {
-                            message = error.message
-                        } finally {
-                            loading = false
-                        }
+                        libraryRepository.addCatalogue(open.identity, open.name, open.headerUrl)
+                        noticeMessage = context.getString(R.string.cerberus_saved)
                     }
                 },
-            ) {
-                Text(stringResource(R.string.catalogue_fetch))
-            }
-            }
-        }
-        if (loading) {
-            CerberusSkeleton()
-        }
-        message?.let {
-            CerberusErrorState(message = it)
-        }
-        LazyColumn(
-            contentPadding = PaddingValues(top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (games.isEmpty() && !loading) {
-                item {
-                    CerberusEmptyState(
-                        title = stringResource(R.string.catalogue_empty),
-                        body = stringResource(R.string.cerberus_home_lead),
+                onPlay = { entry -> onPlayLibraryGame?.invoke(entry) },
+                onDownloadOption = { option ->
+                    TorrentService.enqueue(
+                        context,
+                        option.uris.first(),
+                        option.title,
+                        option.catalogueIdentity ?: open.identity,
                     )
-                }
+                    noticeMessage = context.getString(R.string.sources_download_started, option.title)
+                    onOpenDownloads?.invoke()
+                },
+                onManageSources = onManageSources,
+                onOpenRuntime = onOpenRuntime,
+            )
+            return@CerberusTheme
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(CerberusTokens.bgBase)
+                .padding(horizontal = CerberusTokens.spaceLg),
+            verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+        ) {
+            Spacer(Modifier.height(CerberusTokens.spaceXs))
+
+            // Barra de pesquisa refinada + botão compacto de busca
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
+            ) {
+                CerberusSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.catalogue_search_hint),
+                    onSearch = { performSearch() },
+                    modifier = Modifier.weight(1f),
+                )
+                CerberusPrimaryButton(
+                    text = stringResource(R.string.catalogue_search),
+                    icon = Icons.Rounded.Search,
+                    onClick = { performSearch() },
+                )
             }
-            items(games, key = { it.appId }) { game ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                        scope.launch {
-                            loading = true
-                            message = null
-                            try {
-                                val sheet = repository.details(game.appId)
-                                selected = sheet
-                                options = sources.optionsFor(sheet.identity)
-                            } catch (error: CatalogueException) {
-                                message = error.message
-                                selected = game
-                            } finally {
-                                loading = false
-                            }
-                        }
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+
+            errorMessage?.let { msg ->
+                CerberusErrorState(
+                    message = msg,
+                    onRetry = { performSearch() },
+                )
+            }
+
+            if (loading) {
+                ExploreSkeletonGrid(modifier = Modifier.weight(1f))
+            } else if (games.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (game.headerUrl != null) {
-                        CoilImage(
-                            imageModel = { game.headerUrl },
-                            imageOptions = ImageOptions(contentScale = ContentScale.Crop, contentDescription = game.name),
-                            modifier = Modifier.size(72.dp, 40.dp),
+                    if (hasSearched) {
+                        CerberusEmptyState(
+                            title = stringResource(R.string.catalogue_no_results),
+                            body = stringResource(R.string.catalogue_no_results_body),
+                            icon = Icons.Rounded.Search,
                         )
                     } else {
-                        Spacer(Modifier.size(72.dp, 40.dp).background(MaterialTheme.colorScheme.surfaceVariant))
+                        CerberusEmptyState(
+                            title = stringResource(R.string.catalogue_title),
+                            body = stringResource(R.string.catalogue_empty),
+                            icon = Icons.Rounded.Explore,
+                        )
                     }
-                    Text(game.name, style = MaterialTheme.typography.titleMedium)
                 }
-            }
-            if (cursor != null) {
-                item {
-                    Button(onClick = {
-                        val next = cursor ?: return@Button
-                        scope.launch {
-                            val page = repository.search(query, next)
-                            games = games + page.games
-                            cursor = page.nextCursor
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 114.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = CerberusTokens.spaceXl),
+                    horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+                    verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+                ) {
+                    items(games, key = { it.appId }) { game ->
+                        val inLibrary = libraryGames.any { it.catalogueIdentity == game.identity }
+                        CerberusPosterCard(
+                            title = game.name,
+                            primaryCoverUrl = steamPortraitCoverUrl(game.identity, game.headerUrl),
+                            fallbackCoverUrl = game.headerUrl,
+                            subtitle = if (inLibrary) stringResource(R.string.catalogue_in_library)
+                            else game.genres.firstOrNull(),
+                            onClick = { openDetails(game) },
+                        )
+                    }
+
+                    if (cursor != null) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = CerberusTokens.spaceMd),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (loadingMore) {
+                                    CircularProgressIndicator(
+                                        color = CerberusTokens.accentBright,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                } else {
+                                    CerberusSecondaryButton(
+                                        text = stringResource(R.string.catalogue_more),
+                                        onClick = {
+                                            val next = cursor ?: return@CerberusSecondaryButton
+                                            scope.launch {
+                                                loadingMore = true
+                                                try {
+                                                    val page = repository.search(query, next)
+                                                    games = (games + page.games).distinctBy { it.appId }
+                                                    cursor = page.nextCursor
+                                                } catch (error: Exception) {
+                                                    errorMessage = error.message
+                                                } finally {
+                                                    loadingMore = false
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
-                    }) {
-                        Text(stringResource(R.string.catalogue_more))
                     }
                 }
             }
@@ -236,45 +352,482 @@ fun CatalogueScreen(onBack: () -> Unit, initialIdentity: String? = null) {
 }
 
 @Composable
-private fun CatalogueDetail(game: CatalogueGame, options: List<SourceCandidate>, onSave: () -> Unit) {
-    val context = LocalContext.current
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            game.headerUrl?.let { url ->
-                CoilImage(
-                    imageModel = { url },
-                    imageOptions = ImageOptions(contentScale = ContentScale.Crop, contentDescription = game.name),
-                    modifier = Modifier.fillMaxWidth().height(160.dp),
+private fun ExploreSkeletonGrid(modifier: Modifier = Modifier) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 114.dp),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+        verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+    ) {
+        items(9) {
+            Column(verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(CerberusTokens.radiusMd))
+                        .background(CerberusTokens.bgSurfaceElevated),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(CerberusTokens.bgSurfaceElevated),
                 )
             }
-            Text(game.name, style = MaterialTheme.typography.headlineSmall)
-            Text(game.identity, style = MaterialTheme.typography.labelMedium)
-            Button(onClick = onSave) { Text(stringResource(R.string.cerberus_save)) }
-            if (game.genres.isNotEmpty()) {
-                Text(game.genres.joinToString(" · "))
-            }
-            if (game.shortDescription.isNotBlank()) {
-                Text(game.shortDescription)
-            }
-            if (game.description.isNotBlank()) {
-                Text(game.description)
-            }
-            game.screenshots.forEach { url ->
-                CoilImage(
-                    imageModel = { url },
-                    imageOptions = ImageOptions(contentScale = ContentScale.Fit, contentDescription = game.name),
-                    modifier = Modifier.fillMaxWidth().height(140.dp),
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CatalogueGameDetail(
+    game: CatalogueGame,
+    options: List<SourceCandidate>,
+    libraryEntry: LibraryGame?,
+    notice: String?,
+    onDismissNotice: () -> Unit,
+    onBack: () -> Unit,
+    onSaveToLibrary: () -> Unit,
+    onPlay: (LibraryGame) -> Unit,
+    onDownloadOption: (SourceCandidate) -> Unit,
+    onManageSources: (() -> Unit)?,
+    onOpenRuntime: (() -> Unit)?,
+) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var descriptionExpanded by remember(game.appId) { mutableStateOf(false) }
+    var requirementsExpanded by remember(game.appId) { mutableStateOf(false) }
+    val bannerUrl = remember(game) {
+        steamHeroBannerUrl(game.identity, game.backgroundUrl, game.headerUrl)
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CerberusTokens.bgBase),
+        contentPadding = PaddingValues(bottom = CerberusTokens.space2xl),
+    ) {
+        // Banner Hero com botão voltar flutuante
+        item(key = "hero") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (landscape) 180.dp else 220.dp),
+            ) {
+                if (!bannerUrl.isNullOrBlank()) {
+                    CoilImage(
+                        imageModel = { bannerUrl },
+                        imageOptions = ImageOptions(
+                            contentScale = ContentScale.Crop,
+                            contentDescription = game.name,
+                        ),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(CerberusTokens.accentContainer, CerberusTokens.bgBase),
+                                ),
+                            ),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to CerberusTokens.bgBase.copy(alpha = 0.25f),
+                                0.55f to CerberusTokens.bgBase.copy(alpha = 0.65f),
+                                1f to CerberusTokens.bgBase,
+                            ),
+                        ),
                 )
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(CerberusTokens.spaceMd)
+                        .size(CerberusTokens.touch)
+                        .clip(CircleShape)
+                        .background(CerberusTokens.bgBase.copy(alpha = 0.72f))
+                        .cerberusFocusRing(CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cerberus_back),
+                        tint = CerberusTokens.textPrimary,
+                    )
+                }
             }
-            if (game.requirements.isNotBlank()) {
-                Text(game.requirements)
+        }
+
+        // Cabeçalho com capa 2:3 + Título + Gêneros + Ação Principal
+        item(key = "header") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CerberusTokens.spaceLg),
+                verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceLg),
+            ) {
+                if (notice != null) {
+                    CerberusNoticeBanner(message = notice, onDismiss = onDismissNotice)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceLg),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    CerberusCoverPoster(
+                        title = game.name,
+                        primaryUrl = steamPortraitCoverUrl(game.identity, game.headerUrl),
+                        fallbackUrl = game.headerUrl,
+                        cornerRadius = CerberusTokens.radiusMd,
+                        modifier = Modifier.size(width = 108.dp, height = 162.dp),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
+                    ) {
+                        Text(
+                            text = game.name,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = CerberusTokens.textPrimary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (libraryEntry != null) {
+                            CerberusStatusBadge(visual = cerberusInstallStatus(libraryEntry.installState))
+                        }
+                        if (game.genres.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                game.genres.take(4).forEach { genre ->
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = CerberusTokens.bgSurfaceElevated,
+                                        border = BorderStroke(1.dp, CerberusTokens.borderSubtle),
+                                    ) {
+                                        Text(
+                                            text = genre,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CerberusTokens.textSecondary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Ação principal única + ações secundárias discretas
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val isInstalled = libraryEntry?.installState == "READY"
+                    when {
+                        isInstalled -> {
+                            CerberusPrimaryButton(
+                                text = stringResource(R.string.cerberus_play),
+                                icon = Icons.Rounded.PlayArrow,
+                                onClick = { onPlay(libraryEntry) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        options.isNotEmpty() -> {
+                            CerberusPrimaryButton(
+                                text = stringResource(R.string.catalogue_download),
+                                icon = Icons.Rounded.Download,
+                                onClick = { onDownloadOption(options.first()) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        libraryEntry == null -> {
+                            CerberusPrimaryButton(
+                                text = stringResource(R.string.cerberus_save),
+                                icon = Icons.Rounded.BookmarkBorder,
+                                onClick = onSaveToLibrary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        else -> {
+                            CerberusTonalButton(
+                                text = stringResource(R.string.catalogue_in_library),
+                                icon = Icons.Rounded.BookmarkAdded,
+                                onClick = {},
+                                enabled = false,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    if (libraryEntry == null && options.isNotEmpty()) {
+                        CerberusTonalButton(
+                            text = stringResource(R.string.cerberus_save),
+                            icon = Icons.Rounded.BookmarkBorder,
+                            onClick = onSaveToLibrary,
+                        )
+                    }
+
+                    if (libraryEntry != null && onOpenRuntime != null) {
+                        IconButton(
+                            onClick = onOpenRuntime,
+                            modifier = Modifier
+                                .size(CerberusTokens.touch)
+                                .clip(RoundedCornerShape(CerberusTokens.radiusMd))
+                                .background(CerberusTokens.bgSurfaceElevated)
+                                .border(1.dp, CerberusTokens.borderSubtle, RoundedCornerShape(CerberusTokens.radiusMd))
+                                .cerberusFocusRing(RoundedCornerShape(CerberusTokens.radiusMd)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = stringResource(R.string.cerberus_runtime),
+                                tint = CerberusTokens.textPrimary,
+                            )
+                        }
+                    }
+                }
             }
-            options.forEach { option ->
-                Text("${option.title} · ${option.fileSize ?: ""}")
-                Text(option.uris.first())
-                Button(onClick = {
-                    TorrentService.enqueue(context, option.uris.first(), option.title, option.catalogueIdentity)
-                }) { Text(stringResource(R.string.catalogue_download)) }
+        }
+
+        // Opções de download organizadas
+        item(key = "downloads_section") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CerberusTokens.spaceLg, vertical = CerberusTokens.spaceLg),
+                verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
+            ) {
+                CerberusSectionHeader(
+                    title = stringResource(R.string.catalogue_download_options),
+                    actionLabel = if (onManageSources != null) stringResource(R.string.catalogue_manage_sources) else null,
+                    onAction = onManageSources,
+                )
+                if (options.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(CerberusTokens.radiusMd),
+                        color = CerberusTokens.bgSurface,
+                        border = BorderStroke(1.dp, CerberusTokens.borderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(CerberusTokens.spaceLg),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Source,
+                                contentDescription = null,
+                                tint = CerberusTokens.textMuted,
+                            )
+                            Text(
+                                text = stringResource(R.string.catalogue_no_sources_for_game),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CerberusTokens.textSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm)) {
+                        options.forEach { option ->
+                            Surface(
+                                shape = RoundedCornerShape(CerberusTokens.radiusMd),
+                                color = CerberusTokens.bgSurface,
+                                border = BorderStroke(1.dp, CerberusTokens.borderSubtle),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(CerberusTokens.spaceMd),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = option.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = CerberusTokens.textPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val meta = listOfNotNull(option.fileSize, option.uploadDate)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · ")
+                                        if (meta.isNotBlank()) {
+                                            Text(
+                                                text = meta,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = CerberusTokens.textSecondary,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    CerberusTonalButton(
+                                        text = stringResource(R.string.catalogue_download),
+                                        icon = Icons.Rounded.Download,
+                                        onClick = { onDownloadOption(option) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Galeria horizontal de screenshots
+        if (game.screenshots.isNotEmpty()) {
+            item(key = "screenshots") {
+                Column(
+                    modifier = Modifier.padding(bottom = CerberusTokens.spaceLg),
+                    verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
+                ) {
+                    CerberusSectionHeader(
+                        title = stringResource(R.string.catalogue_screenshots),
+                        modifier = Modifier.padding(horizontal = CerberusTokens.spaceLg),
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = CerberusTokens.spaceLg),
+                        horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+                    ) {
+                        items(game.screenshots.take(8)) { shotUrl ->
+                            CoilImage(
+                                imageModel = { shotUrl },
+                                imageOptions = ImageOptions(
+                                    contentScale = ContentScale.Crop,
+                                    contentDescription = game.name,
+                                ),
+                                modifier = Modifier
+                                    .width(248.dp)
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(CerberusTokens.radiusMd))
+                                    .background(CerberusTokens.bgSurfaceElevated)
+                                    .border(
+                                        1.dp,
+                                        CerberusTokens.borderSubtle,
+                                        RoundedCornerShape(CerberusTokens.radiusMd),
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Descrição
+        val fullDescription = game.description.ifBlank { game.shortDescription }
+        if (fullDescription.isNotBlank()) {
+            item(key = "about") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = CerberusTokens.spaceLg, vertical = CerberusTokens.spaceSm),
+                    verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
+                ) {
+                    CerberusSectionHeader(title = stringResource(R.string.catalogue_about))
+                    Surface(
+                        shape = RoundedCornerShape(CerberusTokens.radiusMd),
+                        color = CerberusTokens.bgSurface,
+                        border = BorderStroke(1.dp, CerberusTokens.borderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(CerberusTokens.spaceLg),
+                            verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
+                        ) {
+                            if (game.shortDescription.isNotBlank() && game.shortDescription != fullDescription) {
+                                Text(
+                                    text = game.shortDescription,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = CerberusTokens.textPrimary,
+                                )
+                            }
+                            Text(
+                                text = fullDescription,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CerberusTokens.textSecondary,
+                                maxLines = if (descriptionExpanded) Int.MAX_VALUE else 5,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (fullDescription.length > 220) {
+                                TextButton(
+                                    onClick = { descriptionExpanded = !descriptionExpanded },
+                                    modifier = Modifier.heightIn(min = CerberusTokens.touch),
+                                    contentPadding = PaddingValues(0.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            if (descriptionExpanded) R.string.catalogue_read_less
+                                            else R.string.catalogue_read_more,
+                                        ),
+                                        color = CerberusTokens.accentLight,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Requisitos do sistema (recolhível)
+        if (game.requirements.isNotBlank()) {
+            item(key = "requirements") {
+                Surface(
+                    shape = RoundedCornerShape(CerberusTokens.radiusMd),
+                    color = CerberusTokens.bgSurface,
+                    border = BorderStroke(1.dp, CerberusTokens.borderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = CerberusTokens.spaceLg, vertical = CerberusTokens.spaceSm),
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = CerberusTokens.touch)
+                                .clickable { requirementsExpanded = !requirementsExpanded }
+                                .padding(horizontal = CerberusTokens.spaceLg, vertical = CerberusTokens.spaceMd),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.catalogue_requirements),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = CerberusTokens.textPrimary,
+                            )
+                            Icon(
+                                imageVector = if (requirementsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = CerberusTokens.textSecondary,
+                            )
+                        }
+                        AnimatedVisibility(visible = requirementsExpanded) {
+                            Text(
+                                text = game.requirements,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CerberusTokens.textSecondary,
+                                modifier = Modifier.padding(
+                                    start = CerberusTokens.spaceLg,
+                                    end = CerberusTokens.spaceLg,
+                                    bottom = CerberusTokens.spaceLg,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
