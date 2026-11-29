@@ -3749,6 +3749,16 @@
     <string name="download_warning_partial">Some volumes of a compressed file are missing from the selection. Extraction may fail.</string>
     <string name="download_remove_archives">Remove compressed files after installation</string>
     <string name="download_remove_archives_subtitle">Keeps the installed game and deletes the archives after a successful extraction.</string>
+    <string name="install_consult_appinfo">Look up Steam launch metadata</string>
+    <string name="install_consult_appinfo_subtitle">Uses the public app info feed. Installation continues if it is offline.</string>
+    <string name="install_auto_executable">Choose the executable automatically</string>
+    <string name="install_auto_executable_subtitle">A confirmed manual choice is kept.</string>
+    <string name="install_auto_normalize">Normalize the install folder</string>
+    <string name="install_auto_normalize_subtitle">Finds the game when it was extracted inside another directory.</string>
+    <string name="install_auto_patches">Apply authorized patches</string>
+    <string name="install_auto_patches_subtitle">Only manifests you place in the install folder are applied.</string>
+    <string name="install_keep_backups">Keep backups of patched files</string>
+    <string name="install_keep_backups_subtitle">Originals are restored if a patch fails.</string>
     <string name="cerberus_title">Cerberus</string>
     <string name="cerberus_home">Home</string>
     <string name="cerberus_explore">Explore</string>

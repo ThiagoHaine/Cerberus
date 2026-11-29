@@ -19,6 +19,22 @@ object GameExecutableResolver {
             .sortedWith(compareByDescending<ExecutableCandidate> { it.score }.thenBy { it.relativePath })
     }
 
+    fun select(gameName: String, paths: List<String>, officialPath: String? = null): ExecutableCandidate? {
+        val official = officialPath?.replace('\\', '/')?.trim()?.removePrefix("./")?.trimStart('/')
+        if (!official.isNullOrBlank()) {
+            val exact = paths.firstOrNull { it.equals(official, ignoreCase = true) }
+            if (exact != null) return ExecutableCandidate(exact, 1000, listOf("official-path"))
+            val leaf = official.substringAfterLast('/').lowercase()
+            val byName = paths.firstOrNull {
+                it.substringAfterLast('/').equals(leaf, ignoreCase = true) &&
+                    !it.contains("/redist/", ignoreCase = true) &&
+                    !it.contains("_CommonRedist", ignoreCase = true)
+            }
+            if (byName != null) return ExecutableCandidate(byName, 700, listOf("official-name"))
+        }
+        return preferred(gameName, paths, official)
+    }
+
     fun preferred(gameName: String, relativePaths: List<String>, officialPath: String? = null): ExecutableCandidate? {
         val ranked = rank(gameName, relativePaths, officialPath)
         val best = ranked.firstOrNull() ?: return null

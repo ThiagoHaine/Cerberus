@@ -97,6 +97,10 @@ object DownloadInstallBridge {
      * Files already on disk, including saves, stay where they are.
      */
     fun reconcile(folder: File): InstallInspection {
+        val record = InstallJournal.read(folder)
+        if (record != null && record.phase != InstallPhase.READY && record.phase != InstallPhase.FAILED) {
+            return GameInstaller.inspect(folder).copy(state = InstallState.INSTALLING, message = record.message)
+        }
         val state = readState(folder)
         if (state == InstallState.INSTALLING.name) {
             writeState(folder, InstallState.FAILED.name, "Installation was interrupted")

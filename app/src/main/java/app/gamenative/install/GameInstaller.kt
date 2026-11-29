@@ -56,13 +56,27 @@ object GameInstaller {
         }
     }
 
-    fun choose(folder: File, executable: String, workingDirectory: String = "", launchArgs: String = ""): InstallInspection {
+    fun choose(
+        folder: File,
+        executable: String,
+        workingDirectory: String = "",
+        launchArgs: String = "",
+        source: String = "USER",
+        confirmed: Boolean = true,
+    ): InstallInspection {
         val current = inspect(folder)
-        if (executable !in current.executables) {
+        val normalized = executable.replace('\\', '/')
+        if (normalized !in current.executables) {
             return current.copy(state = InstallState.FAILED, message = "That executable is not in the folder")
         }
-        writeMarker(folder, executable, workingDirectory, launchArgs)
+        writeMarker(folder, normalized, workingDirectory, launchArgs, source, confirmed)
         return inspect(folder)
+    }
+
+    fun isUserConfirmed(folder: File): Boolean {
+        val file = File(folder, MARKER)
+        if (!file.isFile) return false
+        return file.readLines().any { it.trim() == "confirmed=true" }
     }
 
     fun install(context: Context, folder: File): InstallInspection {
@@ -100,9 +114,16 @@ object GameInstaller {
             .onFailure { Log.w("Cerberus", "Runtime profile was not applied", it) }
     }
 
-    private fun writeMarker(folder: File, executable: String, workingDirectory: String, launchArgs: String) {
+    private fun writeMarker(
+        folder: File,
+        executable: String,
+        workingDirectory: String,
+        launchArgs: String,
+        source: String,
+        confirmed: Boolean,
+    ) {
         File(folder, MARKER).writeText(
-            "executable=$executable\nworkdir=$workingDirectory\nargs=$launchArgs\nsource=USER\nconfirmed=true\n",
+            "executable=$executable\nworkdir=$workingDirectory\nargs=$launchArgs\nsource=$source\nconfirmed=$confirmed\n",
         )
     }
 

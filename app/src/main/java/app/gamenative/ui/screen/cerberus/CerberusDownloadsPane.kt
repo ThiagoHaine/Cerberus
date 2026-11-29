@@ -188,10 +188,23 @@ internal fun CerberusDownloadsPane(
                         scope.launch {
                             val folder = File(job.saveDir)
                             val available = runCatching { StatFs(folder.absolutePath).availableBytes }.getOrDefault(0L)
-                            val inspection = DownloadInstallBridge.execute(
+                            val extracted = DownloadInstallBridge.execute(
                                 DownloadInstallBridge.plan(folder, folder, available),
                                 removeArchives = app.gamenative.download.DownloadPreferences.removeArchivesAfterInstall(context),
                             )
+                            val appId = job.catalogueIdentity?.removePrefix("steam:")?.toLongOrNull()
+                            val inspection = if (extracted.state == app.gamenative.install.InstallState.FAILED) {
+                                extracted
+                            } else {
+                                app.gamenative.download.InstallationPipeline(
+                                    app.gamenative.download.SteamAppInfoProvider.create(context),
+                                ).prepare(
+                                    folder = File(extracted.folder),
+                                    appId = appId,
+                                    options = app.gamenative.download.DownloadPreferences.options(context),
+                                    gameName = job.name,
+                                )
+                            }
                             if (inspection.state.name == "READY" || inspection.state.name == "AWAITING_SESSION") {
                                 TorrentService.command(context, TorrentService.ACTION_RELEASE, job.id)
                             }

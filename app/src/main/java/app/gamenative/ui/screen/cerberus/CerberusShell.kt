@@ -442,6 +442,7 @@ private suspend fun launchGame(
     GameInstaller.install(context, folder)
     val item = CustomGameScanner.createLibraryItemFromFolder(folderPath)
     if (item == null) {
+        app.gamenative.install.InstallJournal.recordLaunch(folder, false)
         onNotice(context.getString(R.string.cerberus_not_ready))
     } else {
         onClickPlay(item.appId, false)

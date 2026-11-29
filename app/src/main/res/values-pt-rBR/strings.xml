@@ -3493,6 +3493,16 @@
     <string name="download_warning_partial">A seleção deixou de fora volumes do mesmo arquivo compactado. A extração pode falhar.</string>
     <string name="download_remove_archives">Remover arquivos compactados após a instalação</string>
     <string name="download_remove_archives_subtitle">Mantém o jogo instalado e apaga os compactados depois de uma extração bem-sucedida.</string>
+    <string name="install_consult_appinfo">Consultar metadados de inicialização da Steam</string>
+    <string name="install_consult_appinfo_subtitle">Usa a ficha pública. A instalação continua se a rede falhar.</string>
+    <string name="install_auto_executable">Identificar o executável automaticamente</string>
+    <string name="install_auto_executable_subtitle">Uma escolha manual confirmada é preservada.</string>
+    <string name="install_auto_normalize">Normalizar a pasta da instalação</string>
+    <string name="install_auto_normalize_subtitle">Encontra o jogo quando a extração o deixou dentro de outro diretório.</string>
+    <string name="install_auto_patches">Aplicar patches autorizados</string>
+    <string name="install_auto_patches_subtitle">Só entram manifestos colocados na pasta da instalação.</string>
+    <string name="install_keep_backups">Preservar backup dos arquivos modificados</string>
+    <string name="install_keep_backups_subtitle">Os originais voltam se um patch falhar.</string>
     <string name="cerberus_title">Cerberus</string>
     <string name="cerberus_home">Início</string>
     <string name="cerberus_explore">Explorar</string>

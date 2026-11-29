@@ -48,6 +48,11 @@ internal fun CerberusSettingsPane(
     val context = LocalContext.current
     var noticesText by remember { mutableStateOf<String?>(null) }
     var removeArchives by remember { mutableStateOf(DownloadPreferences.removeArchivesAfterInstall(context)) }
+    var consultAppInfo by remember { mutableStateOf(DownloadPreferences.consultAppInfo(context)) }
+    var autoExecutable by remember { mutableStateOf(DownloadPreferences.autoExecutable(context)) }
+    var autoNormalize by remember { mutableStateOf(DownloadPreferences.autoNormalize(context)) }
+    var autoPatches by remember { mutableStateOf(DownloadPreferences.autoPatches(context)) }
+    var keepPatchBackups by remember { mutableStateOf(DownloadPreferences.keepPatchBackups(context)) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -102,7 +107,7 @@ internal fun CerberusSettingsPane(
                         removeArchives = !removeArchives
                         DownloadPreferences.setRemoveArchivesAfterInstall(context, removeArchives)
                     },
-                    showDivider = false,
+                    showDivider = true,
                     trailing = {
                         Switch(
                             checked = removeArchives,
@@ -116,6 +121,52 @@ internal fun CerberusSettingsPane(
                             ),
                         )
                     },
+                )
+                InstallPrefRow(
+                    title = R.string.install_consult_appinfo,
+                    subtitle = R.string.install_consult_appinfo_subtitle,
+                    checked = consultAppInfo,
+                    onChecked = {
+                        consultAppInfo = it
+                        DownloadPreferences.setConsultAppInfo(context, it)
+                    },
+                )
+                InstallPrefRow(
+                    title = R.string.install_auto_executable,
+                    subtitle = R.string.install_auto_executable_subtitle,
+                    checked = autoExecutable,
+                    onChecked = {
+                        autoExecutable = it
+                        DownloadPreferences.setAutoExecutable(context, it)
+                    },
+                )
+                InstallPrefRow(
+                    title = R.string.install_auto_normalize,
+                    subtitle = R.string.install_auto_normalize_subtitle,
+                    checked = autoNormalize,
+                    onChecked = {
+                        autoNormalize = it
+                        DownloadPreferences.setAutoNormalize(context, it)
+                    },
+                )
+                InstallPrefRow(
+                    title = R.string.install_auto_patches,
+                    subtitle = R.string.install_auto_patches_subtitle,
+                    checked = autoPatches,
+                    onChecked = {
+                        autoPatches = it
+                        DownloadPreferences.setAutoPatches(context, it)
+                    },
+                )
+                InstallPrefRow(
+                    title = R.string.install_keep_backups,
+                    subtitle = R.string.install_keep_backups_subtitle,
+                    checked = keepPatchBackups,
+                    onChecked = {
+                        keepPatchBackups = it
+                        DownloadPreferences.setKeepPatchBackups(context, it)
+                    },
+                    divider = false,
                 )
             }
         }
@@ -195,4 +246,31 @@ internal fun CerberusSettingsPane(
             },
         )
     }
+}
+
+@Composable
+private fun InstallPrefRow(
+    title: Int,
+    subtitle: Int,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit,
+    divider: Boolean = true,
+) {
+    CerberusSettingsRow(
+        icon = Icons.Rounded.Tune,
+        title = stringResource(title),
+        subtitle = stringResource(subtitle),
+        onClick = { onChecked(!checked) },
+        showDivider = divider,
+        trailing = {
+            Switch(
+                checked = checked,
+                onCheckedChange = onChecked,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = CerberusTokens.onAccent,
+                    checkedTrackColor = CerberusTokens.accent,
+                ),
+            )
+        },
+    )
 }
