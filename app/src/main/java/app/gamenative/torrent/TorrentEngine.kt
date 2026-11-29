@@ -3,6 +3,10 @@ package app.gamenative.torrent
 import android.content.Context
 import android.os.StatFs
 import androidx.room.Room
+import app.gamenative.download.ContentFile
+import app.gamenative.download.DownloadMetadataAnalyzer
+import app.gamenative.download.DownloadProtocol
+import app.gamenative.download.MetadataLoad
 import app.gamenative.torrent.db.TorrentDatabase
 import app.gamenative.torrent.db.TorrentJobEntity
 import java.io.File
@@ -18,7 +22,9 @@ class TorrentEngine internal constructor(
         name: String,
         catalogueIdentity: String? = null,
         totalBytes: Long = 0,
+        ignored: Set<Int> = emptySet(),
     ): TorrentJob {
+        if (!DownloadProtocol.isBitTorrent(uri)) throw TorrentException.InvalidUri(uri)
         val localUri = try {
             if (uri.startsWith("http://") || uri.startsWith("https://")) {
                 val (incoming, _) = directories("incoming")
@@ -48,7 +54,7 @@ class TorrentEngine internal constructor(
             downloadRate = 0,
             uploadRate = 0,
             peers = 0,
-            ignoredFiles = "",
+            ignoredFiles = ignored.sorted().joinToString(","),
             catalogueIdentity = catalogueIdentity,
             error = null,
         )
@@ -69,6 +75,48 @@ class TorrentEngine internal constructor(
 
     suspend fun cancel(id: Long, deleteFiles: Boolean = true): TorrentJob =
         transition(id, TorrentState.CANCELLED) { session.cancel(it.infoHash, deleteFiles) }
+
+    /** Tira o torrent da sessão sem apagar o jogo e sem marcar o histórico como cancelado. */
+    suspend fun stopSeeding(id: Long) {
+        val job = requireJob(id)
+        session.cancel(job.infoHash, deleteFiles = false)
+    }
+
+    fun preview(uri: String, timeoutMs: Long = 20_000): MetadataLoad {
+        if (!DownloadProtocol.isBitTorrent(uri)) return MetadataLoad.Failed("unsupported")
+        val bytes = when {
+            DownloadProtocol.isMagnet(uri) -> {
+                val (incoming, _) = directories("metadata")
+                val files = session.fetchMetadata(uri, File(incoming), timeoutMs)
+                    ?: return MetadataLoad.WaitingForPeers
+                return MetadataLoad.Ready(
+                    DownloadMetadataAnalyzer.analyze(files.map { ContentFile(it.index, it.path, it.length) }),
+                )
+            }
+            DownloadProtocol.isRemoteTorrent(uri) -> {
+                val (incoming, _) = directories("metadata")
+                val path = try {
+                    TorrentFiles.materialize(uri, File(incoming))
+                } catch (_: Exception) {
+                    return MetadataLoad.Failed("torrent")
+                }
+                File(path).readBytes()
+            }
+            else -> {
+                val file = File(uri)
+                if (!file.isFile) return MetadataLoad.Failed("torrent")
+                file.readBytes()
+            }
+        }
+        val files = try {
+            TorrentFiles.listFiles(bytes)
+        } catch (_: Exception) {
+            return MetadataLoad.Failed("torrent")
+        }
+        return MetadataLoad.Ready(
+            DownloadMetadataAnalyzer.analyze(files.map { ContentFile(it.index, it.path, it.length) }),
+        )
+    }
 
     suspend fun ignoreFile(id: Long, fileIndex: Int, fileCount: Int) {
         val job = requireJob(id)

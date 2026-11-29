@@ -80,6 +80,7 @@ import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceRepository
 import app.gamenative.torrent.TorrentService
 import app.gamenative.ui.screen.cerberus.CerberusCoverPoster
+import app.gamenative.ui.screen.cerberus.CerberusDownloadConfirmDialog
 import app.gamenative.ui.screen.cerberus.CerberusEmptyState
 import app.gamenative.ui.screen.cerberus.CerberusErrorState
 import app.gamenative.ui.screen.cerberus.CerberusNoticeBanner
@@ -128,6 +129,7 @@ fun CatalogueScreen(
     var options by remember { mutableStateOf<List<SourceCandidate>>(emptyList()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var noticeMessage by remember { mutableStateOf<String?>(null) }
+    var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
 
@@ -218,14 +220,11 @@ fun CatalogueScreen(
                 },
                 onPlay = { entry -> onPlayLibraryGame?.invoke(entry) },
                 onDownloadOption = { option ->
-                    TorrentService.enqueue(
-                        context,
-                        option.uris.first(),
-                        option.title,
-                        option.catalogueIdentity ?: open.identity,
+                    pendingDownload = PendingDownload(
+                        title = option.title,
+                        uri = option.uris.first(),
+                        identity = option.catalogueIdentity ?: open.identity,
                     )
-                    noticeMessage = context.getString(R.string.sources_download_started, option.title)
-                    onOpenDownloads?.invoke()
                 },
                 onManageSources = onManageSources,
                 onOpenRuntime = onOpenRuntime,
@@ -352,8 +351,23 @@ fun CatalogueScreen(
                 }
             }
         }
+        pendingDownload?.let { pending ->
+            CerberusDownloadConfirmDialog(
+                title = pending.title,
+                uri = pending.uri,
+                onDismiss = { pendingDownload = null },
+                onConfirm = { ignored ->
+                    TorrentService.enqueue(context, pending.uri, pending.title, pending.identity, ignored)
+                    noticeMessage = context.getString(R.string.sources_download_started, pending.title)
+                    pendingDownload = null
+                    onOpenDownloads?.invoke()
+                },
+            )
+        }
     }
 }
+
+private data class PendingDownload(val title: String, val uri: String, val identity: String?)
 
 @Composable
 private fun ExploreSkeletonGrid(modifier: Modifier = Modifier) {

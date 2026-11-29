@@ -190,7 +190,11 @@ internal fun CerberusDownloadsPane(
                             val available = runCatching { StatFs(folder.absolutePath).availableBytes }.getOrDefault(0L)
                             val inspection = DownloadInstallBridge.execute(
                                 DownloadInstallBridge.plan(folder, folder, available),
+                                removeArchives = app.gamenative.download.DownloadPreferences.removeArchivesAfterInstall(context),
                             )
+                            if (inspection.state.name == "READY" || inspection.state.name == "AWAITING_SESSION") {
+                                TorrentService.command(context, TorrentService.ACTION_RELEASE, job.id)
+                            }
                             LibraryRepository.create(context).recordInstall(
                                 job.name,
                                 job.catalogueIdentity,

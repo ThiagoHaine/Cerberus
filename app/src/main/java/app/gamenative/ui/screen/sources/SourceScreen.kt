@@ -72,6 +72,7 @@ import app.gamenative.sources.SourceSyncProgress
 import app.gamenative.sources.SourceUrlPolicy
 import app.gamenative.sources.sourceErrorText
 import app.gamenative.torrent.TorrentService
+import app.gamenative.ui.screen.cerberus.CerberusDownloadConfirmDialog
 import app.gamenative.ui.screen.cerberus.CerberusEmptyState
 import app.gamenative.ui.screen.cerberus.CerberusErrorState
 import app.gamenative.ui.screen.cerberus.CerberusFilterChip
@@ -92,6 +93,8 @@ import kotlinx.coroutines.withContext
 
 private enum class AddSourceMode { URL, FILE, PASTE }
 
+private data class PendingDownload(val title: String, val uri: String, val identity: String?)
+
 @Composable
 fun SourceScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -107,6 +110,7 @@ fun SourceScreen(onBack: () -> Unit) {
     var showAddDialog by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var noticeMessage by remember { mutableStateOf<String?>(null) }
+    var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
 
     suspend fun reloadSources() {
         sources = repository.sources()
@@ -237,11 +241,10 @@ fun SourceScreen(onBack: () -> Unit) {
                                         try {
                                             val selection = repository.select(candidate.id)
                                             repository.markHandedToTorrent(selection.candidateId)
-                                            TorrentService.enqueue(
-                                                context,
-                                                selection.uri,
-                                                candidate.title,
-                                                candidate.catalogueIdentity,
+                                            pendingDownload = PendingDownload(
+                                                title = candidate.title,
+                                                uri = selection.uri,
+                                                identity = candidate.catalogueIdentity,
                                             )
                                             noticeMessage = context.getString(
                                                 R.string.sources_download_started,
@@ -350,6 +353,19 @@ fun SourceScreen(onBack: () -> Unit) {
                             errorMessage = error.message
                         }
                     }
+                },
+            )
+        }
+
+        pendingDownload?.let { pending ->
+            CerberusDownloadConfirmDialog(
+                title = pending.title,
+                uri = pending.uri,
+                onDismiss = { pendingDownload = null },
+                onConfirm = { ignored ->
+                    TorrentService.enqueue(context, pending.uri, pending.title, pending.identity, ignored)
+                    noticeMessage = context.getString(R.string.sources_download_started, pending.title)
+                    pendingDownload = null
                 },
             )
         }

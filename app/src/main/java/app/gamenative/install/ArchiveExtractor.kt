@@ -37,9 +37,17 @@ internal object ArchiveExtractor {
         if (!destination.mkdirs() && !destination.isDirectory) {
             return failed(destination, "The destination cannot be created")
         }
+        if (encryptedZip(archive)) {
+            destination.deleteRecursively()
+            return failed(destination, "The archive is password protected")
+        }
         ZipFile(archive).use { zip ->
             val entries = zip.entries().toList()
             val declared = entries.filter { !it.isDirectory }.sumOf { if (it.size >= 0) it.size else 0L }
+            if (declared > archive.length() * MAX_EXPANSION && declared > MAX_EXPANSION_FLOOR) {
+                destination.deleteRecursively()
+                return failed(destination, "The archive expands too far")
+            }
             if (declared > availableBytes) {
                 destination.deleteRecursively()
                 return failed(destination, "Not enough free space")
@@ -169,6 +177,18 @@ internal object ArchiveExtractor {
         val inside = targetPath == rootPath || targetPath.startsWith(rootPath + File.separator)
         return if (inside) target else null
     }
+
+    private fun encryptedZip(archive: File): Boolean {
+        archive.inputStream().use { input ->
+            val header = ByteArray(30)
+            if (input.read(header) < 30) return false
+            val flags = (header[6].toInt() and 0xff) or ((header[7].toInt() and 0xff) shl 8)
+            return flags and 1 != 0
+        }
+    }
+
+    private const val MAX_EXPANSION = 100L
+    private const val MAX_EXPANSION_FLOOR = 64L * 1024L * 1024L
 
     private fun failed(destination: File, message: String) = InstallInspection(
         state = InstallState.FAILED,

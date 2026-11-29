@@ -33,6 +33,7 @@ class TorrentService : Service() {
                 ACTION_PAUSE -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.pause(it) }
                 ACTION_RESUME -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.resume(it) }
                 ACTION_CANCEL -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.cancel(it, deleteFiles = true) }
+                ACTION_RELEASE -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.stopSeeding(it) }
                 ACTION_IGNORE -> {
                     val id = intent.getLongExtra(EXTRA_ID, jobId)
                     val fileIndex = intent.getIntExtra(EXTRA_INDEX, -1)
@@ -41,12 +42,21 @@ class TorrentService : Service() {
                 }
                 ACTION_ENQUEUE -> {
                     val uri = intent.getStringExtra(EXTRA_URI) ?: return@launch
+                    val ignored = intent.getStringExtra(EXTRA_IGNORED).orEmpty()
+                        .split(',')
+                        .mapNotNull { it.toIntOrNull() }
+                        .toSet()
                     val job = current.enqueue(
                         uri = uri,
                         name = intent.getStringExtra(EXTRA_NAME) ?: uri,
                         catalogueIdentity = intent.getStringExtra(EXTRA_IDENTITY),
+                        ignored = ignored,
                     )
                     jobId = job.id
+                }
+                ACTION_PREVIEW -> {
+                    val uri = intent.getStringExtra(EXTRA_URI) ?: return@launch
+                    app.gamenative.download.DownloadMetadataBus.publish(current.preview(uri))
                 }
             }
             refreshNotification()
@@ -125,7 +135,9 @@ class TorrentService : Service() {
         const val ACTION_PAUSE = "app.cerberus.torrent.PAUSE"
         const val ACTION_RESUME = "app.cerberus.torrent.RESUME"
         const val ACTION_CANCEL = "app.cerberus.torrent.CANCEL"
+        const val ACTION_RELEASE = "app.cerberus.torrent.RELEASE"
         const val ACTION_ENQUEUE = "app.cerberus.torrent.ENQUEUE"
+        const val ACTION_PREVIEW = "app.cerberus.torrent.PREVIEW"
         const val ACTION_IGNORE = "app.cerberus.torrent.IGNORE"
         const val EXTRA_ID = "id"
         const val EXTRA_INDEX = "index"
@@ -133,18 +145,33 @@ class TorrentService : Service() {
         const val EXTRA_URI = "uri"
         const val EXTRA_NAME = "name"
         const val EXTRA_IDENTITY = "identity"
+        const val EXTRA_IGNORED = "ignored"
 
         fun start(context: Context, jobId: Long = -1L) {
             val intent = Intent(context, TorrentService::class.java).putExtra(EXTRA_ID, jobId)
             context.startForegroundService(intent)
         }
 
-        fun enqueue(context: Context, uri: String, name: String, catalogueIdentity: String?) {
+        fun enqueue(
+            context: Context,
+            uri: String,
+            name: String,
+            catalogueIdentity: String?,
+            ignored: Set<Int> = emptySet(),
+        ) {
             val intent = Intent(context, TorrentService::class.java)
                 .setAction(ACTION_ENQUEUE)
                 .putExtra(EXTRA_URI, uri)
                 .putExtra(EXTRA_NAME, name)
                 .putExtra(EXTRA_IDENTITY, catalogueIdentity)
+                .putExtra(EXTRA_IGNORED, ignored.sorted().joinToString(","))
+            context.startForegroundService(intent)
+        }
+
+        fun preview(context: Context, uri: String) {
+            val intent = Intent(context, TorrentService::class.java)
+                .setAction(ACTION_PREVIEW)
+                .putExtra(EXTRA_URI, uri)
             context.startForegroundService(intent)
         }
 

@@ -12,6 +12,7 @@ import com.frostwire.jlibtorrent.alerts.AddTorrentAlert
 import com.frostwire.jlibtorrent.alerts.Alert
 import com.frostwire.jlibtorrent.alerts.FileErrorAlert
 import com.frostwire.jlibtorrent.alerts.SaveResumeDataAlert
+import app.gamenative.download.DownloadProtocol
 import com.frostwire.jlibtorrent.alerts.StateUpdateAlert
 import java.io.File
 
@@ -89,6 +90,35 @@ class JlibtorrentSession(
     override fun cancel(infoHash: String, deleteFiles: Boolean) {
         val handle = manager.find(Sha1Hash(infoHash)) ?: return
         if (deleteFiles) manager.remove(handle, SessionHandle.DELETE_FILES) else manager.remove(handle)
+    }
+
+    override fun fetchMetadata(magnet: String, saveDir: File, timeoutMs: Long): List<TorrentFileEntry>? {
+        if (!DownloadProtocol.isMagnet(magnet)) return null
+        start()
+        if (!manager.isRunning) throw TorrentException.SessionDead()
+        saveDir.mkdirs()
+        manager.download(magnet, saveDir, TorrentFlags.UPLOAD_MODE)
+        val hash = TorrentUri.infoHash(magnet)
+        val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(0)
+        try {
+            while (System.currentTimeMillis() < deadline) {
+                val handle = manager.find(Sha1Hash(hash))
+                if (handle != null) {
+                    handle.unsetFlags(TorrentFlags.AUTO_MANAGED)
+                    handle.setFlags(TorrentFlags.UPLOAD_MODE)
+                    if (handle.status().hasMetadata()) {
+                        val info = handle.torrentFile() ?: break
+                        return (0 until info.numFiles()).map { index ->
+                            TorrentFileEntry(index, info.files().filePath(index), info.files().fileSize(index))
+                        }
+                    }
+                }
+                Thread.sleep(250)
+            }
+            return null
+        } finally {
+            manager.find(Sha1Hash(hash))?.let { manager.remove(it) }
+        }
     }
 
     override fun applyIgnoredFiles(infoHash: String, ignored: Set<Int>, fileCount: Int) {

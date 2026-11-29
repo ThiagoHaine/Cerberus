@@ -17,8 +17,11 @@ import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Source
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.gamenative.BuildConfig
 import app.gamenative.R
+import app.gamenative.download.DownloadPreferences
 
 @Composable
 internal fun CerberusSettingsPane(
@@ -43,6 +47,7 @@ internal fun CerberusSettingsPane(
 ) {
     val context = LocalContext.current
     var noticesText by remember { mutableStateOf<String?>(null) }
+    var removeArchives by remember { mutableStateOf(DownloadPreferences.removeArchivesAfterInstall(context)) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -83,6 +88,34 @@ internal fun CerberusSettingsPane(
                     subtitle = stringResource(R.string.cerberus_advanced_settings_subtitle),
                     onClick = onAdvanced,
                     showDivider = false,
+                )
+            }
+        }
+
+        item(key = "group_downloads") {
+            CerberusSettingsGroup(title = stringResource(R.string.cerberus_downloads)) {
+                CerberusSettingsRow(
+                    icon = Icons.Rounded.FolderZip,
+                    title = stringResource(R.string.download_remove_archives),
+                    subtitle = stringResource(R.string.download_remove_archives_subtitle),
+                    onClick = {
+                        removeArchives = !removeArchives
+                        DownloadPreferences.setRemoveArchivesAfterInstall(context, removeArchives)
+                    },
+                    showDivider = false,
+                    trailing = {
+                        Switch(
+                            checked = removeArchives,
+                            onCheckedChange = { enabled ->
+                                removeArchives = enabled
+                                DownloadPreferences.setRemoveArchivesAfterInstall(context, enabled)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CerberusTokens.onAccent,
+                                checkedTrackColor = CerberusTokens.accent,
+                            ),
+                        )
+                    },
                 )
             }
         }

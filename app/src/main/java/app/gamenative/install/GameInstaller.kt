@@ -102,7 +102,7 @@ object GameInstaller {
 
     private fun writeMarker(folder: File, executable: String, workingDirectory: String, launchArgs: String) {
         File(folder, MARKER).writeText(
-            "executable=$executable\nworkdir=$workingDirectory\nargs=$launchArgs\n",
+            "executable=$executable\nworkdir=$workingDirectory\nargs=$launchArgs\nsource=USER\nconfirmed=true\n",
         )
     }
 

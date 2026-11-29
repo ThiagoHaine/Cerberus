@@ -44,7 +44,11 @@ object DownloadInstallBridge {
         return InstallPlan(kind, download, destination, required, availableBytes, archive, executables)
     }
 
-    fun execute(plan: InstallPlan, cancelled: () -> Boolean = { false }): InstallInspection {
+    fun execute(
+        plan: InstallPlan,
+        cancelled: () -> Boolean = { false },
+        removeArchives: Boolean = true,
+    ): InstallInspection {
         if (plan.requiredBytes > plan.availableBytes) {
             return failed(plan.destination, "Not enough free space")
         }
@@ -57,7 +61,7 @@ object DownloadInstallBridge {
                 }
                 finish(plan.destination, GameInstaller.inspect(plan.destination))
             }
-            PayloadKind.ARCHIVE -> extractStaged(plan, cancelled)
+            PayloadKind.ARCHIVE -> extractStaged(plan, cancelled, removeArchives)
         }
     }
 
@@ -101,7 +105,7 @@ object DownloadInstallBridge {
         return GameInstaller.inspect(folder)
     }
 
-    private fun extractStaged(plan: InstallPlan, cancelled: () -> Boolean): InstallInspection {
+    private fun extractStaged(plan: InstallPlan, cancelled: () -> Boolean, removeArchives: Boolean): InstallInspection {
         val archive = plan.archive ?: return failed(plan.destination, "The archive is missing")
         if (!plan.destination.mkdirs() && !plan.destination.isDirectory) {
             return failed(plan.destination, "The destination cannot be created")
@@ -121,6 +125,7 @@ object DownloadInstallBridge {
             if (!child.renameTo(target)) child.copyRecursively(target, overwrite = true)
         }
         staging.deleteRecursively()
+        if (removeArchives) plan.archive?.delete()
         return finish(plan.destination, GameInstaller.inspect(plan.destination))
     }
 
