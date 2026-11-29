@@ -60,17 +60,19 @@ class CatalogueRepository internal constructor(
         if (trimmed.isNotEmpty()) {
             try {
                 val body = client.fetchStoreSearch(trimmed, offset)
-                val hits = SteamStoreSearchParser.parse(body, clock(), client.searchUrl(trimmed, offset))
-                hits.forEach { indexHit(it) }
-                val next = if (hits.size >= pageSize) (offset + hits.size).toString() else null
-                return CataloguePage(hits, next)
+                val parsed = SteamStoreSearchParser.parse(body, clock(), client.searchUrl(trimmed, offset))
+                parsed.games.forEach { indexHit(it) }
+                val next = if (parsed.rawCount >= pageSize) (offset + parsed.rawCount).toString() else null
+                return CataloguePage(parsed.games, next)
             } catch (_: Exception) {
                 // The local index stays. The page below is whatever was already stored.
             }
         }
         val rows = dao.search(folded, pageSize, offset)
+            .map { it.toModel() }
+            .filter { CatalogueProducts.acceptsTitle(it.name) }
         val next = if (rows.size == pageSize) (offset + pageSize).toString() else null
-        return CataloguePage(rows.map { it.toModel() }, next)
+        return CataloguePage(rows, next)
     }
 
     private suspend fun indexHit(hit: CatalogueGame) {

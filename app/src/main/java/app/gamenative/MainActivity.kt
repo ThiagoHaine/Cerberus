@@ -327,6 +327,14 @@ class MainActivity : ComponentActivity() {
             Timber.d("[IntentLaunch]: Ignoring intent re-delivered from recents")
             return
         }
+        if (intent.action == Intent.ACTION_VIEW) {
+            val sourceUrls = app.gamenative.sources.SourceInstallLinks.from(intent.data)
+            if (sourceUrls != null) {
+                app.gamenative.sources.SourceInstallLinks.offer(sourceUrls)
+                setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+                return
+            }
+        }
         if (intent.action == Intent.ACTION_VIEW &&
             intent.data?.scheme.equals("cerberus", ignoreCase = true) &&
             intent.data?.host.equals("discord-linked", ignoreCase = true)

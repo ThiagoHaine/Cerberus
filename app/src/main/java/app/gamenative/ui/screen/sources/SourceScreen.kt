@@ -37,6 +37,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -53,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,7 +66,11 @@ import app.gamenative.R
 import app.gamenative.sources.DownloadSource
 import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceException
+import app.gamenative.sources.SourceInstallLinks
 import app.gamenative.sources.SourceRepository
+import app.gamenative.sources.SourceSyncProgress
+import app.gamenative.sources.SourceUrlPolicy
+import app.gamenative.sources.sourceErrorText
 import app.gamenative.torrent.TorrentService
 import app.gamenative.ui.screen.cerberus.CerberusEmptyState
 import app.gamenative.ui.screen.cerberus.CerberusErrorState
@@ -78,7 +84,11 @@ import app.gamenative.ui.screen.cerberus.CerberusTheme
 import app.gamenative.ui.screen.cerberus.CerberusTokens
 import app.gamenative.ui.screen.cerberus.CerberusTonalButton
 import app.gamenative.ui.screen.cerberus.cerberusFocusRing
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class AddSourceMode { URL, FILE, PASTE }
 
@@ -87,9 +97,10 @@ fun SourceScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { SourceRepository.create(context) }
     val scope = rememberCoroutineScope()
+    val progressMap by repository.progress.collectAsStateWithLifecycle()
+    val pendingInstall by SourceInstallLinks.pending.collectAsStateWithLifecycle()
 
     var sources by remember { mutableStateOf<List<DownloadSource>>(emptyList()) }
-    var itemCounts by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var activeSource by remember { mutableStateOf<DownloadSource?>(null) }
     var candidates by remember { mutableStateOf<List<SourceCandidate>>(emptyList()) }
     var candidateFilter by remember { mutableStateOf("") }
@@ -98,15 +109,31 @@ fun SourceScreen(onBack: () -> Unit) {
     var noticeMessage by remember { mutableStateOf<String?>(null) }
 
     suspend fun reloadSources() {
-        val loaded = repository.sources()
-        sources = loaded
-        itemCounts = loaded.associate { src ->
-            src.id to runCatching { repository.candidates(src.id).size }.getOrDefault(0)
+        sources = repository.sources()
+        val current = activeSource ?: return
+        val fresh = sources.firstOrNull { it.id == current.id }
+        if (fresh == null) {
+            activeSource = null
+            candidates = emptyList()
+        } else {
+            activeSource = fresh
         }
     }
 
+    var syncingIds by remember { mutableStateOf(emptySet<Long>()) }
+
     LaunchedEffect(Unit) {
-        runCatching { reloadSources() }.onFailure { errorMessage = it.message }
+        runCatching { reloadSources() }.onFailure { errorMessage = sourceErrorText(context, "INVALID") }
+    }
+
+    LaunchedEffect(progressMap.keys) {
+        val finished = syncingIds - progressMap.keys
+        syncingIds = progressMap.keys
+        runCatching { reloadSources() }
+        val activeId = activeSource?.id
+        if (activeId != null && activeId in finished) {
+            candidates = runCatching { repository.candidates(activeId) }.getOrDefault(candidates)
+        }
     }
 
     CerberusTheme {
@@ -147,11 +174,19 @@ fun SourceScreen(onBack: () -> Unit) {
                         },
                     )
                 } else {
-                    CerberusPrimaryButton(
-                        text = stringResource(R.string.sources_add),
-                        icon = Icons.Rounded.Add,
-                        onClick = { showAddDialog = true },
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm)) {
+                        if (sources.any { !it.location.isNullOrBlank() }) {
+                            CerberusSecondaryButton(
+                                text = stringResource(R.string.sources_sync_all),
+                                onClick = { repository.startSyncEnabled() },
+                            )
+                        }
+                        CerberusPrimaryButton(
+                            text = stringResource(R.string.sources_add),
+                            icon = Icons.Rounded.Add,
+                            onClick = { showAddDialog = true },
+                        )
+                    }
                 }
             }
 
@@ -245,7 +280,7 @@ fun SourceScreen(onBack: () -> Unit) {
                     items(sources, key = { it.id }) { source ->
                         SourceCard(
                             source = source,
-                            itemCount = itemCounts[source.id] ?: 0,
+                            progress = progressMap[source.id],
                             onToggleEnabled = { enabled ->
                                 scope.launch {
                                     repository.setEnabled(source.id, enabled)
@@ -255,30 +290,15 @@ fun SourceScreen(onBack: () -> Unit) {
                             onOpenItems = {
                                 scope.launch {
                                     errorMessage = null
-                                    try {
-                                        if (source.location != null && (itemCounts[source.id] ?: 0) == 0) {
-                                            repository.sync(source.id)
-                                            reloadSources()
-                                        }
-                                        candidates = repository.candidates(source.id)
-                                        activeSource = source
-                                    } catch (error: SourceException) {
-                                        errorMessage = error.message
+                                    if (source.location != null && source.indexedCount == 0 && progressMap[source.id] == null) {
+                                        repository.startSync(source.id)
                                     }
+                                    candidates = runCatching { repository.candidates(source.id) }.getOrDefault(emptyList())
+                                    activeSource = source
                                 }
                             },
-                            onSync = {
-                                scope.launch {
-                                    errorMessage = null
-                                    try {
-                                        repository.sync(source.id)
-                                        reloadSources()
-                                        noticeMessage = "${source.name}: ${context.getString(R.string.sources_sync)}"
-                                    } catch (error: SourceException) {
-                                        errorMessage = error.message
-                                    }
-                                }
-                            },
+                            onSync = { repository.startSync(source.id) },
+                            onCancel = { repository.requestCancel(source.id) },
                             onRemove = {
                                 scope.launch {
                                     repository.remove(source.id)
@@ -298,18 +318,98 @@ fun SourceScreen(onBack: () -> Unit) {
                     scope.launch {
                         errorMessage = null
                         try {
-                            repository.add(
+                            val created = repository.add(
                                 name = name,
                                 location = location?.trim()?.ifBlank { null },
                                 document = document?.trim()?.ifBlank { null },
                             )
+                            if (document.isNullOrBlank() && !location.isNullOrBlank()) {
+                                repository.startSync(created.id)
+                            }
                             reloadSources()
                             showAddDialog = false
                         } catch (error: SourceException) {
-                            errorMessage = error.message
+                            errorMessage = sourceErrorText(context, error.code)
                         } catch (error: Exception) {
                             errorMessage = error.message
                         }
+                    }
+                },
+                onAddFile = { name, stream ->
+                    scope.launch {
+                        errorMessage = null
+                        try {
+                            stream.use {
+                                repository.addStream(name.ifBlank { "JSON" }, document = it)
+                            }
+                            reloadSources()
+                            showAddDialog = false
+                        } catch (error: SourceException) {
+                            errorMessage = sourceErrorText(context, error.code)
+                        } catch (error: Exception) {
+                            errorMessage = error.message
+                        }
+                    }
+                },
+            )
+        }
+
+        pendingInstall?.let { urls ->
+            AlertDialog(
+                onDismissRequest = { SourceInstallLinks.clear() },
+                containerColor = CerberusTokens.bgSurfaceElevated,
+                titleContentColor = CerberusTokens.textPrimary,
+                shape = RoundedCornerShape(CerberusTokens.radiusXl),
+                title = { Text(stringResource(R.string.sources_confirm_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm)) {
+                        Text(
+                            text = stringResource(R.string.sources_confirm_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CerberusTokens.textSecondary,
+                        )
+                        urls.forEach { url ->
+                            Text(
+                                text = url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CerberusTokens.textPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    CerberusPrimaryButton(
+                        text = stringResource(R.string.sources_confirm_add),
+                        onClick = {
+                            val accepted = urls
+                            SourceInstallLinks.clear()
+                            scope.launch {
+                                errorMessage = null
+                                accepted.forEach { url ->
+                                    try {
+                                        SourceUrlPolicy.check(url)
+                                        val existing = repository.findByLocation(url)
+                                        if (existing != null) {
+                                            repository.startSync(existing.id)
+                                        } else {
+                                            val host = runCatching { java.net.URI(url).host }.getOrNull() ?: "Fonte"
+                                            val created = repository.add(host, location = url)
+                                            repository.startSync(created.id)
+                                        }
+                                    } catch (error: SourceException) {
+                                        errorMessage = sourceErrorText(context, error.code)
+                                    }
+                                }
+                                reloadSources()
+                            }
+                        },
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { SourceInstallLinks.clear() }) {
+                        Text(stringResource(R.string.cancel), color = CerberusTokens.textSecondary)
                     }
                 },
             )
@@ -320,10 +420,11 @@ fun SourceScreen(onBack: () -> Unit) {
 @Composable
 private fun SourceCard(
     source: DownloadSource,
-    itemCount: Int,
+    progress: SourceSyncProgress?,
     onToggleEnabled: (Boolean) -> Unit,
     onOpenItems: () -> Unit,
     onSync: () -> Unit,
+    onCancel: () -> Unit,
     onRemove: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -390,9 +491,11 @@ private fun SourceCard(
                                     if (source.enabled) R.string.sources_active else R.string.sources_inactive,
                                 ),
                             )
-                            if (itemCount > 0) {
+                            append(" · ")
+                            append(stringResource(R.string.sources_indexed_count, source.indexedCount))
+                            if (source.lastSkipped > 0) {
                                 append(" · ")
-                                append(stringResource(R.string.sources_items_count, itemCount))
+                                append(stringResource(R.string.sources_skipped_count, source.lastSkipped))
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -401,6 +504,56 @@ private fun SourceCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Text(
+                    text = when {
+                        progress != null -> stringResource(
+                                when (progress.phase) {
+                                    DownloadSource.SYNC_DOWNLOADING -> R.string.sources_state_downloading
+                                    DownloadSource.SYNC_INDEXING -> R.string.sources_state_indexing
+                                    else -> R.string.sources_state_processing
+                                },
+                            )
+                            source.revision <= 0L -> stringResource(R.string.sources_never_synced)
+                            source.syncState == DownloadSource.SYNC_FAILED -> stringResource(R.string.sources_state_failed)
+                            source.syncState == DownloadSource.SYNC_CANCELLED -> stringResource(R.string.sources_state_cancelled)
+                            else -> stringResource(
+                                R.string.sources_updated_at,
+                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(source.updatedAt)),
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CerberusTokens.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (progress != null) {
+                        val fraction = progress.bytesTotal?.takeIf { it > 0 }?.let { total ->
+                            (progress.bytesRead.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        }
+                        if (fraction == null) {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = CerberusTokens.accentBright,
+                                trackColor = CerberusTokens.bgSurfaceHigh,
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = CerberusTokens.accentBright,
+                                trackColor = CerberusTokens.bgSurfaceHigh,
+                            )
+                        }
+                    }
+                    if (progress == null && !source.lastError.isNullOrBlank()) {
+                        Text(
+                            text = sourceErrorText(LocalContext.current, source.lastError),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CerberusTokens.onDangerContainer,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
             }
 
             Switch(
@@ -446,7 +599,17 @@ private fun SourceCard(
                             onOpenItems()
                         },
                     )
-                    if (source.location != null) {
+                    if (progress != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.sources_cancel_sync)) },
+                            leadingIcon = { Icon(Icons.Rounded.Sync, contentDescription = null) },
+                            colors = itemColors,
+                            onClick = {
+                                menuExpanded = false
+                                onCancel()
+                            },
+                        )
+                    } else if (source.location != null) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.sources_sync)) },
                             leadingIcon = { Icon(Icons.Rounded.Sync, contentDescription = null) },
@@ -541,8 +704,10 @@ private fun SourceCandidateCard(
 private fun AddSourceDialog(
     onDismiss: () -> Unit,
     onAdd: (name: String, location: String?, document: String?) -> Unit,
+    onAddFile: (name: String, document: java.io.InputStream) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(AddSourceMode.URL) }
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
@@ -552,14 +717,18 @@ private fun AddSourceDialog(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         fileError = null
-        val text = runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-        }.getOrNull()
-        if (text.isNullOrBlank()) {
-            fileError = context.getString(R.string.cerberus_source_file_empty)
-        } else {
-            document = text
-            onAdd(name.ifBlank { "JSON" }, null, text)
+        scope.launch {
+            val opened = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri) }
+            if (opened == null) {
+                fileError = context.getString(R.string.cerberus_source_file_empty)
+                return@launch
+            }
+            try {
+                onAddFile(name.ifBlank { "JSON" }, opened)
+            } catch (error: Exception) {
+                opened.close()
+                fileError = error.message
+            }
         }
     }
 

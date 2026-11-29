@@ -103,6 +103,15 @@ fun CerberusShell(
     LaunchedEffect(Unit) {
         repository.finishOpenSessions()
         repository.reconcileInterrupted()
+        CerberusSessionSignals.setInGame(context, false)
+    }
+
+    val pendingSourceInstall by app.gamenative.sources.SourceInstallLinks.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingSourceInstall) {
+        if (pendingSourceInstall != null) sectionName = CerberusSection.Sources.name
+    }
+    LaunchedEffect(showRuntime) {
+        CerberusSessionSignals.setInGame(context, showRuntime)
     }
 
     fun leaveRuntime() {

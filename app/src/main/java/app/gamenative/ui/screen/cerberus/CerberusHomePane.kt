@@ -88,12 +88,13 @@ internal fun CerberusHomePane(
             if (featuredGame != null) {
                 val action = libraryAction(featuredGame.installState)
                 val status = cerberusInstallStatus(featuredGame.installState)
-                val subtitle = buildString {
-                    append(stringResource(status.labelRes))
-                    if (featuredGame.playTimeSeconds > 0L) {
-                        append(" · ")
-                        append(formatPlayTime(featuredGame.playTimeSeconds))
-                    }
+                val notInstalled = featuredGame.installState.isBlank() || featuredGame.installState == "CATALOGUE"
+                val subtitle = when {
+                    featuredGame.playTimeSeconds > 0L && !notInstalled ->
+                        "${stringResource(status.labelRes)} · ${formatPlayTime(featuredGame.playTimeSeconds)}"
+                    featuredGame.playTimeSeconds > 0L -> formatPlayTime(featuredGame.playTimeSeconds)
+                    notInstalled -> null
+                    else -> stringResource(status.labelRes)
                 }
                 CerberusHeroBanner(
                     eyebrow = stringResource(
@@ -249,13 +250,14 @@ private fun HorizontalGameShelf(
         ) {
             items(games, key = { it.id }) { game ->
                 val status = cerberusInstallStatus(game.installState)
+                val notInstalled = game.installState.isBlank() || game.installState == "CATALOGUE"
                 CerberusPosterCard(
                     title = game.title,
                     primaryCoverUrl = steamPortraitCoverUrl(game.catalogueIdentity, game.coverUrl),
-                    fallbackCoverUrl = game.coverUrl,
-                    subtitle = if (game.playTimeSeconds > 0L) formatPlayTime(game.playTimeSeconds)
-                    else stringResource(status.labelRes),
-                    badge = status,
+                    fallbackCoverUrl = steamHeaderArtwork(game.catalogueIdentity) ?: game.coverUrl,
+                    extraCoverUrls = steamCoverExtras(game.catalogueIdentity, game.coverUrl),
+                    subtitle = if (game.playTimeSeconds > 0L) formatPlayTime(game.playTimeSeconds) else null,
+                    badge = if (notInstalled) null else status,
                     favorite = game.favorite,
                     onClick = { onOpenGame(game) },
                     modifier = Modifier.width(132.dp),

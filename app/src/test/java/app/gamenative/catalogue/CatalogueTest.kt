@@ -3,6 +3,7 @@ package app.gamenative.catalogue
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.gamenative.R
 import app.gamenative.catalogue.db.CatalogueDatabase
 import app.gamenative.catalogue.db.CatalogueGameEntity
 import java.io.IOException
@@ -132,6 +133,26 @@ class CatalogueTest {
         val offline = repository.details(570)
         assertEquals("steam:570", offline.identity)
         assertEquals("Pokémon Legends", offline.name)
+    }
+
+    @Test
+    fun storeSearchKeepsGamesAndDropsSoundtracksDlcAndTools() {
+        val body = """
+            {"total":7,"items":[
+              {"type":"app","name":"Open Game","id":1,"tiny_image":"https://example.test/tiny.jpg"},
+              {"type":"dlc","name":"Open Game Pack","id":2},
+              {"type":"music","name":"Open Game Soundtrack","id":3},
+              {"type":"demo","name":"Open Game Demo","id":4},
+              {"type":"app","name":"Open Game Soundtrack","id":5},
+              {"type":"app","name":"Open Game Editor","id":6},
+              {"type":"video","name":"Open Game Trailer","id":7}
+            ]}
+        """.trimIndent()
+        val parsed = SteamStoreSearchParser.parse(body, 1L, "https://example.test/search")
+        assertEquals(listOf(1), parsed.games.map { it.appId })
+        assertEquals(7, parsed.rawCount)
+        assertEquals(R.string.genre_adventure, CatalogueGenres.labelRes("Adventure"))
+        assertNull(CatalogueGenres.labelRes("Made Up"))
     }
 
     private fun memoryRepository(client: SteamStoreClient): CatalogueRepository {

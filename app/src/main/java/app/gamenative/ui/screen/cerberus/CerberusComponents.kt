@@ -58,6 +58,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -531,12 +540,19 @@ fun CerberusCoverPoster(
     title: String,
     primaryUrl: String?,
     fallbackUrl: String? = null,
+    extraUrls: List<String> = emptyList(),
     modifier: Modifier = Modifier,
     cornerRadius: Dp = CerberusTokens.radiusMd,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val effectivePrimary = primaryUrl?.takeIf { it.isNotBlank() } ?: fallbackUrl?.takeIf { it.isNotBlank() }
-    val secondary = fallbackUrl?.takeIf { it.isNotBlank() && it != effectivePrimary }
+    val urls = remember(primaryUrl, fallbackUrl, extraUrls) {
+        (listOfNotNull(primaryUrl, fallbackUrl) + extraUrls)
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+    var index by remember(urls) { mutableIntStateOf(0) }
+    val current = urls.getOrNull(index)
+    val context = LocalContext.current
 
     Box(
         modifier = modifier
@@ -544,11 +560,18 @@ fun CerberusCoverPoster(
             .background(CerberusTokens.bgSurfaceElevated)
             .border(1.dp, CerberusTokens.borderSubtle.copy(alpha = 0.6f), shape),
     ) {
-        if (effectivePrimary == null) {
+        if (current == null) {
             PosterPlaceholder(title)
         } else {
             CoilImage(
-                imageModel = { effectivePrimary },
+                imageModel = {
+                    ImageRequest.Builder(context)
+                        .data(current)
+                        .size(600, 900)
+                        .scale(Scale.FILL)
+                        .precision(Precision.INEXACT)
+                        .build()
+                },
                 imageOptions = ImageOptions(
                     contentScale = ContentScale.Crop,
                     contentDescription = title,
@@ -556,20 +579,10 @@ fun CerberusCoverPoster(
                 modifier = Modifier.fillMaxSize(),
                 loading = { PosterPlaceholder(title) },
                 failure = {
-                    if (secondary != null) {
-                        CoilImage(
-                            imageModel = { secondary },
-                            imageOptions = ImageOptions(
-                                contentScale = ContentScale.Crop,
-                                contentDescription = title,
-                            ),
-                            modifier = Modifier.fillMaxSize(),
-                            loading = { PosterPlaceholder(title) },
-                            failure = { PosterPlaceholder(title) },
-                        )
-                    } else {
-                        PosterPlaceholder(title)
+                    if (index < urls.lastIndex) {
+                        LaunchedEffect(current) { index += 1 }
                     }
+                    PosterPlaceholder(title)
                 },
             )
         }
@@ -608,14 +621,6 @@ private fun PosterPlaceholder(title: String) {
                 text = initials,
                 style = MaterialTheme.typography.headlineMedium,
                 color = CerberusTokens.accentLight,
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelSmall,
-                color = CerberusTokens.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
             )
         }
     }
@@ -660,9 +665,17 @@ fun CerberusHeroBanner(
             .clickable(onClick = onAction)
             .cerberusFocusRing(shape),
     ) {
+        val imageContext = LocalContext.current
         if (!bannerUrl.isNullOrBlank()) {
             CoilImage(
-                imageModel = { bannerUrl },
+                imageModel = {
+                    ImageRequest.Builder(imageContext)
+                        .data(bannerUrl)
+                        .size(1280, 720)
+                        .scale(Scale.FILL)
+                        .precision(Precision.INEXACT)
+                        .build()
+                },
                 imageOptions = ImageOptions(
                     contentScale = ContentScale.Crop,
                     contentDescription = title,
@@ -745,6 +758,7 @@ fun CerberusPosterCard(
     title: String,
     primaryCoverUrl: String?,
     fallbackCoverUrl: String? = null,
+    extraCoverUrls: List<String> = emptyList(),
     subtitle: String? = null,
     badge: CerberusStatusVisual? = null,
     favorite: Boolean = false,
@@ -770,6 +784,7 @@ fun CerberusPosterCard(
                 title = title,
                 primaryUrl = primaryCoverUrl,
                 fallbackUrl = fallbackCoverUrl,
+                extraUrls = extraCoverUrls,
                 cornerRadius = 0.dp,
                 modifier = Modifier.fillMaxSize(),
             )

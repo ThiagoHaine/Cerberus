@@ -365,19 +365,21 @@ private fun LibraryGameGridCard(
     val action = libraryAction(game.installState)
     val status = cerberusInstallStatus(game.installState)
     var menuExpanded by remember { mutableStateOf(false) }
+    val notInstalled = game.installState.isBlank() || game.installState == "CATALOGUE"
 
     val subtitle = if (game.playTimeSeconds > 0L) {
         formatPlayTime(game.playTimeSeconds)
     } else {
-        stringResource(status.labelRes)
+        null
     }
 
     CerberusPosterCard(
         title = game.title,
         primaryCoverUrl = steamPortraitCoverUrl(game.catalogueIdentity, game.coverUrl),
-        fallbackCoverUrl = game.coverUrl,
+        fallbackCoverUrl = steamHeaderArtwork(game.catalogueIdentity) ?: game.coverUrl,
+        extraCoverUrls = steamCoverExtras(game.catalogueIdentity, game.coverUrl),
         subtitle = subtitle,
-        badge = status,
+        badge = if (notInstalled) null else status,
         favorite = game.favorite,
         onClick = onCardClick,
         footer = {

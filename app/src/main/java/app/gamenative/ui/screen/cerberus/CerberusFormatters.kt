@@ -1,8 +1,11 @@
 package app.gamenative.ui.screen.cerberus
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import app.gamenative.R
+import app.gamenative.catalogue.CatalogueGenres
 import app.gamenative.library.LibraryAction
 import app.gamenative.torrent.TorrentState
 import java.util.Locale
@@ -139,6 +142,12 @@ fun formatBytes(bytes: Long): String {
 
 fun formatSpeed(bytesPerSec: Int): String = "${formatBytes(bytesPerSec.coerceAtLeast(0).toLong())}/s"
 
+@Composable
+fun localizedGenre(description: String): String {
+    val res = CatalogueGenres.labelRes(description)
+    return if (res != null) stringResource(res) else description
+}
+
 fun formatPlayTime(seconds: Long): String {
     val totalMinutes = (seconds / 60L).coerceAtLeast(0L)
     val hours = totalMinutes / 60L
@@ -174,6 +183,25 @@ fun steamPortraitCoverUrl(identity: String?, fallbackUrl: String?): String? {
     } else {
         fallbackUrl
     }
+}
+
+/** Header 460 px. Entra antes da miniatura da busca, que fica ilegível no card 2:3. */
+fun steamHeaderArtwork(identity: String?): String? {
+    val appId = identity?.removePrefix("steam:")?.toIntOrNull() ?: return null
+    return "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$appId/header.jpg"
+}
+
+fun steamCoverExtras(identity: String?, vararg supplied: String?): List<String> {
+    val appId = identity?.removePrefix("steam:")?.toIntOrNull()
+    val cdn = if (appId != null) {
+        listOf(
+            "https://cdn.akamai.steamstatic.com/steam/apps/$appId/library_600x900.jpg",
+            "https://cdn.akamai.steamstatic.com/steam/apps/$appId/header.jpg",
+        )
+    } else {
+        emptyList()
+    }
+    return (cdn + supplied.filterNotNull()).filter { it.isNotBlank() }.distinct()
 }
 
 fun steamHeroBannerUrl(identity: String?, backgroundUrl: String?, headerUrl: String?): String? {

@@ -94,6 +94,9 @@ import app.gamenative.ui.screen.cerberus.CerberusTokens
 import app.gamenative.ui.screen.cerberus.CerberusTonalButton
 import app.gamenative.ui.screen.cerberus.cerberusFocusRing
 import app.gamenative.ui.screen.cerberus.cerberusInstallStatus
+import app.gamenative.ui.screen.cerberus.localizedGenre
+import app.gamenative.ui.screen.cerberus.steamCoverExtras
+import app.gamenative.ui.screen.cerberus.steamHeaderArtwork
 import app.gamenative.ui.screen.cerberus.steamHeroBannerUrl
 import app.gamenative.ui.screen.cerberus.steamPortraitCoverUrl
 import com.skydoves.landscapist.ImageOptions
@@ -136,7 +139,7 @@ fun CatalogueScreen(
             hasSearched = true
             try {
                 val page = repository.search(query)
-                games = page.games
+                games = page.games.distinctBy { it.appId }
                 cursor = page.nextCursor
             } catch (error: Exception) {
                 errorMessage = error.message
@@ -183,7 +186,7 @@ fun CatalogueScreen(
             // Carrega jogos já em cache local se houver, para evitar tela em branco
             runCatching { repository.search("") }.onSuccess { page ->
                 if (page.games.isNotEmpty()) {
-                    games = page.games
+                    games = page.games.distinctBy { it.appId }
                     cursor = page.nextCursor
                 }
             }
@@ -301,10 +304,11 @@ fun CatalogueScreen(
                         val inLibrary = libraryGames.any { it.catalogueIdentity == game.identity }
                         CerberusPosterCard(
                             title = game.name,
-                            primaryCoverUrl = steamPortraitCoverUrl(game.identity, game.headerUrl),
-                            fallbackCoverUrl = game.headerUrl,
+                            primaryCoverUrl = steamPortraitCoverUrl(game.identity, null),
+                            fallbackCoverUrl = steamHeaderArtwork(game.identity),
+                            extraCoverUrls = steamCoverExtras(game.identity, game.capsuleUrl, game.headerUrl),
                             subtitle = if (inLibrary) stringResource(R.string.catalogue_in_library)
-                            else game.genres.firstOrNull(),
+                            else game.genres.firstOrNull()?.let { localizedGenre(it) },
                             onClick = { openDetails(game) },
                         )
                     }
@@ -484,8 +488,9 @@ private fun CatalogueGameDetail(
                 ) {
                     CerberusCoverPoster(
                         title = game.name,
-                        primaryUrl = steamPortraitCoverUrl(game.identity, game.headerUrl),
-                        fallbackUrl = game.headerUrl,
+                        primaryUrl = steamPortraitCoverUrl(game.identity, null),
+                        fallbackUrl = steamHeaderArtwork(game.identity),
+                        extraUrls = steamCoverExtras(game.identity, game.capsuleUrl, game.headerUrl),
                         cornerRadius = CerberusTokens.radiusMd,
                         modifier = Modifier.size(width = 108.dp, height = 162.dp),
                     )
@@ -515,7 +520,7 @@ private fun CatalogueGameDetail(
                                         border = BorderStroke(1.dp, CerberusTokens.borderSubtle),
                                     ) {
                                         Text(
-                                            text = genre,
+                                            text = localizedGenre(genre),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = CerberusTokens.textSecondary,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
