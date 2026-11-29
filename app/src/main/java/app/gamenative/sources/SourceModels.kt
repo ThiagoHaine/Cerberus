@@ -7,7 +7,23 @@ data class DownloadSource(
     val revision: Long,
     val updatedAt: Long,
     val enabled: Boolean = true,
-)
+    val indexedCount: Int = 0,
+    val lastSkipped: Int = 0,
+    val lastError: String? = null,
+    val syncState: String = SYNC_IDLE,
+) {
+    val syncing: Boolean
+        get() = syncState == SYNC_DOWNLOADING || syncState == SYNC_PROCESSING || syncState == SYNC_INDEXING
+
+    companion object {
+        const val SYNC_IDLE = "IDLE"
+        const val SYNC_DOWNLOADING = "DOWNLOADING"
+        const val SYNC_PROCESSING = "PROCESSING"
+        const val SYNC_INDEXING = "INDEXING"
+        const val SYNC_FAILED = "FAILED"
+        const val SYNC_CANCELLED = "CANCELLED"
+    }
+}
 
 data class SourceCandidate(
     val id: Long,
@@ -30,10 +46,24 @@ data class SourceSelection(
     val handedToTorrent: Boolean,
 )
 
-sealed class SourceException(message: String) : Exception(message) {
-    class InvalidSchema(detail: String) : SourceException(detail)
-    class TooLarge(val bytes: Int) : SourceException("Source document is $bytes bytes")
-    class Network(cause: Throwable) : SourceException(cause.message ?: "Source download failed")
-    class Removed(val sourceId: Long) : SourceException("Source $sourceId was removed")
-    class NotFound(val sourceId: Long) : SourceException("Source $sourceId does not exist")
+data class SourceSyncProgress(
+    val sourceId: Long,
+    val phase: String,
+    val bytesRead: Long,
+    val bytesTotal: Long?,
+    val accepted: Int,
+    val skipped: Int,
+)
+
+sealed class SourceException(message: String, val code: String) : Exception(message) {
+    class InvalidSchema(detail: String) : SourceException(detail, "INVALID")
+    class TooLarge(val bytes: Long) : SourceException("Source document is $bytes bytes", "TOO_LARGE")
+    class Network(cause: Throwable) : SourceException(cause.message ?: "Source download failed", "NETWORK") {
+        init {
+            initCause(cause)
+        }
+    }
+    class Blocked(val host: String) : SourceException("Blocked address $host", "BLOCKED")
+    class Removed(val sourceId: Long) : SourceException("Source $sourceId was removed", "REMOVED")
+    class NotFound(val sourceId: Long) : SourceException("Source $sourceId does not exist", "NOT_FOUND")
 }

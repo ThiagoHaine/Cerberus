@@ -1,11 +1,19 @@
 package app.gamenative.sources
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.gamenative.sources.db.SourceDatabase
+import java.io.File
 import java.io.IOException
+import java.net.InetAddress
+import java.net.URLEncoder
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,11 +43,12 @@ class SourceTest {
         assertEquals(linked.uris.first(), selection.uri)
         assertFalse(selection.handedToTorrent)
         assertEquals("Public", selection.sourceName)
+        assertEquals(3, repository.sources().single().indexedCount)
     }
 
     @Test
     fun invalidDuplicateAndNetworkFailuresKeepThePreviousIndex() = runBlocking {
-        val repository = repository(fetch = { throw IOException("reset") })
+        val repository = repository(download = { _, _ -> throw IOException("reset") })
         val source = repository.add("Public", location = "https://example.test/source.json", document = fixture)
         val invalid = """{"downloads":[{"title":"Bad","uris":["file:///tmp/game.exe"]}]}"""
         val duplicate = """
@@ -50,17 +59,73 @@ class SourceTest {
         """.trimIndent()
         assertTrue(runCatching { repository.replace(source.id, invalid) }.exceptionOrNull() is SourceException.InvalidSchema)
         assertEquals(3, repository.candidates(source.id).size)
+        assertEquals("INVALID", repository.sources().single().lastError)
         repository.replace(source.id, duplicate)
         val afterDuplicate = repository.candidates(source.id)
         assertEquals(1, afterDuplicate.size)
         assertEquals("One", afterDuplicate.single().title)
         assertTrue(runCatching { repository.sync(source.id) }.exceptionOrNull() is SourceException.Network)
         assertEquals(1, repository.candidates(source.id).size)
-        val huge = "x".repeat(SourceDocumentParser.MAX_BYTES + 1)
-        assertTrue(runCatching { repository.replace(source.id, huge) }.exceptionOrNull() is SourceException.TooLarge)
-        assertEquals(1, repository.candidates(source.id).size)
+        assertEquals("NETWORK", repository.sources().single().lastError)
+        val limited = repository(limits = SourceLimits(maxDocumentBytes = 256))
+        val small = """{"downloads":[{"title":"Open Game","uris":["magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"]}]}"""
+        val kept = limited.add("Kept", document = small)
+        val huge = "x".repeat(512)
+        assertTrue(runCatching { limited.replace(kept.id, huge) }.exceptionOrNull() is SourceException.TooLarge)
+        assertEquals(1, limited.candidates(kept.id).size)
         repository.replace(source.id, """{"downloads":[]}""")
         assertTrue(repository.candidates(source.id).isEmpty())
+    }
+
+    @Test
+    fun hydraShapeKeepsMagnetsAndSkipsOtherUrisAndBrokenRows() = runBlocking {
+        val repository = repository()
+        val document = """
+            {"name":"Example","downloads":[
+              {"title":"Open Game","fileSize":"1 MB","uploadDate":"2026-01-02","steamAppId":570,
+               "uris":["magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"],
+               "uriGroups":[["https://example.test/game.rar","https://example.test/game.torrent"]]},
+              {"title":"Broken","uris":["file:///tmp/game.exe"]},
+              {"title":"","uris":["magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}
+            ]}
+        """.trimIndent()
+        val source = repository.add("Example", document = document)
+        val rows = repository.candidates(source.id)
+        assertEquals(1, rows.size)
+        assertEquals(listOf(
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+            "https://example.test/game.torrent",
+        ), rows.single().uris)
+        assertEquals("steam:570", rows.single().catalogueIdentity)
+        assertEquals(2, repository.sources().single().lastSkipped)
+        assertTrue(document.length > 2)
+    }
+
+    @Test
+    fun documentAboveTheOldTwoMegabyteCapStillIndexes() = runBlocking {
+        val repository = repository(limits = SourceLimits(maxDocumentBytes = 8L * 1024 * 1024))
+        val file = File.createTempFile("cerberus-source-3mb", ".json")
+        SourceFixtures.write(file, 3L * 1024 * 1024)
+        assertTrue(file.length() > 2L * 1024 * 1024)
+        val source = repository.add("Large")
+        file.inputStream().use { repository.replace(source.id, it) }
+        val indexed = repository.sources().single()
+        assertTrue(indexed.indexedCount > 100)
+        assertNull(indexed.lastError)
+        assertEquals(source.id, indexed.id)
+        assertTrue(file.delete())
+    }
+
+    @Test
+    fun cancellationKeepsThePreviousIndex() = runBlocking {
+        val repository = repository()
+        val source = repository.add("Public", document = fixture)
+        val cancelled = runCatching {
+            repository.replace(source.id, fixture, isCancelled = { true })
+        }.exceptionOrNull()
+        assertTrue(cancelled is CancellationException)
+        assertEquals(3, repository.candidates(source.id).size)
+        assertEquals(DownloadSource.SYNC_CANCELLED, repository.sources().single().syncState)
     }
 
     @Test
@@ -103,11 +168,79 @@ class SourceTest {
         assertFalse(repository.sources().single().enabled)
     }
 
-    private fun repository(fetch: suspend (String) -> String = { error("unused") }): SourceRepository {
+    @Test
+    fun redirectToAPrivateAddressIsRejectedAndAPublicRedirectIsIndexed() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        val body = """{"downloads":[{"title":"Open Game","uris":["magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"]}]}"""
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "http://127.0.0.1/secret.json"))
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/source.json"))
+        server.enqueue(MockResponse().setBody(body).setHeader("Content-Type", "application/json"))
+        val host = "${server.hostName}:${server.port}"
+        val policy: (String) -> Unit = { url ->
+            if (!url.contains(host)) throw SourceException.Blocked(url)
+        }
+        val cache = File.createTempFile("cerberus-cache", "").apply { delete(); mkdirs() }
+        val blocked = runCatching {
+            SourceDownloader.download(
+                url = server.url("/start").toString(),
+                cacheDir = cache,
+                client = OkHttpClient(),
+                policy = policy,
+            )
+        }.exceptionOrNull()
+        assertTrue(blocked is SourceException.Blocked)
+        val file = SourceDownloader.download(
+            url = server.url("/start").toString(),
+            cacheDir = cache,
+            client = OkHttpClient(),
+            policy = policy,
+        )
+        assertTrue(file.length() > 0)
+        file.delete()
+        server.shutdown()
+    }
+
+    @Test
+    fun privateAndLocalUrlsAreBlocked() {
+        val public = InetAddress.getByName("1.1.1.1")
+        assertTrue(runCatching { SourceUrlPolicy.check("http://127.0.0.1/source.json") }.exceptionOrNull() is SourceException.Blocked)
+        assertTrue(runCatching { SourceUrlPolicy.check("http://10.1.2.3/source.json") }.exceptionOrNull() is SourceException.Blocked)
+        assertTrue(runCatching { SourceUrlPolicy.check("http://192.168.0.8/source.json") }.exceptionOrNull() is SourceException.Blocked)
+        assertTrue(runCatching { SourceUrlPolicy.check("http://169.254.169.254/latest") }.exceptionOrNull() is SourceException.Blocked)
+        assertTrue(runCatching { SourceUrlPolicy.check("http://localhost/source.json") }.exceptionOrNull() is SourceException.Blocked)
+        assertTrue(runCatching { SourceUrlPolicy.check("file:///tmp/source.json") }.exceptionOrNull() is SourceException.Blocked)
+        SourceUrlPolicy.check("https://example.test/source.json") { listOf(public) }
+    }
+
+    @Test
+    fun installLinksAcceptBothSchemesAndTheJsonArrayForm() {
+        val encoded = URLEncoder.encode(
+            "[\"https://example.test/a.json\",\"https://example.test/b.json\"]",
+            Charsets.UTF_8.name(),
+        )
+        val hydra = SourceInstallLinks.from(Uri.parse("hydralauncher://install-source?urls=$encoded"))
+        assertEquals(listOf("https://example.test/a.json", "https://example.test/b.json"), hydra)
+        val cerberus = SourceInstallLinks.from(
+            Uri.parse("cerberus://install-source?urls=https%3A%2F%2Fexample.test%2Fa.json"),
+        )
+        assertEquals(listOf("https://example.test/a.json"), cerberus)
+        val repeated = SourceInstallLinks.from(
+            Uri.parse("cerberus://install-source?urls=https%3A%2F%2Fexample.test%2Fa.json&urls=https%3A%2F%2Fexample.test%2Fb.json"),
+        )
+        assertEquals(listOf("https://example.test/a.json", "https://example.test/b.json"), repeated)
+        assertNull(SourceInstallLinks.from(Uri.parse("cerberus://run?app=1")))
+        assertNull(SourceInstallLinks.from(Uri.parse("https://example.test/install-source?urls=https%3A%2F%2Fexample.test%2Fa.json")))
+    }
+
+    private fun repository(
+        download: suspend (String, SourceFetchObserver) -> File = { _, _ -> error("unused") },
+        limits: SourceLimits = SourceLimits(),
+    ): SourceRepository {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.inMemoryDatabaseBuilder(context, SourceDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        return SourceRepository(database, fetch, clock = { 10L })
+        return SourceRepository(database, download, clock = { 10L }, limits = limits)
     }
 }
