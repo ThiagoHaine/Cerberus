@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import app.gamenative.PluviaApp
@@ -590,20 +591,39 @@ object CustomGameScanner {
      */
     fun migrateToInternalStorage(folderPath: String?): String? {
         if (folderPath.isNullOrBlank() || !isPrimaryEmulatedVolume(folderPath)) return folderPath
-        val appDir = DownloadService.baseExternalAppDirPath
-        if (appDir.isEmpty()) return folderPath
-        val sharedRoots = listOfNotNull(
-            StorageUtils.publicInstallRoot(File(appDir))?.let { File(it, "CustomGames") },
-            File(appDir, "CustomGames"),
-        )
+        if (DownloadService.baseDataDirPath.isBlank()) return folderPath
         val src = File(folderPath)
-        if (src.parentFile !in sharedRoots || !src.isDirectory) return folderPath
-        if (GameMetadataManager.getAppId(src) == null) return folderPath
+        if (!src.isDirectory) return folderPath
+        val appDir = DownloadService.baseExternalAppDirPath
+        val sharedRoots = if (appDir.isEmpty()) {
+            emptyList()
+        } else {
+            listOfNotNull(
+                StorageUtils.publicInstallRoot(File(appDir))?.let { File(it, "CustomGames") },
+                File(appDir, "CustomGames"),
+            )
+        }
+        val appId = GameMetadataManager.getAppId(src)
+        val parent = src.parentFile
+        if ((parent == null || parent !in sharedRoots) && appId == null) return folderPath
         val dst = File(internalRootPath, src.name)
+        if (dst.isDirectory && GameMetadataManager.getAppId(dst) == appId && appId != null) {
+            return dst.absolutePath
+        }
         if (dst.exists()) {
             Timber.tag("CustomGameScanner").w("Cannot migrate $folderPath; ${dst.absolutePath} already exists")
             return folderPath
         }
+        val needed = src.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val available = runCatching { StatFs(internalRootPath).availableBytes }.getOrDefault(0L)
+        if (needed > available) {
+            Timber.tag("CustomGameScanner").w(
+                "Not enough internal space to leave emulated storage: need=$needed available=$available path=$folderPath",
+            )
+            return folderPath
+        }
+        // MediaProvider FUSE aborts when Wine walks /storage/emulated, and vold then
+        // interrupts every process that still has that directory open, including the app.
         val moved = src.renameTo(dst) || runCatching {
             src.copyRecursively(dst)
             src.deleteRecursively()
@@ -615,6 +635,10 @@ object CustomGameScanner {
         }
         return if (moved) {
             Timber.tag("CustomGameScanner").i("Migrated custom game $folderPath to ${dst.absolutePath}")
+            val manual = PrefManager.customGameManualFolders.toMutableSet()
+            manual.remove(src.absolutePath)
+            manual.add(dst.absolutePath)
+            PrefManager.customGameManualFolders = manual
             invalidateCache()
             dst.absolutePath
         } else {

@@ -93,6 +93,10 @@ class LibraryRepository internal constructor(
         }
     }
 
+    suspend fun moveFolder(id: String, folder: String) {
+        dao.upsert(require(id).copy(folder = folder).toEntity())
+    }
+
     suspend fun reconcileInterrupted() {
         dao.all().filter { it.installState == InstallState.INSTALLING.name && it.folder != null }.forEach { row ->
             val inspection = DownloadInstallBridge.reconcile(File(row.folder!!))

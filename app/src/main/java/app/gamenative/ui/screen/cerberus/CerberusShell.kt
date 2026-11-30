@@ -47,7 +47,9 @@ import app.gamenative.ui.screen.sources.SourceScreen
 import app.gamenative.utils.CustomGameImporter
 import app.gamenative.utils.CustomGameScanner
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class CerberusSection { Home, Explore, Library, Downloads, Sources, Settings }
 
@@ -397,6 +399,31 @@ fun CerberusShell(
                                     sheetIdentity = null
                                     sectionName = CerberusSection.Explore.name
                                 },
+                                onRunInstaller = { game -> handleGameAction(game) },
+                                onChooseExecutable = { game, executable, workingDir, launchArgs ->
+                                    scope.launch {
+                                        val folder = game.folder?.let { File(it) } ?: return@launch
+                                        val inspection = if (
+                                            game.installState == "INSTALLING" ||
+                                            game.installState == "AWAITING_SESSION"
+                                        ) {
+                                            DownloadInstallBridge.confirmInteractive(
+                                                folder,
+                                                executable,
+                                                workingDir,
+                                                launchArgs,
+                                            )
+                                        } else {
+                                            GameInstaller.choose(folder, executable, workingDir, launchArgs)
+                                        }
+                                        repository.recordInstall(
+                                            game.title,
+                                            game.catalogueIdentity,
+                                            inspection,
+                                            game.coverUrl,
+                                        )
+                                    }
+                                },
                             )
 
                             CerberusSection.Sources -> SourceScreen(
@@ -432,7 +459,13 @@ private suspend fun launchGame(
         onNotice(context.getString(R.string.cerberus_not_ready))
         return
     }
-    val folder = File(folderPath)
+    val relocated = withContext(Dispatchers.IO) {
+        CustomGameScanner.migrateToInternalStorage(folderPath) ?: folderPath
+    }
+    if (relocated != folderPath) {
+        repository.moveFolder(game.id, relocated)
+    }
+    val folder = File(relocated)
     val inspected = GameInstaller.inspect(folder)
     if (inspected.state == app.gamenative.install.InstallState.AWAITING_SESSION || game.installState == "AWAITING_SESSION") {
         val started = DownloadInstallBridge.beginInteractive(folder)
@@ -445,7 +478,7 @@ private suspend fun launchGame(
     repository.startSession(game.id)
     LibraryRepository.watch(context, game.id)
     GameInstaller.install(context, folder)
-    val item = CustomGameScanner.createLibraryItemFromFolder(folderPath)
+    val item = CustomGameScanner.createLibraryItemFromFolder(relocated)
     if (item == null) {
         app.gamenative.install.InstallJournal.recordLaunch(folder, false)
         onNotice(context.getString(R.string.cerberus_not_ready))
