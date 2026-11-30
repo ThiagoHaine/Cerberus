@@ -4937,17 +4937,20 @@ private fun getWineStartCommand(
             }
         }
         if (ContainerUtils.isAbsoluteWindowsPath(executablePath)) {
-            return "winhandler.exe \"$executablePath\""
+            val guest = app.gamenative.install.WindowsGuestCommand.argument(executablePath)
+            Timber.tag("XServerScreen").i("custom game command=%s", guest)
+            return "winhandler.exe $guest"
         }
         if (gameFolderPath == null) {
             Timber.tag("XServerScreen").e("Could not find A: drive for Custom Game: $appId")
             return "winhandler.exe \"wfm.exe\""
         }
-        val executableDir = gameFolderPath + "/" + executablePath.substringBeforeLast("/", "")
+        val executableDir = gameFolderPath + "/" + executablePath.substringBeforeLast("/", "").substringBeforeLast("\\", "")
         guestProgramLauncherComponent.workingDir = File(executableDir)
-        val normalizedPath = executablePath.replace('/', '\\')
         envVars.put("WINEPATH", "A:\\")
-        "\"A:\\${normalizedPath}\""
+        val guest = app.gamenative.install.WindowsGuestCommand.argument(executablePath)
+        Timber.tag("XServerScreen").i("custom game command=%s folder=%s", guest, gameFolderPath)
+        guest
     } else {
         Timber.tag("XServerScreen").e("Refusing to launch $appId: only a local Windows game is supported")
         "\"wfm.exe\""

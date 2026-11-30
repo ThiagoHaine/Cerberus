@@ -32,7 +32,12 @@ object GameInstaller {
         if (!folder.isDirectory) return emptyList()
         val root = folder.canonicalFile
         return root.walkTopDown()
-            .filter { it.isFile && it.name.endsWith(".exe", ignoreCase = true) && !it.name.startsWith("unins", ignoreCase = true) }
+            .onEnter { directory -> directory == root || !directory.name.startsWith(".cerberus") }
+            .filter { file ->
+                if (!file.isFile || file.name.startsWith("unins", ignoreCase = true)) return@filter false
+                val name = file.name.lowercase()
+                name.endsWith(".exe") || name.endsWith(".msi")
+            }
             .map { file ->
                 file.canonicalFile.path.removePrefix(root.path).trimStart('\\', '/').replace('\\', '/')
             }
@@ -48,10 +53,15 @@ object GameInstaller {
         val executables = scanExecutables(folder)
         val saved = readMarker(folder)
         val chosen = saved?.executable?.takeIf { it in executables }
+        val gameChoice = chosen?.takeIf { PayloadLocator.isGameExecutable(it) }
+        val games = executables.filter { PayloadLocator.isGameExecutable(it) }
+        val installer = executables.firstOrNull { PayloadLocator.isInstaller(it) }
         return when {
             executables.isEmpty() -> inspection(InstallState.FAILED, folder, executables, null, "No Windows executable was found")
-            chosen != null -> inspection(InstallState.READY, folder, executables, chosen, "Ready", saved.workingDirectory, saved.launchArgs)
-            executables.size == 1 -> inspection(InstallState.READY, folder, executables, executables.single(), "Ready")
+            gameChoice != null -> inspection(InstallState.READY, folder, executables, gameChoice, "Ready", saved?.workingDirectory.orEmpty(), saved?.launchArgs.orEmpty())
+            games.isEmpty() && installer != null -> inspection(InstallState.AWAITING_SESSION, folder, executables, installer, "Run the Windows installer")
+            games.size == 1 -> inspection(InstallState.READY, folder, executables, games.single(), "Ready")
+            games.size > 1 -> inspection(InstallState.PENDING, folder, executables, null, "Choose the executable")
             else -> inspection(InstallState.PENDING, folder, executables, null, "Choose the executable")
         }
     }

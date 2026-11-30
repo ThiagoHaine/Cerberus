@@ -75,6 +75,24 @@ class LibraryRepository internal constructor(
         return game
     }
 
+    suspend fun refreshFromDisk() {
+        dao.all().filter { it.folder != null }.forEach { row ->
+            val folder = File(row.folder!!)
+            if (!folder.isDirectory) return@forEach
+            val inspection = GameInstaller.inspect(folder)
+            val current = row.toModel()
+            if (inspection.state.name == current.installState && inspection.executable == current.executable) return@forEach
+            dao.upsert(
+                current.copy(
+                    installState = inspection.state.name,
+                    executable = inspection.executable,
+                    workingDirectory = inspection.workingDirectory,
+                    launchArgs = inspection.launchArgs,
+                ).toEntity(),
+            )
+        }
+    }
+
     suspend fun reconcileInterrupted() {
         dao.all().filter { it.installState == InstallState.INSTALLING.name && it.folder != null }.forEach { row ->
             val inspection = DownloadInstallBridge.reconcile(File(row.folder!!))

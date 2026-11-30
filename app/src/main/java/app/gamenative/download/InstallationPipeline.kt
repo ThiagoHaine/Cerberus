@@ -30,6 +30,10 @@ class InstallationPipeline(private val appInfo: AppInfoSource) {
         if (!folder.isDirectory) {
             return GameInstaller.inspect(folder)
         }
+        val current = GameInstaller.inspect(folder)
+        if (current.state == InstallState.AWAITING_SESSION) {
+            return current
+        }
         note(folder, InstallPhase.FETCHING_APPINFO, "Reading launch metadata")
         val info = if (options.consultAppInfo && appId != null && appId > 0) {
             runCatching { appInfo.info(appId) }.getOrNull()

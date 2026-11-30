@@ -38,7 +38,7 @@ object GameExecutableResolver {
     fun preferred(gameName: String, relativePaths: List<String>, officialPath: String? = null): ExecutableCandidate? {
         val ranked = rank(gameName, relativePaths, officialPath)
         val best = ranked.firstOrNull() ?: return null
-        if (best.score < 40 && officialPath.isNullOrBlank()) return null
+        if (best.score < 40) return null
         return best
     }
 
@@ -67,7 +67,10 @@ object GameExecutableResolver {
             reasons += "name"
             score += 120
         }
-        val auxiliary = listOf("setup", "install", "unins", "uninstall", "crash", "updater", "update", "vcredist", "dxsetup", "config")
+        val auxiliary = listOf(
+            "setup", "install", "unins", "uninstall", "crash", "updater", "update",
+            "vcredist", "dxsetup", "config", "quicksfv", "dotnet",
+        )
         if (auxiliary.any { name.contains(it) } || path.contains("/redist/", ignoreCase = true) || path.contains("_CommonRedist", ignoreCase = true)) {
             reasons += "auxiliary"
             score -= 300

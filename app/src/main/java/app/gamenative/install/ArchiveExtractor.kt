@@ -85,7 +85,7 @@ internal object ArchiveExtractor {
                 }
             }
         }
-        return GameInstaller.inspect(destination)
+        return extracted(destination)
     }
 
     fun extractNative(
@@ -158,12 +158,21 @@ internal object ArchiveExtractor {
             }
         } catch (error: ArchiveException) {
             destination.deleteRecursively()
-            return failed(destination, error.message ?: "The archive could not be read")
+            return failed(destination, archiveFailure(error))
         } finally {
             runCatching { Archive.readClose(handle) }
             runCatching { Archive.readFree(handle) }
         }
-        return GameInstaller.inspect(destination)
+        return extracted(destination)
+    }
+
+    /** A volume can unpack without an .exe. The merged tree is inspected later. */
+    private fun extracted(destination: File): InstallInspection {
+        val inspection = GameInstaller.inspect(destination)
+        if (inspection.state == InstallState.FAILED && inspection.message == "No Windows executable was found") {
+            return inspection.copy(state = InstallState.INSTALLING, message = "Extracted")
+        }
+        return inspection
     }
 
     fun safeChild(root: File, entryName: String): File? {
@@ -176,6 +185,14 @@ internal object ArchiveExtractor {
         val targetPath = target.canonicalFile.path
         val inside = targetPath == rootPath || targetPath.startsWith(rootPath + File.separator)
         return if (inside) target else null
+    }
+
+    private fun archiveFailure(error: ArchiveException): String {
+        val message = error.message.orEmpty()
+        if (message.contains("encrypt", ignoreCase = true) || message.contains("password", ignoreCase = true)) {
+            return "The archive is password protected"
+        }
+        return message.ifBlank { "The archive could not be read" }
     }
 
     private fun encryptedZip(archive: File): Boolean {

@@ -93,6 +93,13 @@ class DownloadPipelineTest {
         val shipping = GameExecutableResolver.rank("Something Else", paths)
         assertEquals("Game/Binaries/Win64/Game-Win64-Shipping.exe", shipping.first().relativePath)
         assertTrue(shipping.last().relativePath.endsWith("vcredist.exe") || shipping.last().relativePath.endsWith("setup.exe"))
+        assertNull(
+            GameExecutableResolver.select(
+                "Stardew Valley",
+                listOf("setup.exe", "MD5/QuickSFV.EXE"),
+                officialPath = "Stardew Valley.exe",
+            ),
+        )
     }
 
     @Test

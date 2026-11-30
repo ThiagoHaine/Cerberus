@@ -2,6 +2,7 @@ package app.gamenative.install
 
 import java.io.File
 import java.util.zip.ZipFile
+import timber.log.Timber
 
 enum class PayloadKind { PORTABLE, ARCHIVE, WINDOWS_INSTALLER, EMPTY }
 
@@ -11,8 +12,9 @@ data class InstallPlan(
     val destination: File,
     val requiredBytes: Long,
     val availableBytes: Long,
-    val archive: File?,
+    val archives: List<File>,
     val executables: List<String>,
+    val failure: String? = null,
 )
 
 /**
@@ -23,25 +25,33 @@ data class InstallPlan(
 object DownloadInstallBridge {
     const val STATE_FILE = ".cerberus-install.txt"
     private const val STAGING = ".cerberus-staging"
-    private val installerName = Regex("(?i)(^|/)(setup|install|installer)[^/]*\\.exe$")
 
     fun plan(download: File, destination: File, availableBytes: Long): InstallPlan {
-        val archives = download.takeIf { it.isDirectory }?.listFiles().orEmpty().filter { isArchive(it) }
-        val executables = if (download.isDirectory) GameInstaller.scanExecutables(download) else emptyList()
-        val archive = archives.singleOrNull()
-        val kind = when {
-            !download.isDirectory -> PayloadKind.EMPTY
-            archive != null && executables.isEmpty() -> PayloadKind.ARCHIVE
-            executables.isNotEmpty() && executables.all { installerName.containsMatchIn(it) } -> PayloadKind.WINDOWS_INSTALLER
-            executables.isEmpty() && archives.isEmpty() -> PayloadKind.EMPTY
-            else -> PayloadKind.PORTABLE
-        }
-        val required = when (kind) {
-            PayloadKind.ARCHIVE -> archive?.let { uncompressed(it) } ?: 0L
+        val located = PayloadLocator.locate(download)
+        val required = when (located.kind) {
+            PayloadKind.ARCHIVE -> located.archives.sumOf { uncompressed(it) }
             PayloadKind.EMPTY -> 0L
-            else -> folderSize(download)
+            else -> folderSize(if (download.isDirectory) download else download.parentFile ?: download)
         }
-        return InstallPlan(kind, download, destination, required, availableBytes, archive, executables)
+        Timber.tag("CerberusInstall").i(
+            "plan download=%s destination=%s kind=%s required=%d available=%d archives=%s",
+            download.absolutePath,
+            destination.absolutePath,
+            located.kind,
+            required,
+            availableBytes,
+            located.archives.map { it.absolutePath },
+        )
+        return InstallPlan(
+            kind = located.kind,
+            download = download,
+            destination = destination,
+            requiredBytes = required,
+            availableBytes = availableBytes,
+            archives = located.archives,
+            executables = located.executables,
+            failure = located.failure,
+        )
     }
 
     fun execute(
@@ -53,7 +63,7 @@ object DownloadInstallBridge {
             return failed(plan.destination, "Not enough free space")
         }
         return when (plan.kind) {
-            PayloadKind.EMPTY -> failed(plan.destination, "The download folder is missing")
+            PayloadKind.EMPTY -> failed(plan.destination, plan.failure ?: "The download folder is missing")
             PayloadKind.WINDOWS_INSTALLER -> awaiting(plan)
             PayloadKind.PORTABLE -> {
                 if (plan.download.canonicalFile != plan.destination.canonicalFile) {
@@ -67,7 +77,8 @@ object DownloadInstallBridge {
 
     fun beginInteractive(folder: File): InstallInspection {
         val inspection = GameInstaller.inspect(folder)
-        val installer = inspection.executables.firstOrNull { installerName.containsMatchIn(it) }
+        val installer = inspection.executable?.takeIf { PayloadLocator.isInstaller(it) }
+            ?: inspection.executables.firstOrNull { PayloadLocator.isInstaller(it) }
             ?: inspection.executables.firstOrNull()
         writeState(folder, InstallState.INSTALLING.name, "Running the Windows installer")
         return inspection.copy(
@@ -110,18 +121,26 @@ object DownloadInstallBridge {
     }
 
     private fun extractStaged(plan: InstallPlan, cancelled: () -> Boolean, removeArchives: Boolean): InstallInspection {
-        val archive = plan.archive ?: return failed(plan.destination, "The archive is missing")
+        if (plan.archives.isEmpty()) return failed(plan.destination, "The archive is missing")
         if (!plan.destination.mkdirs() && !plan.destination.isDirectory) {
             return failed(plan.destination, "The destination cannot be created")
         }
         val staging = File(plan.destination, STAGING)
         staging.deleteRecursively()
         writeState(plan.destination, InstallState.INSTALLING.name, "Extracting")
-        val extracted = ArchiveExtractor.extract(archive, staging, plan.availableBytes, cancelled)
-        if (extracted.state == InstallState.FAILED || cancelled()) {
-            staging.deleteRecursively()
-            writeState(plan.destination, InstallState.FAILED.name, extracted.message)
-            return extracted.copy(folder = plan.destination.absolutePath, state = InstallState.FAILED)
+        for (archive in plan.archives) {
+            Timber.tag("CerberusInstall").i(
+                "extract archive=%s bytes=%d destination=%s",
+                archive.absolutePath,
+                archive.length(),
+                staging.absolutePath,
+            )
+            val extracted = ArchiveExtractor.extract(archive, staging, plan.availableBytes, cancelled)
+            if (extracted.state == InstallState.FAILED || cancelled()) {
+                staging.deleteRecursively()
+                writeState(plan.destination, InstallState.FAILED.name, extracted.message)
+                return extracted.copy(folder = plan.destination.absolutePath, state = InstallState.FAILED)
+            }
         }
         staging.listFiles().orEmpty().forEach { child ->
             val target = File(plan.destination, child.name)
@@ -129,13 +148,20 @@ object DownloadInstallBridge {
             if (!child.renameTo(target)) child.copyRecursively(target, overwrite = true)
         }
         staging.deleteRecursively()
-        if (removeArchives) plan.archive?.delete()
-        return finish(plan.destination, GameInstaller.inspect(plan.destination))
+        val finished = finish(plan.destination, GameInstaller.inspect(plan.destination))
+        if (removeArchives && finished.state != InstallState.FAILED) {
+            plan.archives.forEach { archive -> archive.delete() }
+        }
+        return finished
     }
 
     private fun finish(folder: File, inspection: InstallInspection): InstallInspection {
+        if (inspection.state == InstallState.AWAITING_SESSION) {
+            writeState(folder, InstallState.AWAITING_SESSION.name, inspection.message)
+            return inspection
+        }
         val installersOnly = inspection.executables.isNotEmpty() &&
-            inspection.executables.all { installerName.containsMatchIn(it) }
+            inspection.executables.all { PayloadLocator.isInstaller(it) }
         if (installersOnly) {
             writeState(folder, InstallState.AWAITING_SESSION.name, "Run the Windows installer")
             return inspection.copy(
@@ -149,11 +175,13 @@ object DownloadInstallBridge {
     }
 
     private fun awaiting(plan: InstallPlan): InstallInspection {
+        val installer = plan.executables.firstOrNull { PayloadLocator.isInstaller(it) }
+            ?: plan.executables.firstOrNull()
         writeState(plan.destination, InstallState.AWAITING_SESSION.name, "Run the Windows installer")
         return InstallInspection(
             state = InstallState.AWAITING_SESSION,
             folder = plan.destination.absolutePath,
-            executable = null,
+            executable = installer,
             executables = plan.executables,
             message = "Run the Windows installer",
         )
@@ -180,11 +208,6 @@ object DownloadInstallBridge {
 
     private fun folderSize(folder: File): Long =
         folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-
-    private fun isArchive(file: File): Boolean {
-        val name = file.name.lowercase()
-        return file.isFile && (name.endsWith(".zip") || name.endsWith(".7z") || name.endsWith(".rar"))
-    }
 
     private fun writeState(folder: File, state: String, message: String) {
         if (!folder.mkdirs() && !folder.isDirectory) return

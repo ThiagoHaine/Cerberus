@@ -103,6 +103,7 @@ fun CerberusShell(
     LaunchedEffect(Unit) {
         repository.finishOpenSessions()
         repository.reconcileInterrupted()
+        repository.refreshFromDisk()
         CerberusSessionSignals.setInGame(context, false)
     }
 
@@ -432,10 +433,13 @@ private suspend fun launchGame(
         return
     }
     val folder = File(folderPath)
-    if (game.installState == "AWAITING_SESSION") {
+    val inspected = GameInstaller.inspect(folder)
+    if (inspected.state == app.gamenative.install.InstallState.AWAITING_SESSION || game.installState == "AWAITING_SESSION") {
         val started = DownloadInstallBridge.beginInteractive(folder)
         val installer = started.executable
-        if (installer != null) GameInstaller.choose(folder, installer)
+        if (installer != null) {
+            GameInstaller.choose(folder, installer, confirmed = false)
+        }
         repository.recordInstall(game.title, game.catalogueIdentity, started, game.coverUrl)
     }
     repository.startSession(game.id)
