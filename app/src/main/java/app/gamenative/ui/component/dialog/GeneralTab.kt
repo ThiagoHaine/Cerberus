@@ -371,14 +371,19 @@ fun GeneralTabContent(
                 onCheckedChange = { state.config.value = config.copy(portraitBelowCutout = it) },
             )
         }
+        val audioDrivers = if (config.containerVariant.equals(Container.GLIBC, ignoreCase = true)) {
+            state.audioDrivers.filterNot { StringUtils.parseIdentifier(it) == Container.AUDIO_DRIVER_GNAUDIO }
+        } else {
+            state.audioDrivers
+        }
         SettingsListDropdown(
             colors = settingsTileColors(),
             title = { Text(text = stringResource(R.string.audio_driver)) },
-            value = state.audioDriverIndex.value,
-            items = state.audioDrivers,
+            value = audioDrivers.indexOfFirst { StringUtils.parseIdentifier(it) == config.audioDriver }.coerceAtLeast(0),
+            items = audioDrivers,
             onItemSelected = {
-                state.audioDriverIndex.value = it
-                state.config.value = config.copy(audioDriver = StringUtils.parseIdentifier(state.audioDrivers[it]))
+                state.audioDriverIndex.value = state.audioDrivers.indexOf(audioDrivers[it])
+                state.config.value = config.copy(audioDriver = StringUtils.parseIdentifier(audioDrivers[it]))
             },
         )
         if (config.audioDriver == "pulseaudio") {
@@ -387,6 +392,14 @@ fun GeneralTabContent(
                 title = { Text(text = stringResource(R.string.pulseaudio_low_latency)) },
                 state = config.pulseaudioLowLatency,
                 onCheckedChange = { state.config.value = config.copy(pulseaudioLowLatency = it) },
+            )
+        }
+        if (config.audioDriver == Container.AUDIO_DRIVER_GNAUDIO) {
+            SettingsSwitch(
+                colors = settingsTileColorsAlt(),
+                title = { Text(text = stringResource(R.string.gnaudio_low_latency)) },
+                state = config.gnaudioLowLatency,
+                onCheckedChange = { state.config.value = config.copy(gnaudioLowLatency = it) },
             )
         }
         SettingsSwitch(
@@ -511,23 +524,9 @@ fun GeneralTabContent(
                     }
                 },
             )
-            SettingsSwitch(
-                colors = settingsTileColorsAlt(),
-                title = { Text(text = stringResource(R.string.disable_libredirect_title)) },
-                subtitle = { Text(text = stringResource(R.string.disable_libredirect_subtitle)) },
-                state = config.disableLibredirect,
-                onCheckedChange = {
-                    state.config.value = if (it) {
-                        config.copy(disableLibredirect = true, fasterExternalLoading = false)
-                    } else {
-                        config.copy(disableLibredirect = false)
-                    }
-                },
-            )
         }
         SettingsSwitch(
             colors = settingsTileColorsAlt(),
-            enabled = !config.disableLibredirect,
             title = { Text(text = stringResource(R.string.faster_external_loading_title)) },
             subtitle = { Text(text = stringResource(R.string.faster_external_loading_subtitle)) },
             state = config.fasterExternalLoading,

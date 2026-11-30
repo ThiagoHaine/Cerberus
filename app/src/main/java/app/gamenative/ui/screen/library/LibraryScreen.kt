@@ -1261,15 +1261,7 @@ private fun LibraryScreenContent(
                     LibraryTabBar(
                         currentTab = state.currentTab,
                         tabs = state.visibleLibraryTabs,
-                        tabCounts = mapOf(
-                            LibraryTab.ALL to state.allCount,
-                            LibraryTab.FAVORITES to state.favoritesCount,
-                            LibraryTab.STEAM to state.steamCount,
-                            LibraryTab.GOG to state.gogCount,
-                            LibraryTab.EPIC to state.epicCount,
-                            LibraryTab.AMAZON to state.amazonCount,
-                            LibraryTab.LOCAL to state.localCount,
-                        ) + LibraryTab.entries.mapNotNull { tab -> tab.store?.let { tab to (state.storeCounts[it] ?: 0) } },
+                        tabCounts = libraryTabCounts(state),
                         onTabSelected = onTabChanged,
                         onOptionsClick = { onOptionsPanelToggle(true) },
                         onSearchClick = { onIsSearching(true) },
@@ -1329,55 +1321,16 @@ private fun LibraryScreenContent(
 
         // Bottom action bar
         if (selectedAppId == null && !state.isOptionsPanelOpen && !isSystemMenuOpen) {
-            val libraryActions = if (state.isSearching) {
-                listOf(
-                    LibraryActions.select,
-                    GamepadAction(
-                        button = GamepadButton.B,
-                        labelResId = R.string.back,
-                        onClick = {
-                            onIsSearching(false)
-                            onSearchQuery("")
-                        },
-                    ),
-                )
-            } else {
-                listOf(
-                    LibraryActions.select,
-                    GamepadAction(
-                        button = GamepadButton.SELECT,
-                        labelResId = R.string.options,
-                        onClick = { onOptionsPanelToggle(true) },
-                    ),
-                    GamepadAction(
-                        button = GamepadButton.START,
-                        labelResId = R.string.action_system,
-                        onClick = { isSystemMenuOpen = true },
-                    ),
-                    GamepadAction(
-                        button = GamepadButton.B,
-                        labelResId = R.string.menu,
-                        onClick = { isSystemMenuOpen = true },
-                    ),
-                    GamepadAction(
-                        button = GamepadButton.Y,
-                        labelResId = R.string.search,
-                        onClick = { onIsSearching(true) },
-                    ),
-                ) + listOfNotNull(
-                    focusedLibraryItem()?.let { item ->
-                        GamepadAction(
-                            button = GamepadButton.X,
-                            labelResId = if (item.appId in favorites) {
-                                R.string.option_remove_from_favorites
-                            } else {
-                                R.string.option_add_to_favorites
-                            },
-                            onClick = { toggleFocusedFavorite() },
-                        )
-                    },
-                )
-            }
+            val libraryActions = libraryGamepadActions(
+                searching = state.isSearching,
+                favorites = favorites,
+                focusedItem = focusedLibraryItem(),
+                onIsSearching = onIsSearching,
+                onSearchQuery = onSearchQuery,
+                onOptionsPanelToggle = onOptionsPanelToggle,
+                onOpenSystemMenu = { isSystemMenuOpen = true },
+                onToggleFavorite = { toggleFocusedFavorite() },
+            )
 
             GamepadActionBar(
                 actions = libraryActions,
@@ -1577,6 +1530,77 @@ private fun LibraryScreenContent(
         }
     }
 }
+
+private fun libraryTabCounts(state: LibraryState): Map<LibraryTab, Int> =
+    mapOf(
+        LibraryTab.ALL to state.allCount,
+        LibraryTab.FAVORITES to state.favoritesCount,
+        LibraryTab.STEAM to state.steamCount,
+        LibraryTab.GOG to state.gogCount,
+        LibraryTab.EPIC to state.epicCount,
+        LibraryTab.AMAZON to state.amazonCount,
+        LibraryTab.LOCAL to state.localCount,
+    ) + LibraryTab.entries.mapNotNull { tab -> tab.store?.let { tab to (state.storeCounts[it] ?: 0) } }
+
+private fun libraryGamepadActions(
+    searching: Boolean,
+    favorites: Set<String>,
+    focusedItem: LibraryItem?,
+    onIsSearching: (Boolean) -> Unit,
+    onSearchQuery: (String) -> Unit,
+    onOptionsPanelToggle: (Boolean) -> Unit,
+    onOpenSystemMenu: () -> Unit,
+    onToggleFavorite: () -> Unit,
+): List<GamepadAction> = if (searching) {
+    listOf(
+        LibraryActions.select,
+        GamepadAction(
+            button = GamepadButton.B,
+            labelResId = R.string.back,
+            onClick = {
+                onIsSearching(false)
+                onSearchQuery("")
+            },
+        ),
+    )
+} else {
+    listOf(
+        LibraryActions.select,
+        GamepadAction(
+            button = GamepadButton.SELECT,
+            labelResId = R.string.options,
+            onClick = { onOptionsPanelToggle(true) },
+        ),
+        GamepadAction(
+            button = GamepadButton.START,
+            labelResId = R.string.action_system,
+            onClick = onOpenSystemMenu,
+        ),
+        GamepadAction(
+            button = GamepadButton.B,
+            labelResId = R.string.menu,
+            onClick = onOpenSystemMenu,
+        ),
+        GamepadAction(
+            button = GamepadButton.Y,
+            labelResId = R.string.search,
+            onClick = { onIsSearching(true) },
+        ),
+    ) + listOfNotNull(
+        focusedItem?.let { item ->
+            GamepadAction(
+                button = GamepadButton.X,
+                labelResId = if (item.appId in favorites) {
+                    R.string.option_remove_from_favorites
+                } else {
+                    R.string.option_add_to_favorites
+                },
+                onClick = onToggleFavorite,
+            )
+        },
+    )
+}
+
 
 /** A checkbox and its label as one D-pad stop: the whole row toggles and rings. */
 @Composable

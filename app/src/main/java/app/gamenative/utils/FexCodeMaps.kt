@@ -10,6 +10,7 @@ import app.gamenative.data.GameSource
 import com.winlator.container.Container
 import com.winlator.contents.ContentsManager
 import com.winlator.core.GPUInformation
+import com.winlator.core.WineInfo
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.ByteArrayOutputStream
@@ -34,7 +35,7 @@ object FexCodeMaps {
     private const val TAG = "FexCodeMaps"
     private const val CODEMAP_DIR = ".wine/drive_c/users/xuser/AppData/Local/fex-emu/codemap/new"
     internal const val ENTRY_BYTES = 12
-    private const val MAX_MAP_BYTES = 8L * 1024 * 1024
+    internal const val MAX_MAP_BYTES = 8L * 1024 * 1024
     private const val MAX_FILES_PER_SESSION = 10
 
     // Reserved file id that introduces a record instead of a block, and the record kinds.
@@ -63,10 +64,14 @@ object FexCodeMaps {
     fun supportsCodeMaps(context: Context, container: Container): Boolean =
         supportsCodeMaps(context, ContentsManager(context), container)
 
-    /** Same check with a caller's [ContentsManager], which has already scanned the installed packs. */
+    /**
+     * Same check with a caller's [ContentsManager], which has already scanned the installed packs.
+     * An arm64ec Wine runs 64-bit code on FEX whatever the container's emulator setting says: that
+     * setting only picks the emulator for 32-bit code.
+     */
     @JvmStatic
     fun supportsCodeMaps(context: Context, contentsManager: ContentsManager, container: Container): Boolean {
-        if (!"fexcore".equals(container.emulator, ignoreCase = true)) return false
+        if (!WineInfo.fromIdentifier(context, contentsManager, container.wineVersion).isArm64EC) return false
         val profile = contentsManager.getProfileByEntryName("fexcore-${container.fexCoreVersion}") ?: return false
         return packSupportsCodeCaches(ContentsManager.getInstallDir(context, profile))
     }

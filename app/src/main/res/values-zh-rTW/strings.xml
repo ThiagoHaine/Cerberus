@@ -746,6 +746,7 @@
     <string name="pulseaudio_suspend_behavior_thread">透過執行緒暫停（預設）</string>
     <string name="pulseaudio_suspend_behavior_pactl">透過 Pactl 暫停（省電）</string>
     <string name="pulseaudio_low_latency">PulseAudio 低延遲模式</string>
+    <string name="gnaudio_low_latency">GNAudio 低延遲模式</string>
     <string name="microphone_input">麥克風輸入</string>
     <string name="microphone_input_description">將裝置麥克風作為錄音裝置提供給 Wine/Proton。需要麥克風權限。</string>
     <string name="show_fps">顯示幀率</string>
@@ -1203,8 +1204,8 @@
     <string name="settings_emulation_default_config_dialog_title">預設容器設定</string>
     <string name="settings_emulation_auto_apply_known_config_title">自動套用預設配置</string>
     <string name="settings_emulation_auto_apply_known_config_subtitle">首次執行 Steam 遊戲時，自動載入並套用社群推薦的最佳設定</string>
-	<string name="settings_emulation_fex_code_map_upload_title">上傳 FEX 程式碼對應</string>
-	<string name="settings_emulation_fex_code_map_upload_subtitle">傳送遊戲執行檔中執行過的程式碼區塊資訊，不含個人資料。每款遊戲通常不到 1 MB。</string>
+	<string name="settings_emulation_fex_code_map_upload_title">上傳 FEX 程式碼資料</string>
+	<string name="settings_emulation_fex_code_map_upload_subtitle">傳送遊戲執行檔中執行過的程式碼區塊資訊，以及 FEX 為其轉譯的程式碼，不含個人資料。每款遊戲通常不到 5 MB。</string>
 	<string name="settings_emulation_fex_code_cache_use_title">使用 FEX 程式碼快取（實驗性）</string>
 	<string name="settings_emulation_fex_code_cache_use_subtitle">可加快啟動速度並降低 CPU 使用率，每款遊戲可能占用數百 MB，且啟動遊戲時會多一個步驟</string>
     <string name="settings_emulation_box64_presets_title">Box64 預設集</string>
@@ -1395,6 +1396,8 @@
 
     <!-- Settings: Interface Group -->
     <string name="settings_interface_title">介面</string>
+    <string name="settings_interface_network_connectivity_title">啟動器連線通知</string>
+    <string name="settings_interface_network_connectivity_subtitle">在 Steam 中斷連線或重新連接時，開啟或關閉主啟動器中的連線通知。</string>
     <string name="settings_interface_external_links_title">在外部開啟網頁連結</string>
     <string name="settings_interface_external_links_subtitle">連結將以您的主要網頁瀏覽器開啟</string>
     <string name="settings_interface_hide_statusbar_title">在非遊戲狀態時隱藏狀態列</string>
@@ -3191,8 +3194,6 @@
     <string name="nexus_placement_rule_range">放置規則 %1$d–%2$d，共 %3$d 條</string>
     <string name="faster_external_loading_title">從外部儲存空間更快載入</string>
     <string name="faster_external_loading_subtitle">可顯著加快從外部儲存空間啟動遊戲的速度，但可能導致部分遊戲出現問題</string>
-    <string name="disable_libredirect_title">停用 libredirect</string>
-    <string name="disable_libredirect_subtitle">可能提升效能，但也可能導致意外問題</string>
     <string name="disable_epic_overlay_title">停用 Epic 疊加層</string>
     <string name="disable_epic_overlay_subtitle">停用 EOS 疊加層和 CEF 轉譯器，以防止某些遊戲因記憶體耗盡而當機</string>
     <string name="binding_mode_simultaneous">同時</string>

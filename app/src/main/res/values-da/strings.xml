@@ -589,6 +589,7 @@
     <string name="pulseaudio_suspend_behavior_thread">Suspender via tråd (Standard)</string>
     <string name="pulseaudio_suspend_behavior_pactl">Suspender via Pactl (Strømbesparelse)</string>
     <string name="pulseaudio_low_latency">PulseAudio lav latenstilstand</string>
+    <string name="gnaudio_low_latency">GNAudio lav latenstilstand</string>
     <string name="microphone_input">Mikrofoninput</string>
     <string name="microphone_input_description">Gør enhedens mikrofon tilgængelig for Wine/Proton som en optageenhed. Kræver mikrofontilladelse.</string>
     <string name="show_fps">Vis FPS</string>
@@ -1033,8 +1034,8 @@
     <string name="settings_emulation_default_config_dialog_title">Standard containerkonfiguration</string>
     <string name="settings_emulation_auto_apply_known_config_title">Anvend kendt konfiguration automatisk</string>
     <string name="settings_emulation_auto_apply_known_config_subtitle">Anvend automatisk anbefalede indstillinger for Steam-spil ved første start</string>
-    <string name="settings_emulation_fex_code_map_upload_title">Upload FEX-kodekort</string>
-    <string name="settings_emulation_fex_code_map_upload_subtitle">Sender hvilke kodeblokke i et spils programfiler der blev kørt, ingen personlige data. Normalt under 1 MB pr. spil.</string>
+    <string name="settings_emulation_fex_code_map_upload_title">Upload FEX-kodedata</string>
+    <string name="settings_emulation_fex_code_map_upload_subtitle">Sender hvilke kodeblokke i et spils programfiler der blev kørt, og den kode FEX oversatte for dem, ingen personlige data. Normalt under 5 MB pr. spil.</string>
     <string name="settings_emulation_fex_code_cache_use_title">Brug FEX-kodecaches (eksperimentel)</string>
     <string name="settings_emulation_fex_code_cache_use_subtitle">Kan gøre opstart hurtigere og reducere CPU-forbruget, kan bruge et par hundrede MB pr. spil og tilføjer et ekstra trin, når spil startes</string>
     <string name="settings_emulation_box64_presets_title">Box64-forudindstillinger</string>
@@ -1224,6 +1225,8 @@
 
     <!-- Settings: Interface Group -->
     <string name="settings_interface_title">Grænseflade</string>
+    <string name="settings_interface_network_connectivity_title">Forbindelsesnotifikation i launcheren</string>
+    <string name="settings_interface_network_connectivity_subtitle">Slå forbindelsesnotifikationen i hovedlauncheren til eller fra, når Steam afbryder eller genopretter forbindelsen.</string>
     <string name="settings_interface_external_links_title">Åbn weblinks eksternt</string>
     <string name="settings_interface_external_links_subtitle">Links åbnes med din primære webbrowser</string>
     <string name="settings_interface_hide_statusbar_title">Skjul statuslinje når ikke i spillet</string>
@@ -3072,8 +3075,6 @@
     <string name="nexus_placement_rule_range">Placeringsregler %1$d–%2$d af %3$d</string>
     <string name="faster_external_loading_title">Hurtigere indlæsning fra eksternt lager</string>
     <string name="faster_external_loading_subtitle">Kan gøre spilstart fra eksternt lager markant hurtigere, men kan give problemer i nogle spil</string>
-    <string name="disable_libredirect_title">Deaktiver libredirect</string>
-    <string name="disable_libredirect_subtitle">Kan forbedre ydeevnen, men kan også give uventede problemer</string>
     <string name="disable_epic_overlay_title">Deaktiver Epic-overlay</string>
     <string name="disable_epic_overlay_subtitle">Deaktiverer EOS-overlayet og CEF-rendereren for at forhindre nedbrud pga. hukommelsesmangel i visse spil</string>
     <string name="binding_mode_simultaneous">Samtidig</string>

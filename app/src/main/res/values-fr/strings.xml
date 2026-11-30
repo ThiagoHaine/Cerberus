@@ -773,6 +773,7 @@
     <string name="pulseaudio_suspend_behavior_thread">Suspension via Thread (Par défaut)</string>
     <string name="pulseaudio_suspend_behavior_pactl">Suspension via Pactl (Économie d\'énergie)</string>
     <string name="pulseaudio_low_latency">Mode faible latence PulseAudio</string>
+    <string name="gnaudio_low_latency">Mode faible latence GNAudio</string>
     <string name="microphone_input">Entrée microphone</string>
     <string name="microphone_input_description">Expose le microphone de l\'appareil à Wine/Proton comme périphérique d\'enregistrement. Nécessite l\'autorisation du microphone.</string>
     <string name="show_fps">Afficher les FPS</string>
@@ -1235,8 +1236,8 @@
     <string name="settings_emulation_default_config_dialog_title">Configuration de conteneur par défaut</string>
     <string name="settings_emulation_auto_apply_known_config_title">Appliquer automatiquement la configuration connue</string>
     <string name="settings_emulation_auto_apply_known_config_subtitle">Appliquer automatiquement les paramètres recommandés pour les jeux Steam au premier lancement</string>
-    <string name="settings_emulation_fex_code_map_upload_title">Envoyer les cartes de code FEX</string>
-    <string name="settings_emulation_fex_code_map_upload_subtitle">Envoie les blocs de code des exécutables d\'un jeu qui ont été exécutés, sans données personnelles. Généralement moins de 1 Mo par jeu.</string>
+    <string name="settings_emulation_fex_code_map_upload_title">Envoyer les données de code FEX</string>
+    <string name="settings_emulation_fex_code_map_upload_subtitle">Envoie les blocs de code des exécutables d\'un jeu qui ont été exécutés et le code que FEX a traduit pour eux, sans données personnelles. Généralement moins de 5 Mo par jeu.</string>
     <string name="settings_emulation_fex_code_cache_use_title">Utiliser les caches de code FEX (expérimental)</string>
     <string name="settings_emulation_fex_code_cache_use_subtitle">Peut accélérer les lancements et réduire l\'utilisation du processeur, peut occuper quelques centaines de Mo par jeu et ajoute une étape supplémentaire au lancement des jeux</string>
     <string name="settings_emulation_box64_presets_title">Préréglages Box64</string>
@@ -1428,6 +1429,8 @@
 
     <!-- Settings: Interface Group -->
     <string name="settings_interface_title">Interface</string>
+    <string name="settings_interface_network_connectivity_title">Notification de connexion du lanceur</string>
+    <string name="settings_interface_network_connectivity_subtitle">Active ou désactive la notification de connexion dans le lanceur principal lorsque Steam se déconnecte ou se reconnecte.</string>
     <string name="settings_interface_external_links_title">Ouvrir les liens web à l\'extérieur</string>
     <string name="settings_interface_external_links_subtitle">Les liens s\'ouvrent avec votre navigateur web principal</string>
     <string name="settings_interface_hide_statusbar_title">Masquer la barre d\'état hors jeu</string>
@@ -3202,8 +3205,6 @@
     <string name="nexus_placement_rule_range">Règles de placement %1$d–%2$d sur %3$d</string>
     <string name="faster_external_loading_title">Chargement plus rapide depuis le stockage externe</string>
     <string name="faster_external_loading_subtitle">Peut accélérer considérablement le démarrage des jeux depuis le stockage externe, mais peut causer des problèmes dans certains jeux</string>
-    <string name="disable_libredirect_title">Désactiver libredirect</string>
-    <string name="disable_libredirect_subtitle">Peut améliorer les performances, mais peut aussi causer des problèmes inattendus</string>
     <string name="disable_epic_overlay_title">Désactiver l\'overlay Epic</string>
     <string name="disable_epic_overlay_subtitle">Désactive l\'overlay EOS et le moteur de rendu CEF pour éviter les plantages par manque de mémoire dans certains jeux</string>
     <string name="binding_mode_simultaneous">Simultané</string>

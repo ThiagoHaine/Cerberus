@@ -744,6 +744,7 @@
     <string name="pulseaudio_suspend_behavior_thread">通过线程暂停（默认）</string>
     <string name="pulseaudio_suspend_behavior_pactl">通过 Pactl 暂停（省电）</string>
     <string name="pulseaudio_low_latency">PulseAudio 低延迟模式</string>
+    <string name="gnaudio_low_latency">GNAudio 低延迟模式</string>
     <string name="microphone_input">麦克风输入</string>
     <string name="microphone_input_description">将设备麦克风作为录音设备提供给 Wine/Proton。需要麦克风权限。</string>
     <string name="show_fps">显示帧率</string>
@@ -1201,8 +1202,8 @@
     <string name="settings_emulation_default_config_dialog_title">默认容器设置</string>
     <string name="settings_emulation_auto_apply_known_config_title">自动匹配预设配置</string>
     <string name="settings_emulation_auto_apply_known_config_subtitle">首次运行 Steam 游戏时，自动加载并应用社区推荐的最佳设置</string>
-	<string name="settings_emulation_fex_code_map_upload_title">上传 FEX 代码映射</string>
-	<string name="settings_emulation_fex_code_map_upload_subtitle">发送游戏可执行文件中运行过的代码块信息，不含个人数据。每个游戏通常不到 1 MB。</string>
+	<string name="settings_emulation_fex_code_map_upload_title">上传 FEX 代码数据</string>
+	<string name="settings_emulation_fex_code_map_upload_subtitle">发送游戏可执行文件中运行过的代码块信息，以及 FEX 为其翻译的代码，不含个人数据。每个游戏通常不到 5 MB。</string>
 	<string name="settings_emulation_fex_code_cache_use_title">使用 FEX 代码缓存（实验性）</string>
 	<string name="settings_emulation_fex_code_cache_use_subtitle">可加快启动速度并降低 CPU 占用，每个游戏可能占用数百 MB，且启动游戏时会增加一个额外步骤</string>
     <string name="settings_emulation_box64_presets_title">Box64 预设集</string>
@@ -1393,6 +1394,8 @@
 
     <!-- 设置：界面组 -->
     <string name="settings_interface_title">界面</string>
+    <string name="settings_interface_network_connectivity_title">启动器连接通知</string>
+    <string name="settings_interface_network_connectivity_subtitle">在 Steam 断开连接或重新连接时，开启或关闭主启动器中的连接通知。</string>
     <string name="settings_interface_external_links_title">在外部打开网页链接</string>
     <string name="settings_interface_external_links_subtitle">链接将以您的主要网页浏览器打开</string>
     <string name="settings_interface_hide_statusbar_title">在非游戏状态时隐藏状态栏</string>
@@ -3200,8 +3203,6 @@
     <string name="nexus_placement_rule_range">放置规则 %1$d–%2$d，共 %3$d 条</string>
     <string name="faster_external_loading_title">从外部存储更快加载</string>
     <string name="faster_external_loading_subtitle">可显著加快从外部存储启动游戏的速度，但可能导致部分游戏出现问题</string>
-    <string name="disable_libredirect_title">禁用 libredirect</string>
-    <string name="disable_libredirect_subtitle">可能提升性能，但也可能导致意外问题</string>
     <string name="disable_epic_overlay_title">禁用 Epic 叠加层</string>
     <string name="disable_epic_overlay_subtitle">禁用 EOS 叠加层和 CEF 渲染器，以防止某些游戏因内存耗尽而崩溃</string>
     <string name="binding_mode_simultaneous">同时</string>

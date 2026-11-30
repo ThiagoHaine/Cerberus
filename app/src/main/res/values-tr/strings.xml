@@ -250,8 +250,6 @@
     <string name="processor_affinity">İşlemci yakınlığı</string>
     <string name="faster_external_loading_title">Harici depolamadan daha hızlı yükleme</string>
     <string name="faster_external_loading_subtitle">Oyunun harici depolamadan açılışını belirgin şekilde hızlandırabilir, ancak bazı oyunlarda sorun çıkarabilir</string>
-    <string name="disable_libredirect_title">libredirect’i kapat</string>
-    <string name="disable_libredirect_subtitle">Performansı artırabilir ancak beklenmedik sorunlara da yol açabilir</string>
     <string name="disable_epic_overlay_title">Epic yer paylaşımını kapat</string>
     <string name="disable_epic_overlay_subtitle">Bazı oyunlardaki bellek tükenmesi çökmelerini önlemek için EOS yer paylaşımını ve CEF oluşturucusunu kapatır</string>
     <string name="bring_to_front">Öne getir</string>
@@ -840,6 +838,7 @@
     <string name="pulseaudio_suspend_behavior_thread">İş parçacığıyla askıya al (varsayılan)</string>
     <string name="pulseaudio_suspend_behavior_pactl">Pactl ile askıya al (güç tasarrufu)</string>
     <string name="pulseaudio_low_latency">PulseAudio düşük gecikme modu</string>
+    <string name="gnaudio_low_latency">GNAudio düşük gecikme modu</string>
     <string name="microphone_input">Mikrofon girişi</string>
     <string name="microphone_input_description">Cihaz mikrofonunu Wine/Proton’a kayıt aygıtı olarak sunar. Mikrofon izni gerekir.</string>
     <string name="show_fps">FPS göster</string>
@@ -1277,8 +1276,8 @@
     <string name="settings_emulation_default_config_dialog_title">Varsayılan konteyner yapılandırması</string>
     <string name="settings_emulation_auto_apply_known_config_title">Bilinen yapılandırmayı otomatik uygula</string>
     <string name="settings_emulation_auto_apply_known_config_subtitle">Steam oyunları ilk başlatmada önerilen ayarları otomatik uygular</string>
-	<string name="settings_emulation_fex_code_map_upload_title">FEX kod haritalarını yükle</string>
-	<string name="settings_emulation_fex_code_map_upload_subtitle">Bir oyunun yürütülebilir dosyalarındaki hangi kod bloklarının çalıştığını gönderir, kişisel veri içermez. Genellikle oyun başına 1 MB\'tan az.</string>
+	<string name="settings_emulation_fex_code_map_upload_title">FEX kod verilerini yükle</string>
+	<string name="settings_emulation_fex_code_map_upload_subtitle">Bir oyunun yürütülebilir dosyalarındaki hangi kod bloklarının çalıştığını ve FEX\'in bunlar için çevirdiği kodu gönderir, kişisel veri içermez. Genellikle oyun başına 5 MB\'tan az.</string>
 	<string name="settings_emulation_fex_code_cache_use_title">FEX kod önbelleklerini kullan (deneysel)</string>
 	<string name="settings_emulation_fex_code_cache_use_subtitle">Başlatmaları hızlandırabilir ve CPU kullanımını azaltabilir, oyun başına birkaç yüz MB yer kaplayabilir ve oyunları başlatırken ek bir adım ekler</string>
     <string name="settings_emulation_box64_presets_title">Box64 hazır ayarları</string>
@@ -1492,6 +1491,8 @@
     </plurals>
 
     <string name="settings_interface_title">Arayüz</string>
+    <string name="settings_interface_network_connectivity_title">Başlatıcı bağlantı bildirimi</string>
+    <string name="settings_interface_network_connectivity_subtitle">Steam bağlantısı kesildiğinde veya yeniden bağlandığında ana başlatıcıdaki bağlantı bildirimini açar veya kapatır.</string>
     <string name="settings_interface_external_links_title">Web bağlantılarını dışarıda aç</string>
     <string name="settings_interface_external_links_subtitle">Bağlantılar ana web tarayıcınızla açılır</string>
     <string name="settings_interface_hide_statusbar_title">Oyun dışındayken durum çubuğunu gizle</string>

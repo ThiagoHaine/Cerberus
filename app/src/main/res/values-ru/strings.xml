@@ -98,6 +98,7 @@
     <string name="pulseaudio_suspend_behavior_thread">Приостановка через поток (По умолчанию)</string>
     <string name="pulseaudio_suspend_behavior_pactl">Приостановка через Pactl (Энергосбережение)</string>
     <string name="pulseaudio_low_latency">Режим низкой задержки PulseAudio</string>
+    <string name="gnaudio_low_latency">Режим низкой задержки GNAudio</string>
     <string name="microphone_input">Микрофонный вход</string>
     <string name="microphone_input_description">Предоставляет микрофон устройства Wine/Proton как устройство записи. Требуется разрешение на микрофон.</string>
     <string name="auth_webview_title">Авторизация</string>
@@ -1212,8 +1213,8 @@ https://gamenative.app
     <string name="settings_download_speed">Скорость загрузки</string>
     <string name="settings_downloads_title">Загрузки</string>
     <string name="settings_emulation_auto_apply_known_config_subtitle">Автоматически применять рекомендуемые настройки для игр Steam при первом запуске</string>
-	<string name="settings_emulation_fex_code_map_upload_title">Отправлять карты кода FEX</string>
-	<string name="settings_emulation_fex_code_map_upload_subtitle">Отправляет сведения о том, какие блоки кода исполняемых файлов игры выполнялись, без личных данных. Обычно менее 1 МБ на игру.</string>
+	<string name="settings_emulation_fex_code_map_upload_title">Отправлять данные кода FEX</string>
+	<string name="settings_emulation_fex_code_map_upload_subtitle">Отправляет сведения о том, какие блоки кода исполняемых файлов игры выполнялись, и код, который FEX для них транслировал, без личных данных. Обычно менее 5 МБ на игру.</string>
 	<string name="settings_emulation_fex_code_cache_use_title">Использовать кэш кода FEX (экспериментально)</string>
 	<string name="settings_emulation_fex_code_cache_use_subtitle">Может ускорить запуск и снизить нагрузку на процессор, может занимать несколько сотен МБ на игру и добавляет дополнительный шаг при запуске игр</string>
     <string name="settings_emulation_auto_apply_known_config_title">Автоматически применять известную конфигурацию</string>
@@ -1580,6 +1581,8 @@ https://gamenative.app
     </plurals>
 
     <string name="settings_interface_title">Интерфейс</string>
+    <string name="settings_interface_network_connectivity_title">Уведомление о подключении в лаунчере</string>
+    <string name="settings_interface_network_connectivity_subtitle">Включает или выключает уведомление о подключении в главном лаунчере, когда Steam отключается или переподключается.</string>
     <string name="settings_interface_wifi_only_subtitle">Предотвратить загрузки по сотовым данным</string>
     <string name="settings_interface_wifi_only_title">Загружать только через Wi-Fi/LAN</string>
     <string name="settings_language">Язык</string>
@@ -3153,8 +3156,6 @@ https://gamenative.app
     <string name="nexus_placement_rule_range">Правила размещения %1$d–%2$d из %3$d</string>
     <string name="faster_external_loading_title">Быстрая загрузка с внешнего накопителя</string>
     <string name="faster_external_loading_subtitle">Может значительно ускорить запуск игр с внешнего накопителя, но может вызывать проблемы в некоторых играх</string>
-    <string name="disable_libredirect_title">Отключить libredirect</string>
-    <string name="disable_libredirect_subtitle">Может повысить производительность, но также может вызвать непредвиденные проблемы</string>
     <string name="disable_epic_overlay_title">Отключить оверлей Epic</string>
     <string name="disable_epic_overlay_subtitle">Отключает оверлей EOS и рендерер CEF, чтобы предотвратить вылеты из-за нехватки памяти в некоторых играх</string>
     <string name="binding_mode_simultaneous">Одновременно</string>

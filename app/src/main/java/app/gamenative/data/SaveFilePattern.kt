@@ -12,6 +12,7 @@ data class SaveFilePattern(
     val recursive: Int = 0,
     val uploadRoot: PathType = root,
     val uploadPath: String = path,
+    val siblings: List<String> = emptyList(),
 ) {
     val prefix: String
         get() = keepPath("%${root.name}%${path.replace("\\", "/")}")

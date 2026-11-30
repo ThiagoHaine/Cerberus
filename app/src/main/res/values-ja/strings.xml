@@ -258,8 +258,6 @@
     <string name="processor_affinity">プロセッサーのアフィニティ</string>
     <string name="faster_external_loading_title">外部ストレージからの高速読み込み</string>
     <string name="faster_external_loading_subtitle">外部ストレージからのゲーム起動を大幅に高速化できますが、一部のゲームで問題が発生する可能性があります</string>
-    <string name="disable_libredirect_title">libredirect を無効にする</string>
-    <string name="disable_libredirect_subtitle">パフォーマンスが向上する場合がありますが、予期しない問題が発生する可能性もあります</string>
     <string name="disable_epic_overlay_title">Epic オーバーレイを無効にする</string>
     <string name="disable_epic_overlay_subtitle">EOS オーバーレイと CEF レンダラーを無効にして、一部のゲームでのメモリ不足によるクラッシュを防ぎます</string>
     <string name="bring_to_front">前面に移動</string>
@@ -947,6 +945,7 @@
     <string name="pulseaudio_suspend_behavior_thread">スレッド経由でサスペンド（デフォルト）</string>
     <string name="pulseaudio_suspend_behavior_pactl">Pactl 経由でサスペンド（省電力）</string>
     <string name="pulseaudio_low_latency">PulseAudio 低レイテンシーモード</string>
+    <string name="gnaudio_low_latency">GNAudio 低レイテンシーモード</string>
     <string name="microphone_input">マイク入力</string>
     <string name="microphone_input_description">デバイスのマイクを録音デバイスとして Wine/Proton に公開します。マイクの権限が必要です。</string>
     <string name="show_fps">FPS を表示</string>
@@ -1377,8 +1376,8 @@
     <string name="settings_emulation_default_config_dialog_title">デフォルトのコンテナ構成</string>
     <string name="settings_emulation_auto_apply_known_config_title">既知の構成を自動適用する</string>
     <string name="settings_emulation_auto_apply_known_config_subtitle">初回起動時に Steam ゲームの推奨設定を自動的に適用する</string>
-    <string name="settings_emulation_fex_code_map_upload_title">FEX コードマップをアップロード</string>
-    <string name="settings_emulation_fex_code_map_upload_subtitle">ゲームの実行ファイルのどのコードブロックが実行されたかを送信します。個人データは含まれません。通常は 1 ゲームあたり 1 MB 未満。</string>
+    <string name="settings_emulation_fex_code_map_upload_title">FEX コードデータをアップロード</string>
+    <string name="settings_emulation_fex_code_map_upload_subtitle">ゲームの実行ファイルのどのコードブロックが実行されたかと、FEX がそのために変換したコードを送信します。個人データは含まれません。通常は 1 ゲームあたり 5 MB 未満。</string>
     <string name="settings_emulation_fex_code_cache_use_title">FEX コードキャッシュを使用 (実験的)</string>
     <string name="settings_emulation_fex_code_cache_use_subtitle">起動を高速化し CPU 使用率を下げられる場合がありますが、1 ゲームあたり数百 MB を使用することがあり、ゲーム起動時に追加の手順が入ります</string>
     <string name="settings_emulation_box64_presets_title">Box64 プリセット</string>
@@ -1597,6 +1596,8 @@
 
     <!-- Settings: Interface Group -->
     <string name="settings_interface_title">インターフェース</string>
+    <string name="settings_interface_network_connectivity_title">ランチャーの接続通知</string>
+    <string name="settings_interface_network_connectivity_subtitle">Steamの接続が切断されたとき、または再接続されたときに、メインランチャーの接続通知を切り替えます。</string>
     <string name="settings_interface_external_links_title">Webリンクを外部ブラウザで開く</string>
     <string name="settings_interface_external_links_subtitle">リンクを既定のWebブラウザで開きます</string>
     <string name="settings_interface_hide_statusbar_title">ゲーム中でないときはステータスバーを非表示にする</string>
