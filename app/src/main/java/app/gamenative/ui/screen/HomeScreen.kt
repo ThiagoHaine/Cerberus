@@ -35,6 +35,7 @@ fun HomeScreen(
     onAiDebugRun: (String) -> Unit,
     onLogout: () -> Unit,
     onNavigateRoute: (String) -> Unit,
+    onOpenContainer: (String) -> Unit = {},
     onGoOnline: () -> Unit,
     isOffline: Boolean = false,
     isSteamConnected: Boolean = false,
@@ -54,6 +55,7 @@ fun HomeScreen(
         CerberusShell(
             onClickPlay = onClickPlay,
             onNavigateRoute = onNavigateRoute,
+            onOpenContainer = onOpenContainer,
             runtime = { _ ->
                 HomeLibraryScreen(
                     onClickPlay = onClickPlay,

@@ -1,6 +1,7 @@
 package app.gamenative.ui.screen.catalogue
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -42,6 +43,8 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Source
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -112,7 +115,7 @@ fun CatalogueScreen(
     onManageSources: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
     onPlayLibraryGame: ((LibraryGame) -> Unit)? = null,
-    onOpenRuntime: (() -> Unit)? = null,
+    onOpenContainer: ((LibraryGame) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val repository = remember { CatalogueRepository.get(context) }
@@ -196,6 +199,13 @@ fun CatalogueScreen(
         }
     }
 
+    BackHandler(enabled = selected != null) {
+        noticeMessage = null
+        val openedFromOutside = initialIdentity != null
+        selected = null
+        if (openedFromOutside) onBack()
+    }
+
     CerberusTheme {
         val open = selected
         if (open != null) {
@@ -233,7 +243,10 @@ fun CatalogueScreen(
                     }
                 },
                 onManageSources = onManageSources,
-                onOpenRuntime = onOpenRuntime,
+                onOpenContainer = onOpenContainer,
+                onToggleFavorite = { entry ->
+                    scope.launch { libraryRepository.setFavorite(entry.id, !entry.favorite) }
+                },
             )
         } else {
         Column(
@@ -416,7 +429,8 @@ private fun CatalogueGameDetail(
     onPlay: (LibraryGame) -> Unit,
     onDownloadOption: (SourceCandidate) -> Unit,
     onManageSources: (() -> Unit)?,
-    onOpenRuntime: (() -> Unit)?,
+    onOpenContainer: ((LibraryGame) -> Unit)?,
+    onToggleFavorite: (LibraryGame) -> Unit,
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var descriptionExpanded by remember(game.appId) { mutableStateOf(false) }
@@ -605,9 +619,29 @@ private fun CatalogueGameDetail(
                         )
                     }
 
-                    if (libraryEntry != null && onOpenRuntime != null) {
+                    if (libraryEntry != null) {
                         IconButton(
-                            onClick = onOpenRuntime,
+                            onClick = { onToggleFavorite(libraryEntry) },
+                            modifier = Modifier
+                                .size(CerberusTokens.touch)
+                                .clip(RoundedCornerShape(CerberusTokens.radiusMd))
+                                .background(CerberusTokens.bgSurfaceElevated)
+                                .border(1.dp, CerberusTokens.borderSubtle, RoundedCornerShape(CerberusTokens.radiusMd))
+                                .cerberusFocusRing(RoundedCornerShape(CerberusTokens.radiusMd)),
+                        ) {
+                            Icon(
+                                imageVector = if (libraryEntry.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = stringResource(
+                                    if (libraryEntry.favorite) R.string.cerberus_unfavorite else R.string.cerberus_favorite,
+                                ),
+                                tint = if (libraryEntry.favorite) CerberusTokens.warning else CerberusTokens.textPrimary,
+                            )
+                        }
+                    }
+
+                    if (libraryEntry?.folder != null && onOpenContainer != null) {
+                        IconButton(
+                            onClick = { onOpenContainer(libraryEntry) },
                             modifier = Modifier
                                 .size(CerberusTokens.touch)
                                 .clip(RoundedCornerShape(CerberusTokens.radiusMd))

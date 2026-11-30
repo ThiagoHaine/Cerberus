@@ -3797,6 +3797,8 @@
     <string name="cerberus_delete_files">Also delete game files from device</string>
     <string name="cerberus_play_time">%1$d min played</string>
     <string name="cerberus_not_ready">This game is not ready to play yet.</string>
+    <string name="cerberus_inno_extracting">Extracting the installer…</string>
+    <string name="cerberus_inno_failed">The installer could not be extracted.</string>
     <string name="cerberus_downloads_empty">No downloads yet</string>
     <string name="cerberus_downloads_empty_body">Active and completed game downloads will appear here.</string>
     <string name="cerberus_downloads_error">Could not load downloads.</string>
@@ -3807,6 +3809,18 @@
     <string name="cerberus_downloads_files_title">Select torrent files</string>
     <string name="cerberus_downloads_eta">%1$s remaining</string>
     <string name="cerberus_downloads_peers">%1$d peers</string>
+    <string name="cerberus_downloads_clear">Clear</string>
+    <string name="cerberus_downloads_clear_title">Remove old downloads</string>
+    <string name="cerberus_downloads_clear_body">Completed, failed and cancelled downloads leave the list. Active downloads stay.</string>
+    <string name="cerberus_downloads_clear_files">Also delete the downloaded files</string>
+    <string name="cerberus_archive_password_title">Archive password</string>
+    <string name="cerberus_archive_password_body">This archive is protected. Enter the password to extract it.</string>
+    <string name="cerberus_archive_password_hint">Password</string>
+    <string name="cerberus_archive_password_wrong">That password did not open the archive.</string>
+    <string name="cerberus_archive_password_show">Show password</string>
+    <string name="cerberus_archive_password_hide">Hide password</string>
+    <string name="cerberus_archive_extracting">Extracting…</string>
+    <string name="cerberus_archive_extracting_progress">Extracting… %1$d%%</string>
     <string name="cerberus_pause">Pause</string>
     <string name="cerberus_resume">Resume</string>
     <string name="cerberus_enable">Enable</string>

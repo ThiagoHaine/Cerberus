@@ -74,6 +74,22 @@ public abstract class WineUtils {
             }
         }
 
+        // A: and B: are floppies unless told otherwise. Inno and other installers then
+        // fail to reopen their own file and show "File not found". Every directory we
+        // mapped is a fixed disk.
+        File systemReg = new File(container.getRootDir(), ".wine/system.reg");
+        if (systemReg.isFile()) {
+            try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemReg)) {
+                for (String[] drive : container.drivesIterator()) {
+                    if (drive[1] == null || drive[1].isEmpty()) continue;
+                    String letter = drive[0].toLowerCase(Locale.ENGLISH);
+                    registryEditor.setStringValue("Software\\Wine\\Drives", letter + ":", "hd");
+                }
+                registryEditor.setStringValue("Software\\Wine\\Drives", "c:", "hd");
+                registryEditor.setStringValue("Software\\Wine\\Drives", "z:", "hd");
+            }
+        }
+
         // Create Steam symlink if we found the game directory
         if (gameDirectoryPath != null) {
             // Extract game name from path like "/data/data/app.gamenative/Steam/steamapps/common/GameName"

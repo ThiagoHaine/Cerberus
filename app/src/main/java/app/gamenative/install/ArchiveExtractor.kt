@@ -1,5 +1,9 @@
 package app.gamenative.install
 
+import com.github.junrar.Archive as RarArchive
+import com.github.junrar.UnrarCallback
+import com.github.junrar.exception.RarException
+import com.github.junrar.volume.Volume
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -15,12 +19,17 @@ internal object ArchiveExtractor {
         availableBytes: Long,
         cancelled: () -> Boolean = { false },
         progress: (Long) -> Unit = {},
+        password: String? = null,
+        fraction: (Float) -> Unit = {},
     ): InstallInspection {
         val name = archive.name.lowercase()
-        return if (name.endsWith(".zip")) {
-            extractZip(archive, destination, availableBytes, cancelled, progress)
-        } else {
-            extractNative(archive, destination, availableBytes, cancelled, progress)
+        val supplied = password?.trim()?.takeIf { it.isNotEmpty() }
+        return when {
+            name.endsWith(".rar") && supplied != null ->
+                extractRar(archive, destination, availableBytes, cancelled, progress, supplied, fraction)
+            name.endsWith(".zip") && supplied == null ->
+                extractZip(archive, destination, availableBytes, cancelled, progress, fraction)
+            else -> extractNative(archive, destination, availableBytes, cancelled, progress, supplied, fraction)
         }
     }
 
@@ -30,6 +39,7 @@ internal object ArchiveExtractor {
         availableBytes: Long,
         cancelled: () -> Boolean = { false },
         progress: (Long) -> Unit = {},
+        fraction: (Float) -> Unit = {},
     ): InstallInspection {
         if (!archive.isFile) {
             return failed(destination, "The archive is missing")
@@ -39,7 +49,7 @@ internal object ArchiveExtractor {
         }
         if (encryptedZip(archive)) {
             destination.deleteRecursively()
-            return failed(destination, "The archive is password protected")
+            return failed(destination, DownloadInstallBridge.PASSWORD_REQUIRED)
         }
         ZipFile(archive).use { zip ->
             val entries = zip.entries().toList()
@@ -80,6 +90,7 @@ internal object ArchiveExtractor {
                             }
                             output.write(buffer, 0, read)
                             progress(written)
+                            if (declared > 0L) fraction((written.toFloat() / declared).coerceIn(0f, 1f))
                         }
                     }
                 }
@@ -94,6 +105,8 @@ internal object ArchiveExtractor {
         availableBytes: Long,
         cancelled: () -> Boolean = { false },
         progress: (Long) -> Unit = {},
+        password: String? = null,
+        fraction: (Float) -> Unit = {},
     ): InstallInspection {
         if (!archive.isFile) return failed(destination, "The archive is missing")
         if (!destination.mkdirs() && !destination.isDirectory) return failed(destination, "The destination cannot be created")
@@ -105,6 +118,9 @@ internal object ArchiveExtractor {
         try {
             Archive.readSupportFilterAll(handle)
             Archive.readSupportFormatAll(handle)
+            if (!password.isNullOrEmpty()) {
+                Archive.readAddPassphrase(handle, password.toByteArray(Charsets.UTF_8))
+            }
             Archive.readOpenFileName(handle, archive.absolutePath.toByteArray(Charsets.UTF_8), 1024L * 1024L)
             var written = 0L
             while (true) {
@@ -153,6 +169,8 @@ internal object ArchiveExtractor {
                         buffer.get(bytes)
                         output.write(bytes)
                         progress(written)
+                        val span = archive.length().coerceAtLeast(1L)
+                        fraction((written.toFloat() / span).coerceIn(0f, 0.99f))
                     }
                 }
             }
@@ -162,6 +180,78 @@ internal object ArchiveExtractor {
         } finally {
             runCatching { Archive.readClose(handle) }
             runCatching { Archive.readFree(handle) }
+        }
+        return extracted(destination)
+    }
+
+    /**
+     * RAR5 com senha. O libarchive desta versão responde "Encryption is not supported"
+     * e não chega a testar a senha. junrar é o UnRAR de Alexander Roshal: só extrai.
+     */
+    fun extractRar(
+        archive: File,
+        destination: File,
+        availableBytes: Long,
+        cancelled: () -> Boolean = { false },
+        progress: (Long) -> Unit = {},
+        password: String,
+        fraction: (Float) -> Unit = {},
+    ): InstallInspection {
+        if (!archive.isFile) return failed(destination, "The archive is missing")
+        if (!destination.mkdirs() && !destination.isDirectory) {
+            return failed(destination, "The destination cannot be created")
+        }
+        var volumeFraction = 0f
+        val callback = object : UnrarCallback {
+            override fun isNextVolumeReady(nextVolume: Volume): Boolean = !cancelled()
+            override fun volumeProgressChanged(current: Long, total: Long) {
+                val span = if (total > 0L) total else archive.length().coerceAtLeast(1L)
+                volumeFraction = (current.toFloat() / span.toFloat()).coerceIn(0f, 1f)
+                fraction(volumeFraction)
+            }
+        }
+        try {
+            RarArchive(archive, callback, password).use { rar ->
+                val headers = rar.fileHeaders
+                val totalUnpack = headers
+                    .filter { !it.isDirectory }
+                    .sumOf { it.fullUnpackSize.coerceAtLeast(0L) }
+                    .coerceAtLeast(1L)
+                var written = 0L
+                for (header in headers) {
+                    if (cancelled()) {
+                        destination.deleteRecursively()
+                        return failed(destination, "Extraction was cancelled")
+                    }
+                    val name = header.fileName
+                    if (header.isDirectory) {
+                        safeChild(destination, name)?.mkdirs()
+                        continue
+                    }
+                    val target = safeChild(destination, name) ?: run {
+                        destination.deleteRecursively()
+                        return failed(destination, "The archive contains an unsafe path")
+                    }
+                    target.parentFile?.mkdirs()
+                    FileOutputStream(target).use { output ->
+                        rar.extractFile(header, output)
+                    }
+                    written += target.length()
+                    if (written > availableBytes) {
+                        destination.deleteRecursively()
+                        return failed(destination, "Not enough free space")
+                    }
+                    progress(written)
+                    val unpackFraction = (written.toFloat() / totalUnpack.toFloat()).coerceIn(0f, 1f)
+                    fraction(maxOf(volumeFraction, unpackFraction))
+                }
+            }
+        } catch (error: RarException) {
+            destination.deleteRecursively()
+            return failed(destination, rarFailure(error))
+        } catch (error: Exception) {
+            destination.deleteRecursively()
+            return failed(destination, rarFailure(error))
         }
         return extracted(destination)
     }
@@ -187,10 +277,30 @@ internal object ArchiveExtractor {
         return if (inside) target else null
     }
 
+    private fun rarFailure(error: Exception): String {
+        val message = generateSequence<Throwable>(error) { it.cause }
+            .mapNotNull { it.message ?: it.javaClass.simpleName }
+            .joinToString(" ")
+        val kind = error.javaClass.simpleName
+        if (
+            kind.contains("Crc", ignoreCase = true) ||
+            message.contains("crc", ignoreCase = true) ||
+            message.contains("password", ignoreCase = true) ||
+            message.contains("encrypt", ignoreCase = true)
+        ) {
+            return DownloadInstallBridge.PASSWORD_REQUIRED
+        }
+        return message.ifBlank { "The archive could not be read" }
+    }
+
     private fun archiveFailure(error: ArchiveException): String {
         val message = error.message.orEmpty()
-        if (message.contains("encrypt", ignoreCase = true) || message.contains("password", ignoreCase = true)) {
-            return "The archive is password protected"
+        if (
+            message.contains("encrypt", ignoreCase = true) ||
+            message.contains("password", ignoreCase = true) ||
+            message.contains("passphrase", ignoreCase = true)
+        ) {
+            return DownloadInstallBridge.PASSWORD_REQUIRED
         }
         return message.ifBlank { "The archive could not be read" }
     }

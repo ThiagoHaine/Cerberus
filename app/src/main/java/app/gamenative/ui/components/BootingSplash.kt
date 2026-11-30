@@ -101,13 +101,15 @@ import app.gamenative.data.localizedBody
 import app.gamenative.data.localizedLabel
 import app.gamenative.data.localizedTitle
 import app.gamenative.ui.screen.library.FeaturedCtaButton
-import app.gamenative.ui.theme.BrandGradient
 import app.gamenative.ui.theme.PluviaTheme
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import java.io.File
 import kotlin.math.sin
 import kotlin.random.Random
+
+private val LoaderRed = Color(0xFFEF4444)
+private val LoaderRedGradient = listOf(Color(0xFF7F1D1D), Color(0xFFEF4444), Color(0xFFFCA5A5))
 
 @Composable
 fun BootingSplash(
@@ -120,47 +122,7 @@ fun BootingSplash(
     onDismissAd: ((optOut: Boolean) -> Unit)? = null,
 ) {
     val skipAction = LaunchSkip.action.collectAsStateWithLifecycle().value
-
-    // Tips rotation (no animation cost, safe outside visibility check)
     val context = LocalContext.current
-    val tips = remember(context) {
-        listOf(
-            context.getString(R.string.game_launch_tip_1),
-            context.getString(R.string.game_launch_tip_2, context.getString(R.string.option_open_container)),
-            context.getString(R.string.game_launch_tip_3),
-            context.getString(R.string.game_launch_tip_4),
-            context.getString(R.string.game_launch_tip_5, context.getString(R.string.option_test_graphics)),
-            context.getString(R.string.game_launch_tip_6),
-            context.getString(R.string.game_launch_tip_7),
-            context.getString(R.string.game_launch_tip_8),
-            context.getString(R.string.game_launch_tip_9, context.getString(R.string.option_open_container)),
-            context.getString(R.string.game_launch_tip_10),
-            context.getString(R.string.game_launch_tip_11),
-            context.getString(R.string.game_launch_tip_12),
-            context.getString(R.string.game_launch_tip_13),
-            context.getString(R.string.game_launch_tip_14),
-            context.getString(R.string.game_launch_tip_15),
-            context.getString(R.string.game_launch_tip_16),
-            context.getString(R.string.game_launch_tip_17),
-            context.getString(R.string.game_launch_tip_18),
-            context.getString(R.string.game_launch_tip_19),
-            context.getString(R.string.game_launch_tip_20),
-            context.getString(R.string.game_launch_tip_21),
-            context.getString(R.string.game_launch_tip_22),
-            context.getString(R.string.game_launch_tip_23),
-            context.getString(R.string.game_launch_tip_24, context.getString(R.string.option_test_graphics)),
-            context.getString(R.string.game_launch_tip_25),
-        )
-    }
-
-    var tipIndex by remember { mutableStateOf(if (tips.isNotEmpty()) Random.nextInt(tips.size) else 0) }
-
-    LaunchedEffect(visible, tips) {
-        while (visible && tips.isNotEmpty()) {
-            delay(8000)
-            tipIndex = (tipIndex + 1) % tips.size
-        }
-    }
 
     // Sponsor backdrop rotates hero art + screenshots, tips-style
     val adImages = remember(bootAd?.campaignId) {
@@ -385,13 +347,13 @@ fun BootingSplash(
                 ) {
                     // Glow layer (blurred behind)
                     Text(
-                        text = "GameNative",
+                        text = "Cerberus",
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 36.sp,
                             letterSpacing = 2.sp,
                         ),
-                        color = PluviaTheme.colors.accentCyan.copy(alpha = glowAlpha * 0.6f),
+                        color = LoaderRed.copy(alpha = glowAlpha * 0.6f),
                         modifier = Modifier
                             .blur(20.dp)
                             .padding(20.dp)
@@ -400,18 +362,18 @@ fun BootingSplash(
 
                     // Main logo text
                     Text(
-                        text = "GameNative",
+                        text = "Cerberus",
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 36.sp,
                             letterSpacing = 2.sp,
                             shadow = Shadow(
-                                color = PluviaTheme.colors.accentCyan.copy(alpha = 0.5f),
+                                color = LoaderRed.copy(alpha = 0.5f),
                                 offset = Offset(0f, 0f),
                                 blurRadius = 20f,
                             ),
                             brush = Brush.horizontalGradient(
-                                colors = BrandGradient,
+                                colors = LoaderRedGradient,
                             ),
                         ),
                     )
@@ -451,45 +413,7 @@ fun BootingSplash(
 
                 SplashSkipButton(onSkip = skipAction)
 
-                Spacer(modifier = Modifier.height(15.dp))
                 Spacer(modifier = Modifier.weight(0.3f))
-
-                // Tips section
-                if (tips.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Crossfade(
-                            targetState = tipIndex,
-                            animationSpec = tween(durationMillis = 800, easing = EaseInOutCubic),
-                            label = "tipCrossfade",
-                        ) { idx ->
-                            Text(
-                                text = tips[idx],
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    lineHeight = 20.sp,
-                                    shadow = Shadow(
-                                        color = scrimColor.copy(alpha = if (useHeroBackdrop) 0.9f else 0f),
-                                        offset = Offset(0f, 1f),
-                                        blurRadius = 6f,
-                                    ),
-                                ),
-                                color = if (useHeroBackdrop) {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp),
-                            )
-                        }
-                    }
-                }
             }
 
             if (onAbort != null) {
@@ -1117,7 +1041,7 @@ private fun AmbientParticles(
     phase: Float,
     modifier: Modifier = Modifier,
 ) {
-    val particleColor = PluviaTheme.colors.accentCyan
+    val particleColor = LoaderRed
 
     val particles = remember {
         List(12) {
@@ -1182,7 +1106,7 @@ private fun ProgressBar(
                 .clip(RoundedCornerShape(2.dp))
                 .background(
                     Brush.horizontalGradient(
-                        colors = BrandGradient,
+                        colors = LoaderRedGradient,
                     ),
                 ),
         )

@@ -322,6 +322,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent, isNewIntent: Boolean = false) {
+        if (intent.action == app.gamenative.ui.screen.cerberus.CerberusNavigation.ACTION_OPEN_DOWNLOADS) {
+            app.gamenative.ui.screen.cerberus.CerberusNavigation.requestDownloads()
+            return
+        }
         // recents re-delivers the same intent with this flag — don't re-launch
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
             Timber.d("[IntentLaunch]: Ignoring intent re-delivered from recents")

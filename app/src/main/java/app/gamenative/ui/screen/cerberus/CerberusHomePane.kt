@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -53,6 +54,7 @@ internal fun CerberusHomePane(
     onExplore: () -> Unit,
     onLibrary: () -> Unit,
     onSources: () -> Unit,
+    onRuntime: () -> Unit = {},
     onImportFolder: () -> Unit,
     onGameAction: (LibraryGame) -> Unit,
     onOpenGame: (LibraryGame) -> Unit,
@@ -185,6 +187,13 @@ internal fun CerberusHomePane(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                QuickActionCard(
+                    icon = Icons.Rounded.DesktopWindows,
+                    title = stringResource(R.string.cerberus_runtime),
+                    subtitle = stringResource(R.string.cerberus_runtime_subtitle),
+                    onClick = onRuntime,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 

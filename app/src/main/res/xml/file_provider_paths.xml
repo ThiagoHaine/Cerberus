@@ -3,6 +3,8 @@
     <cache-path name="cache" path="." />
     <external-cache-path name="external_cache" path="." />
     <files-path name="diagnostics" path="imagefs/usr/tmp/" />
+    <root-path name="app_private" path="data/user/0/app.cerberus/" />
+    <root-path name="app_data" path="data/data/app.cerberus/" />
     <external-files-path name="debug_reports" path="debug_reports/" />
 </paths>
 

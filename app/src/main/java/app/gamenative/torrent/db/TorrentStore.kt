@@ -64,13 +64,35 @@ interface TorrentDao {
     suspend fun get(id: Long): TorrentJobEntity?
 
     @Query("SELECT * FROM torrent_job WHERE infoHash = :infoHash")
+    suspend fun forHash(infoHash: String): List<TorrentJobEntity>
+
+    @Query(
+        """
+        SELECT * FROM torrent_job WHERE infoHash = :infoHash
+        ORDER BY CASE state
+            WHEN 'DOWNLOADING' THEN 0
+            WHEN 'QUEUED' THEN 1
+            WHEN 'PAUSED' THEN 2
+            WHEN 'COMPLETED' THEN 3
+            WHEN 'FAILED' THEN 4
+            ELSE 5
+        END, id DESC
+        LIMIT 1
+        """,
+    )
     suspend fun byHash(infoHash: String): TorrentJobEntity?
+
+    @Query("DELETE FROM torrent_job WHERE infoHash = :infoHash AND id != :keepId AND state IN ('CANCELLED','FAILED')")
+    suspend fun deleteStale(infoHash: String, keepId: Long)
 
     @Query("SELECT * FROM torrent_job ORDER BY id ASC")
     suspend fun all(): List<TorrentJobEntity>
 
     @Query("SELECT * FROM torrent_job WHERE state IN ('QUEUED','DOWNLOADING','PAUSED') ORDER BY id ASC")
     suspend fun active(): List<TorrentJobEntity>
+
+    @Query("DELETE FROM torrent_job WHERE id = :id")
+    suspend fun delete(id: Long)
 }
 
 @Database(entities = [TorrentJobEntity::class], version = 1, exportSchema = false)

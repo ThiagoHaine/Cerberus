@@ -12,8 +12,11 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.IBinder
+import timber.log.Timber
 import androidx.core.app.NotificationCompat
+import app.gamenative.MainActivity
 import app.gamenative.R
+import app.gamenative.ui.screen.cerberus.CerberusNavigation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,7 +37,12 @@ class TorrentService : Service() {
             when (intent?.action) {
                 ACTION_PAUSE -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.pause(it) }
                 ACTION_RESUME -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.resume(it) }
-                ACTION_CANCEL -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.cancel(it, deleteFiles = true) }
+                ACTION_CANCEL -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.cancel(it, deleteFiles = false) }
+                ACTION_DISMISS -> {
+                    val deleteFiles = intent.getBooleanExtra(EXTRA_DELETE_FILES, false)
+                    val ids = intent.getLongArrayExtra(EXTRA_IDS) ?: longArrayOf()
+                    for (id in ids) current.dismiss(id, deleteFiles)
+                }
                 ACTION_RELEASE -> intent.getLongExtra(EXTRA_ID, jobId).takeIf { it >= 0 }?.let { current.stopSeeding(it) }
                 ACTION_IGNORE -> {
                     val id = intent.getLongExtra(EXTRA_ID, jobId)
@@ -61,13 +69,25 @@ class TorrentService : Service() {
                     app.gamenative.download.DownloadMetadataBus.publish(current.preview(uri))
                 }
             }
-            refreshNotification()
+            refreshNotification(force = true)
         }
         return START_STICKY
     }
 
     private var restored = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android kills the whole process, including a running game, if dataSync does not stop.
+        Timber.tag("CerberusTorrent").w("foreground dataSync timeout startId=%s type=%s", startId, fgsType)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
+    @Deprecated("Use onTimeout(startId, fgsType)")
+    override fun onTimeout(startId: Int) {
+        onTimeout(startId, 0)
+    }
 
     override fun onDestroy() {
         networkCallback?.let { callback ->
@@ -87,7 +107,7 @@ class TorrentService : Service() {
                 onProgress = { hash, downloaded, total, down, up, peers ->
                     scope.launch {
                         engine?.onProgress(hash, downloaded, total, down, up, peers)
-                        refreshNotification()
+                        refreshNotification(force = false)
                     }
                 },
                 onDiskFull = { hash -> scope.launch { engine?.onDiskFull(hash) } },
@@ -120,7 +140,7 @@ class TorrentService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Cerberus downloads", NotificationManager.IMPORTANCE_LOW),
         )
-        val notification = notification("Cerberus", getString(R.string.sources_title))
+        val notification = notification(emptyList())
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -128,31 +148,50 @@ class TorrentService : Service() {
         }
     }
 
-    private fun refreshNotification() {
+    private var lastNotificationAt = 0L
+
+    private suspend fun refreshNotification(force: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastNotificationAt < 1_000L) return
+        lastNotificationAt = now
+        val jobs = engine?.jobs().orEmpty()
         val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, notification("Cerberus", "downloads"))
+        manager.notify(NOTIFICATION_ID, notification(jobs))
     }
 
-    private fun notification(title: String, text: String): Notification {
-        val pause = PendingIntent.getService(
+    private fun notification(jobs: List<TorrentJob>): Notification {
+        val active = jobs.filter {
+            it.state == TorrentState.DOWNLOADING ||
+                it.state == TorrentState.QUEUED ||
+                it.state == TorrentState.PAUSED
+        }
+        val inbox = NotificationCompat.InboxStyle()
+        val lines = active.map { job ->
+            val percent = if (job.totalBytes > 0L) {
+                ((job.downloadedBytes * 100L) / job.totalBytes).toInt().coerceIn(0, 100)
+            } else {
+                0
+            }
+            "${job.name} · $percent%"
+        }
+        lines.take(5).forEach { inbox.addLine(it) }
+        val summary = lines.firstOrNull() ?: getString(R.string.cerberus_downloads)
+        val open = PendingIntent.getActivity(
             this,
-            1,
-            Intent(this, TorrentService::class.java).setAction(ACTION_PAUSE).putExtra(EXTRA_ID, jobId),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val cancel = PendingIntent.getService(
-            this,
-            2,
-            Intent(this, TorrentService::class.java).setAction(ACTION_CANCEL).putExtra(EXTRA_ID, jobId),
+            3,
+            Intent(this, MainActivity::class.java)
+                .setAction(CerberusNavigation.ACTION_OPEN_DOWNLOADS)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(getString(R.string.cerberus_downloads))
+            .setContentText(summary)
+            .setStyle(inbox)
+            .setContentIntent(open)
             .setOngoing(true)
-            .addAction(0, "Pause", pause)
-            .addAction(0, "Cancel", cancel)
+            .setOnlyAlertOnce(true)
             .build()
     }
 
@@ -162,6 +201,9 @@ class TorrentService : Service() {
         const val ACTION_PAUSE = "app.cerberus.torrent.PAUSE"
         const val ACTION_RESUME = "app.cerberus.torrent.RESUME"
         const val ACTION_CANCEL = "app.cerberus.torrent.CANCEL"
+        const val ACTION_DISMISS = "app.cerberus.torrent.DISMISS"
+        const val EXTRA_DELETE_FILES = "delete_files"
+        const val EXTRA_IDS = "ids"
         const val ACTION_RELEASE = "app.cerberus.torrent.RELEASE"
         const val ACTION_ENQUEUE = "app.cerberus.torrent.ENQUEUE"
         const val ACTION_PREVIEW = "app.cerberus.torrent.PREVIEW"
@@ -199,6 +241,15 @@ class TorrentService : Service() {
             val intent = Intent(context, TorrentService::class.java)
                 .setAction(ACTION_PREVIEW)
                 .putExtra(EXTRA_URI, uri)
+            context.startForegroundService(intent)
+        }
+
+        fun dismiss(context: Context, ids: LongArray, deleteFiles: Boolean) {
+            if (ids.isEmpty()) return
+            val intent = Intent(context, TorrentService::class.java)
+                .setAction(ACTION_DISMISS)
+                .putExtra(EXTRA_IDS, ids)
+                .putExtra(EXTRA_DELETE_FILES, deleteFiles)
             context.startForegroundService(intent)
         }
 

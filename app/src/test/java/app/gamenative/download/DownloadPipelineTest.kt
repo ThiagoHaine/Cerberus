@@ -132,7 +132,15 @@ class DownloadPipelineTest {
         zip.writeBytes(bytes)
         val locked = ArchiveExtractor.extract(zip, File(root, "out-locked"), availableBytes = 10_000)
         assertEquals(InstallState.FAILED, locked.state)
-        assertTrue(locked.message.contains("password"))
+        assertEquals(app.gamenative.install.DownloadInstallBridge.PASSWORD_REQUIRED, locked.message)
+        val attempted = ArchiveExtractor.extract(
+            zip,
+            File(root, "out-password"),
+            availableBytes = 10_000,
+            password = "secret",
+        )
+        assertEquals(InstallState.FAILED, attempted.state)
+        assertFalse(File(root, "out-password").listFiles().orEmpty().any { it.name == "Game.exe" })
 
         val hostile = File(root, "bad.zip")
         ZipOutputStream(hostile.outputStream()).use { output ->

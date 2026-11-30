@@ -10,6 +10,7 @@ import app.gamenative.download.MetadataLoad
 import app.gamenative.torrent.db.TorrentDatabase
 import app.gamenative.torrent.db.TorrentJobEntity
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 class TorrentEngine internal constructor(
     private val dao: app.gamenative.torrent.db.TorrentDao,
@@ -17,6 +18,8 @@ class TorrentEngine internal constructor(
     private val directories: (String) -> Pair<String, String>,
     private val availableBytes: () -> Long,
 ) {
+    private val attempts = AtomicLong()
+
     suspend fun enqueue(
         uri: String,
         name: String,
@@ -49,7 +52,7 @@ class TorrentEngine internal constructor(
             }
             if (existing.state != TorrentState.CANCELLED && existing.state != TorrentState.FAILED) return existing
         }
-        val (saveDir, resumePath) = directories(hash)
+        val (saveDir, resumePath) = directories(DownloadFolders.key(hash, attempts.incrementAndGet()))
         val job = TorrentJob(
             id = 0,
             infoHash = hash,
@@ -84,6 +87,34 @@ class TorrentEngine internal constructor(
 
     suspend fun cancel(id: Long, deleteFiles: Boolean = true): TorrentJob =
         transition(id, TorrentState.CANCELLED) { session.cancel(it.infoHash, deleteFiles) }
+
+    /**
+     * Tira da lista um download que não está ativo. Os arquivos só saem do disco
+     * quando [deleteFiles] é verdadeiro e nenhuma outra tentativa usa a mesma pasta.
+     */
+    suspend fun dismiss(id: Long, deleteFiles: Boolean) {
+        val job = dao.get(id)?.toModel() ?: return
+        if (job.state == TorrentState.DOWNLOADING || job.state == TorrentState.QUEUED || job.state == TorrentState.PAUSED) {
+            return
+        }
+        val others = dao.forHash(job.infoHash).filter { it.id != job.id }
+        val sessionNeeded = others.any {
+            it.state == TorrentState.DOWNLOADING.name ||
+                it.state == TorrentState.QUEUED.name ||
+                it.state == TorrentState.PAUSED.name ||
+                it.state == TorrentState.COMPLETED.name
+        }
+        if (!sessionNeeded) session.cancel(job.infoHash, deleteFiles = false)
+        if (deleteFiles && DownloadFolders.canDelete(job.saveDir, others.map { it.saveDir })) {
+            File(job.saveDir).deleteRecursively()
+            if (others.isEmpty()) {
+                File(job.saveDir).parentFile?.let { parent ->
+                    File(parent, "metadata/${job.infoHash.lowercase()}.torrent").delete()
+                }
+            }
+        }
+        dao.delete(id)
+    }
 
     fun onNetworkRestored() = session.onNetworkRestored()
 
@@ -148,6 +179,23 @@ class TorrentEngine internal constructor(
         val current = dao.byHash(infoHash.lowercase())?.toModel() ?: return
         if (current.state == TorrentState.PAUSED || current.state == TorrentState.CANCELLED) return
         val completed = total > 0 && downloaded >= total
+        if (current.state == TorrentState.COMPLETED) {
+            if (!completed) return
+            dao.upsert(
+                TorrentJobEntity.from(
+                    current.copy(
+                        downloadedBytes = maxOf(current.downloadedBytes, downloaded),
+                        totalBytes = total,
+                        downloadRate = downloadRate,
+                        uploadRate = uploadRate,
+                        peers = peers,
+                        state = TorrentState.COMPLETED,
+                        error = null,
+                    ),
+                ),
+            )
+            return
+        }
         dao.upsert(
             TorrentJobEntity.from(
                 current.copy(
@@ -172,6 +220,10 @@ class TorrentEngine internal constructor(
     suspend fun restore() {
         session.start()
         dao.active().map { it.toModel() }.forEach { job ->
+            if (job.totalBytes > 0 && job.downloadedBytes >= job.totalBytes) {
+                dao.upsert(TorrentJobEntity.from(job.copy(state = TorrentState.COMPLETED, downloadRate = 0, uploadRate = 0)))
+                return@forEach
+            }
             val resume = File(job.resumePath)
             if (resume.exists() && resume.length() == 0L) {
                 dao.upsert(TorrentJobEntity.from(job.copy(state = TorrentState.FAILED, error = "resume unreadable")))

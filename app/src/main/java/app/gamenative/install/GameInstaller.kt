@@ -112,13 +112,12 @@ object GameInstaller {
         val folderPath = ContainerUtils.getADrivePath(container.drives) ?: return
         val folder = File(folderPath)
         val saved = readMarker(folder)
-        if (saved != null) {
-            val exe = File(folder, saved.executable.replace('/', File.separatorChar))
-            if (exe.isFile) {
-                container.executablePath = saved.executable.replace('/', '\\')
-                container.execArgs = saved.launchArgs
-                container.saveData()
-            }
+        val savedGame = saved?.executable?.takeIf { PayloadLocator.isGameExecutable(it) }
+        val preferred = savedGame ?: inspect(folder).executable?.takeIf { PayloadLocator.isGameExecutable(it) }
+        if (preferred != null && File(folder, preferred.replace('/', File.separatorChar)).isFile) {
+            container.executablePath = preferred.replace('/', '\\')
+            container.execArgs = if (savedGame != null) saved?.launchArgs.orEmpty() else ""
+            container.saveData()
         }
         runCatching { RuntimeProfile.applyIfNeeded(container, folder) }
             .onFailure { Log.w("Cerberus", "Runtime profile was not applied", it) }

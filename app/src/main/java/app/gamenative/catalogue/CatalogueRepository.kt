@@ -24,7 +24,8 @@ class CatalogueRepository internal constructor(
 
     suspend fun details(appId: Int): CatalogueGame {
         val cached = dao.get(appId)?.toModel()
-        if (cached != null && cached.detailsFetched) return cached
+        val language = SteamLanguages.code()
+        if (cached != null && cached.detailsFetched && cached.sourceUrl.contains("l=$language")) return cached
         return refresh(appId)
     }
 
@@ -40,8 +41,19 @@ class CatalogueRepository internal constructor(
             }
             throw failure
         }
-        val game = SteamAppDetailsParser.parse(appId, body, clock(), client.sourceUrl(appId))
-            .copy(detailsFetched = true)
+        val language = SteamLanguages.code()
+        var parsed = SteamAppDetailsParser.parse(appId, body, clock(), client.sourceUrl(appId, language))
+        if (language != "english" && parsed.shortDescription.isBlank() && parsed.description.isBlank()) {
+            val english = try {
+                client.fetchAppDetails(appId, "english")
+            } catch (_: Exception) {
+                null
+            }
+            if (english != null) {
+                parsed = SteamAppDetailsParser.parse(appId, english, clock(), client.sourceUrl(appId, "english"))
+            }
+        }
+        val game = parsed.copy(detailsFetched = true)
         dao.upsert(CatalogueGameEntity.from(game))
         return game
     }

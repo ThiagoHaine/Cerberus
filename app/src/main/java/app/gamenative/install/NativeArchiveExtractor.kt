@@ -18,5 +18,6 @@ object NativeArchiveExtractor {
         availableBytes: Long,
         cancelled: () -> Boolean = { false },
         progress: (written: Long) -> Unit = {},
-    ): InstallInspection = ArchiveExtractor.extract(archive, destination, availableBytes, cancelled, progress)
+        password: String? = null,
+    ): InstallInspection = ArchiveExtractor.extract(archive, destination, availableBytes, cancelled, progress, password)
 }

@@ -7,6 +7,7 @@ import app.gamenative.torrent.db.TorrentDatabase
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,6 +68,94 @@ class TorrentEngineTest {
     }
 
     @Test
+    fun dismissDropsFinishedRowsAndDeletesFilesOnlyWhenAsked() = runBlocking {
+        val session = RecordingSession()
+        val engine = engine(session, available = 500L * 1024L * 1024L)
+        val kept = engine.enqueue(magnet, "Leaves", totalBytes = 1024)
+        engine.onProgress(kept.infoHash, 1024, 1024, 0, 0, 1)
+        val finished = engine.jobs().single { it.id == kept.id }
+        val payload = File(finished.saveDir, "game.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        engine.dismiss(finished.id, deleteFiles = false)
+        assertTrue(engine.jobs().none { it.id == finished.id })
+        assertTrue(payload.exists())
+        assertEquals(false, session.lastDeleteFiles)
+
+        val active = engine.enqueue(
+            "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Still going",
+        )
+        engine.dismiss(active.id, deleteFiles = true)
+        assertEquals(TorrentState.DOWNLOADING, engine.jobs().single().state)
+
+        val other = engine.enqueue(
+            "magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc",
+            "Done too",
+            totalBytes = 8,
+        )
+        engine.onProgress(other.infoHash, 8, 8, 0, 0, 1)
+        val folder = File(engine.jobs().single { it.id == other.id }.saveDir)
+        File(folder, "part.bin").writeBytes(byteArrayOf(9))
+        engine.dismiss(other.id, deleteFiles = true)
+        assertTrue(engine.jobs().none { it.id == other.id })
+        assertEquals(false, folder.exists())
+        assertEquals(false, session.lastDeleteFiles)
+    }
+
+    @Test
+    fun deletingAFailedAttemptLeavesTheOtherAttemptFolder() = runBlocking {
+        val session = RecordingSession()
+        val engine = engine(session, available = 500L * 1024L * 1024L)
+        val first = engine.enqueue(magnet, "Leaves", totalBytes = 1000)
+        File(first.saveDir, "old.bin").writeBytes(byteArrayOf(1))
+        engine.cancel(first.id, deleteFiles = false)
+        val again = engine.enqueue(magnet, "Leaves", totalBytes = 1000)
+        File(again.saveDir, "new.bin").writeBytes(byteArrayOf(2))
+        assertTrue(first.saveDir != again.saveDir)
+        engine.dismiss(first.id, deleteFiles = true)
+        assertEquals(false, File(first.saveDir).exists())
+        assertTrue(File(again.saveDir, "new.bin").exists())
+        assertEquals(TorrentState.DOWNLOADING, engine.jobs().single().state)
+        assertFalse(DownloadFolders.canDelete(again.saveDir, listOf(again.saveDir)))
+        assertTrue(DownloadFolders.canDelete(first.saveDir, listOf(again.saveDir)))
+    }
+
+    @Test
+    fun progressUpdatesTheNewAttemptWhenAnOlderRowWasCancelled() = runBlocking {
+        val session = RecordingSession()
+        val engine = engine(session, available = 500L * 1024L * 1024L)
+        val first = engine.enqueue(magnet, "Leaves", totalBytes = 1000)
+        engine.onProgress(first.infoHash, 40, 1000, 10, 0, 2)
+        engine.cancel(first.id, deleteFiles = false)
+        val again = engine.enqueue(magnet, "Leaves", totalBytes = 1000)
+        engine.onProgress(again.infoHash, 250, 1000, 80, 0, 4)
+        val rows = engine.jobs().filter { it.infoHash == first.infoHash }
+        assertEquals(2, rows.size)
+        val live = rows.single { it.state == TorrentState.DOWNLOADING }
+        assertEquals(again.id, live.id)
+        assertEquals(250L, live.downloadedBytes)
+        assertEquals(80, live.downloadRate)
+        assertEquals(4, live.peers)
+        assertEquals(40L, rows.single { it.state == TorrentState.CANCELLED }.downloadedBytes)
+        assertTrue(live.saveDir != rows.single { it.state == TorrentState.CANCELLED }.saveDir)
+    }
+
+    @Test
+    fun aFinishedDownloadDoesNotStartAgainWhenProgressFalls() = runBlocking {
+        val session = RecordingSession()
+        val engine = engine(session, available = 500L * 1024L * 1024L)
+        val job = engine.enqueue(magnet, "Leaves", totalBytes = 1000)
+        engine.onProgress(job.infoHash, 1000, 1000, 5, 0, 1)
+        engine.onProgress(job.infoHash, 0, 1000, 0, 0, 0)
+        val finished = engine.jobs().single()
+        assertEquals(TorrentState.COMPLETED, finished.state)
+        assertEquals(1000L, finished.downloadedBytes)
+        session.calls.clear()
+        engine.restore()
+        assertEquals(TorrentState.COMPLETED, engine.jobs().single().state)
+        assertTrue(session.calls.none { it.first == "add" })
+    }
+
+    @Test
     fun emptyResumeFileFailsRestoreWithoutMarkingComplete() = runBlocking {
         val session = RecordingSession()
         val engine = engine(session, available = 500L * 1024L * 1024L)
@@ -103,7 +192,11 @@ class TorrentEngineTest {
         override fun add(job: TorrentJob) { calls += "add" to job.infoHash }
         override fun pause(infoHash: String) { calls += "pause" to infoHash }
         override fun resume(infoHash: String) { calls += "resume" to infoHash }
-        override fun cancel(infoHash: String, deleteFiles: Boolean) { calls += "cancel" to infoHash }
+        var lastDeleteFiles: Boolean? = null
+        override fun cancel(infoHash: String, deleteFiles: Boolean) {
+            calls += "cancel" to infoHash
+            lastDeleteFiles = deleteFiles
+        }
         override fun applyIgnoredFiles(infoHash: String, ignored: Set<Int>, fileCount: Int) {
             calls += "files" to ignored.joinToString(",")
         }

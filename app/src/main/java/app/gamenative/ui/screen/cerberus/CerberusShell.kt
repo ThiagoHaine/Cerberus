@@ -1,6 +1,7 @@
 package app.gamenative.ui.screen.cerberus
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -21,8 +22,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +75,7 @@ private fun CerberusDestination.section(): CerberusSection = when (this) {
 fun CerberusShell(
     onClickPlay: (String, Boolean) -> Unit,
     onNavigateRoute: (String) -> Unit,
+    onOpenContainer: (String) -> Unit = {},
     runtime: @Composable (onBack: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -83,7 +87,64 @@ fun CerberusShell(
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var sheetIdentity by remember { mutableStateOf<String?>(null) }
+    val trail = remember { mutableStateListOf<String>() }
+    var handledDownloads by rememberSaveable { mutableIntStateOf(0) }
+    val openDownloads by CerberusNavigation.openDownloads.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+
+    fun goBack() {
+        when {
+            showRuntime -> {
+                scope.launch { LibraryRepository.endWatched(context) }
+                showRuntime = false
+            }
+            section == CerberusSection.Explore && sheetIdentity != null && trail.isNotEmpty() -> {
+                sheetIdentity = null
+                sectionName = trail.removeAt(trail.lastIndex)
+            }
+            trail.isNotEmpty() && (section == CerberusSection.Sources || section == CerberusSection.Settings) -> {
+                sectionName = trail.removeAt(trail.lastIndex)
+            }
+            section != CerberusSection.Home -> {
+                trail.clear()
+                sheetIdentity = null
+                sectionName = CerberusSection.Home.name
+            }
+        }
+    }
+
+    fun openSection(next: CerberusSection) {
+        if (section != next) trail.add(section.name)
+        sectionName = next.name
+    }
+
+    BackHandler(enabled = showRuntime || section != CerberusSection.Home) {
+        goBack()
+    }
+
+    LaunchedEffect(openDownloads) {
+        if (openDownloads == 0 || openDownloads == handledDownloads) return@LaunchedEffect
+        handledDownloads = openDownloads
+        showRuntime = false
+        sheetIdentity = null
+        sectionName = CerberusSection.Downloads.name
+    }
+
+    fun openGame(identity: String) {
+        if (section != CerberusSection.Explore) trail.add(section.name)
+        sheetIdentity = identity
+        sectionName = CerberusSection.Explore.name
+    }
+
+    fun openContainer(game: LibraryGame) {
+        val folder = game.folder ?: return
+        scope.launch {
+            val appId = withContext(Dispatchers.IO) {
+                CustomGameScanner.createLibraryItemFromFolder(folder)?.appId
+            } ?: return@launch
+            onOpenContainer(appId)
+        }
+    }
 
     val importFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -128,10 +189,7 @@ fun CerberusShell(
             busy = true
             notice = null
             when (libraryAction(game.installState)) {
-                LibraryAction.OBTAIN -> {
-                    sheetIdentity = game.catalogueIdentity
-                    sectionName = CerberusSection.Explore.name
-                }
+                LibraryAction.OBTAIN -> game.catalogueIdentity?.let { openGame(it) }
                 LibraryAction.PLAY, LibraryAction.RUN_INSTALLER -> {
                     launchGame(context, repository, game, onClickPlay) { notice = it }
                 }
@@ -198,13 +256,7 @@ fun CerberusShell(
                     title = pageTitle,
                     subtitle = pageSubtitle,
                     onBack = if (isSubSection) {
-                        {
-                            sectionName = if (section == CerberusSection.Sources) {
-                                CerberusSection.Settings.name
-                            } else {
-                                CerberusSection.Home.name
-                            }
-                        }
+                        { goBack() }
                     } else {
                         null
                     },
@@ -225,7 +277,7 @@ fun CerberusShell(
                         }
                         if (section != CerberusSection.Settings && !landscape) {
                             IconButton(
-                                onClick = { sectionName = CerberusSection.Settings.name },
+                                onClick = { openSection(CerberusSection.Settings) },
                                 modifier = Modifier
                                     .size(CerberusTokens.touch)
                                     .cerberusFocusRing(CircleShape),
@@ -247,6 +299,7 @@ fun CerberusShell(
                         landscape = false,
                         onSelect = {
                             sheetIdentity = null
+                            trail.clear()
                             sectionName = it.section().name
                         },
                         focusRequester = returnFocus,
@@ -265,12 +318,13 @@ fun CerberusShell(
                         landscape = true,
                         onSelect = {
                             sheetIdentity = null
+                            trail.clear()
                             sectionName = it.section().name
                         },
                         focusRequester = returnFocus,
                         bottomAction = {
                             IconButton(
-                                onClick = { sectionName = CerberusSection.Settings.name },
+                                onClick = { openSection(CerberusSection.Settings) },
                                 modifier = Modifier
                                     .size(CerberusTokens.touch)
                                     .cerberusFocusRing(CircleShape),
@@ -316,47 +370,35 @@ fun CerberusShell(
                         when (section) {
                             CerberusSection.Home -> CerberusHomePane(
                                 games = games,
-                                onExplore = {
-                                    sheetIdentity = null
-                                    sectionName = CerberusSection.Explore.name
-                                },
-                                onLibrary = { sectionName = CerberusSection.Library.name },
-                                onSources = { sectionName = CerberusSection.Sources.name },
+                                onExplore = { openSection(CerberusSection.Explore) },
+                                onLibrary = { openSection(CerberusSection.Library) },
+                                onSources = { openSection(CerberusSection.Sources) },
+                                onRuntime = { showRuntime = true },
                                 onImportFolder = { importFolder.launch(null) },
                                 onGameAction = { game -> handleGameAction(game) },
                                 onOpenGame = { game ->
                                     if (game.catalogueIdentity != null) {
-                                        sheetIdentity = game.catalogueIdentity
-                                        sectionName = CerberusSection.Explore.name
+                                        openGame(game.catalogueIdentity)
                                     } else {
-                                        sectionName = CerberusSection.Library.name
+                                        openSection(CerberusSection.Library)
                                     }
                                 },
                             )
 
                             CerberusSection.Explore -> CatalogueScreen(
-                                onBack = {
-                                    sheetIdentity = null
-                                    sectionName = CerberusSection.Home.name
-                                },
+                                onBack = { goBack() },
                                 initialIdentity = sheetIdentity,
-                                onManageSources = { sectionName = CerberusSection.Sources.name },
-                                onOpenDownloads = { sectionName = CerberusSection.Downloads.name },
+                                onManageSources = { openSection(CerberusSection.Sources) },
+                                onOpenDownloads = { openSection(CerberusSection.Downloads) },
                                 onPlayLibraryGame = { game -> handleGameAction(game) },
-                                onOpenRuntime = { showRuntime = true },
+                                onOpenContainer = { game -> openContainer(game) },
                             )
 
                             CerberusSection.Library -> CerberusLibraryPane(
                                 games = games,
                                 onImport = { importFolder.launch(null) },
-                                onExplore = {
-                                    sheetIdentity = null
-                                    sectionName = CerberusSection.Explore.name
-                                },
-                                onOpenSheet = { identity ->
-                                    sheetIdentity = identity
-                                    sectionName = CerberusSection.Explore.name
-                                },
+                                onExplore = { openSection(CerberusSection.Explore) },
+                                onOpenSheet = { identity -> openGame(identity) },
                                 onAction = { game -> handleGameAction(game) },
                                 onChooseExecutable = { game, executable, workingDir, launchArgs ->
                                     scope.launch {
@@ -395,10 +437,9 @@ fun CerberusShell(
 
                             CerberusSection.Downloads -> CerberusDownloadsPane(
                                 onInstalled = { notice = it },
-                                onExplore = {
-                                    sheetIdentity = null
-                                    sectionName = CerberusSection.Explore.name
-                                },
+                                games = games,
+                                onPlay = { game -> handleGameAction(game) },
+                                onExplore = { openSection(CerberusSection.Explore) },
                                 onRunInstaller = { game -> handleGameAction(game) },
                                 onChooseExecutable = { game, executable, workingDir, launchArgs ->
                                     scope.launch {
@@ -427,12 +468,12 @@ fun CerberusShell(
                             )
 
                             CerberusSection.Sources -> SourceScreen(
-                                onBack = { sectionName = CerberusSection.Settings.name },
+                                onBack = { goBack() },
                             )
 
                             CerberusSection.Settings -> CerberusSettingsPane(
                                 onAdvanced = { onNavigateRoute("settings") },
-                                onSources = { sectionName = CerberusSection.Sources.name },
+                                onSources = { openSection(CerberusSection.Sources) },
                                 onRuntime = { showRuntime = true },
                                 onImportFolder = { importFolder.launch(null) },
                                 onToggleOrientation = {
@@ -467,13 +508,36 @@ private suspend fun launchGame(
     }
     val folder = File(relocated)
     val inspected = GameInstaller.inspect(folder)
-    if (inspected.state == app.gamenative.install.InstallState.AWAITING_SESSION || game.installState == "AWAITING_SESSION") {
-        val started = DownloadInstallBridge.beginInteractive(folder)
-        val installer = started.executable
-        if (installer != null) {
-            GameInstaller.choose(folder, installer, confirmed = false)
+    val awaiting = inspected.state == app.gamenative.install.InstallState.AWAITING_SESSION ||
+        game.installState == "AWAITING_SESSION"
+    if (awaiting) {
+        val installer = inspected.executable?.takeIf { app.gamenative.install.PayloadLocator.isInstaller(it) }
+            ?: inspected.executables.firstOrNull { app.gamenative.install.PayloadLocator.isInstaller(it) }
+        val installerFile = installer?.let { File(folder, it) }
+        if (installerFile != null && app.gamenative.install.InnoSetupExtractor.isInno(installerFile)) {
+            onNotice(context.getString(R.string.cerberus_inno_extracting))
+            val failure = app.gamenative.install.InnoSetupExtractor.extract(context, installerFile, folder)
+            if (failure != null) {
+                onNotice(context.getString(R.string.cerberus_inno_failed))
+                return
+            }
+            val extracted = GameInstaller.inspect(folder)
+            val gameExe = extracted.executable?.takeIf { app.gamenative.install.PayloadLocator.isGameExecutable(it) }
+            if (gameExe == null) {
+                repository.recordInstall(game.title, game.catalogueIdentity, extracted, game.coverUrl)
+                onNotice(context.getString(R.string.cerberus_not_ready))
+                return
+            }
+            val ready = GameInstaller.choose(folder, gameExe, confirmed = true)
+            repository.recordInstall(game.title, game.catalogueIdentity, ready, game.coverUrl)
+        } else {
+            val started = DownloadInstallBridge.beginInteractive(folder)
+            val selected = started.executable
+            if (selected != null) {
+                GameInstaller.choose(folder, selected, confirmed = false)
+            }
+            repository.recordInstall(game.title, game.catalogueIdentity, started, game.coverUrl)
         }
-        repository.recordInstall(game.title, game.catalogueIdentity, started, game.coverUrl)
     }
     repository.startSession(game.id)
     LibraryRepository.watch(context, game.id)

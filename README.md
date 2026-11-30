@@ -1,138 +1,151 @@
 <div align="center">
 
-# GameNative
+# CERBERUS
 
-**Play the PC games you already own — from Steam, Epic and GOG — on your Android device, with cloud saves.**
+### PC gaming, unleashed on Android.
 
-<a href="https://trendshift.io/repositories/14497" target="_blank"><img src="https://trendshift.io/api/badge/repositories/14497" alt="utkarshdalal%2FGameNative | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
+**Discover. Download. Install. Play.**
 
-<a href="https://www.star-history.com/utkarshdalal/gamenative">
- <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=utkarshdalal/GameNative&theme=dark" />
-  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=utkarshdalal/GameNative" />
-  <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=utkarshdalal/GameNative" />
- </picture>
-</a>
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-red?style=for-the-badge)](GameNative/LICENSE)
+![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
+![Architecture](https://img.shields.io/badge/Architecture-ARM64-202020?style=for-the-badge)
+![Open Source](https://img.shields.io/badge/Open%20Source-100%25%20Free-red?style=for-the-badge)
 
-[![GitHub Release](https://img.shields.io/github/v/release/utkarshdalal/GameNative?style=flat-square&logo=github&label=latest)](https://github.com/utkarshdalal/GameNative/releases/latest)
-[![GitHub stars](https://img.shields.io/github/stars/utkarshdalal/GameNative?style=flat-square&logo=github&color=ffd700)](https://github.com/utkarshdalal/GameNative/stargazers)
-[![Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv9%2Finvites%2F2hKv4VfZfE%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&style=flat-square&logo=discord&logoColor=white&label=discord&color=5865F2&suffix=%20members)](https://discord.gg/2hKv4VfZfE)
-[![License](https://img.shields.io/badge/license-GPL%203.0-blue?style=flat-square)](https://github.com/utkarshdalal/GameNative/blob/master/LICENSE)
-[![Membership](https://img.shields.io/badge/ko--fi-membership-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/gamenative)
+**One launcher. Your library. Your device.**
 
-[**Download**](https://github.com/utkarshdalal/GameNative/releases/download/v1.4.1/gamenative-v1.4.1.apk) · [**Discord**](https://discord.gg/2hKv4VfZfE) · [**Become a member**](https://ko-fi.com/gamenative)
-
-<video src="https://github.com/user-attachments/assets/95b5397b-908a-44ef-a10a-dac7723580b0" autoplay loop muted playsinline width="100%"></video>
+[Features](#features) · [How it works](#how-it-works) · [Technology](#technology) · [Credits](#standing-on-the-shoulders-of-giants)
 
 </div>
 
 ---
 
-GameNative lets you run the PC games in your Steam, Epic and GOG libraries directly on Android — no streaming required. Your saves sync to the cloud, so you can stop on your PC and keep going on your phone.
+## Beyond the boundaries of PC gaming
 
-It's still early. Not every game runs yet, and some need tweaking to play well, but the community is constantly finding and sharing configs that work — and these get applied automatically. You can see if anyone has tried running your game successfully at https://gamenative.app/compatibility.
+What if your Android device could be more than a companion to your gaming PC?
 
-## What you get
+**Cerberus is a free and open-source Android launcher designed to bring the complete Windows gaming workflow to your pocket.** From discovering your next game to downloading, installing and launching it, Cerberus brings the entire experience together in a single application.
 
-- Play games you actually own on Steam, Epic, GOG and Amazon
-- Cloud saves that carry over between your PC and your phone
-- Automatically applied known configs, so many games just work out of the box with no tweaking required
-- Controller and touch support, with a custom control editor and on-screen HUD
-- Steam DLC, workshop and branch support
-- Active support over Discord if you need help getting a game running
-- Optimize: games tuned to your device (members)
-- AI help that finds and fixes what's stopping a game from running (members)
+No remote gaming PC required. No Cerberus account. No mandatory store login. No telemetry.
 
-## Demo
+Games run locally on your device through a Windows compatibility runtime inherited from [GameNative](https://github.com/utkarshdalal/GameNative), combined with a new discovery, library, download and installation experience inspired by [Hydra](https://github.com/hydralauncher/hydra).
 
-[TechDweeb](https://www.youtube.com/@TechDweeb) walks through setting up GameNative on an Android handheld in a couple of minutes:
+Cerberus is not another storefront. It is a gateway to your own PC game library on Android.
 
-<div align="center">
+## Features
 
-<a href="https://youtu.be/QqIChmAu2_A?si=Ha6xzTQXZA2H8HUN&t=53" target="_blank"><img src="https://github.com/user-attachments/assets/6957e3a1-34ac-41f5-b558-0f1868dbf3d4" alt="Youtube Video" /></a>
+| | Capability |
+| --- | --- |
+| **Discover** | Explore a game catalogue and discover your next adventure. |
+| **Collect** | Build and manage your personal game library in one place. |
+| **Connect** | Import user-configured JSON download sources compatible with the Hydra source format. |
+| **Download** | Download files directly to your device through the integrated BitTorrent engine. |
+| **Install** | Prepare portable games, extract archives and process supported Inno Setup installers directly on Android. |
+| **Play** | Launch Windows games locally using the integrated compatibility runtime. |
+| **Customize** | Access container settings, graphics drivers, performance options and virtual controls. |
+| **Own your experience** | No Cerberus account, mandatory store authentication or telemetry. |
 
-</div>
+## How it works
 
-## How to use
+```mermaid
+flowchart LR
+    A[Discover] --> B[Download]
+    B --> C[Install]
+    C --> D[Play]
+    style A fill:#291619,stroke:#ef4444,color:#ffffff
+    style B fill:#291619,stroke:#ef4444,color:#ffffff
+    style C fill:#291619,stroke:#ef4444,color:#ffffff
+    style D fill:#291619,stroke:#ef4444,color:#ffffff
+```
 
-1. Download the latest release [here](https://downloads.gamenative.app/releases/1.4.1/gamenative-v1.4.1.apk)
-2. Install the APK on your Android device
-3. Log in to your Steam account
-4. Install your game
-5. Hit play and enjoy
+### 01 — Discover
 
-## Support
+Find games through the catalogue, explore available entries from your configured sources and organize your personal library.
 
-The fastest way to get help is the [Discord server](https://discord.gg/2hKv4VfZfE) — we're 35k+ strong and someone's usually around.
+### 02 — Download
 
-Please **don't** open issues on GitHub; they're closed automatically. Bring it to Discord instead.
+An integrated BitTorrent engine handles downloads on the device. Sources are configured by the user and processed locally, without linking Hydra's backend services into Cerberus.
 
-[**Become a member**](https://ko-fi.com/gamenative) to get Optimize, AI help and early access builds.
+### 03 — Install
 
-Questions about paid features, or tuning games yourself? See the [FAQ](FAQ.md).
+Installation should not require a desktop computer or manual file management for every game.
+
+Cerberus prepares portable distributions and extracts supported archives. Supported Inno Setup installers, including those commonly used by GOG, can be extracted natively on ARM64 using innoextract instead of running the Windows setup program through Wine.
+
+Not every installer can be handled through extraction alone; some require additional setup or dependencies.
+
+### 04 — Play
+
+Launch the installed Windows executable inside a local compatibility container. Wine, Proton, CPU translation and graphics compatibility technologies work together to bring PC software to Android.
+
+Your device does the work. No game streaming is required.
+
+## Technology
+
+Cerberus combines established open-source technologies with an integrated Android gaming experience.
+
+| Layer | Technology |
+| --- | --- |
+| Android application | Kotlin / Android |
+| Download engine | jlibtorrent / libtorrent |
+| Native installer extraction | innoextract / innoextract-android |
+| Windows compatibility | Wine / Proton |
+| CPU translation | Box64 / FEX |
+| Graphics compatibility | DXVK / VKD3D / Mesa |
+| Audio | PulseAudio |
+| Runtime and containers | GameNative |
+| Target architecture | ARM64 (`arm64-v8a`) |
+
+## Built around freedom
+
+Cerberus is free and open source. Its goal is to give users control over their gaming experience, not to create another closed ecosystem.
+
+- No Cerberus account or mandatory store login.
+- No telemetry.
+- User-configured sources and a locally managed library.
+- Freedom to study, modify and contribute to the project under its applicable licenses.
+
+Cerberus does not distribute games or grant licenses to third-party content. Users are responsible for obtaining and using content they are authorized to access.
+
+## Project status
+
+Cerberus is under active development. Compatibility varies by game, installer, device, graphics driver and runtime configuration. Not every Windows game or installer will work, and successful installation does not guarantee successful execution.
+
+The current target is the `modern` Android build flavor for ARM64 devices.
+
+## Standing on the shoulders of giants
+
+Cerberus would not exist without the extraordinary work of the open-source community.
+
+| Project | Contribution |
+| --- | --- |
+| [**GameNative**](https://github.com/utkarshdalal/GameNative) | The foundation of Cerberus. Its Windows runtime, containers and native compatibility stack make this project possible. Created by Utkarsh Dalal and contributors. |
+| [**Hydra**](https://github.com/hydralauncher/hydra) | The visual and functional inspiration for discovery, library management and downloads, as well as the source JSON format. Created by Los Broxas and contributors. Hydra code and services are not linked into Cerberus. |
+| [**innoextract**](https://github.com/dscharrer/innoextract) | Native extraction of supported Inno Setup installers. Created by Daniel Scharrer. |
+| [**innoextract-android**](https://github.com/alanwoolley/innoextract-android) | The Android port of innoextract used on device. Created by Alan Woolley. |
+| [**jlibtorrent**](https://github.com/frostwire/frostwire-jlibtorrent) / [**libtorrent**](https://github.com/arvidn/libtorrent) | The BitTorrent download engine, by FrostWire and Arvid Norberg, respectively. |
+
+Special thanks to the developers and contributors behind Wine, Proton, Box64, FEX, DXVK, VKD3D, Mesa and PulseAudio.
+
+Cerberus is an independent evolutionary fork of GameNative. Steam, Epic, GOG and Amazon account integrations from the upstream application are not included in this fork.
 
 ## Contributing
 
-Want to help out? Message us to get into the **#development** channel on [Discord](https://discord.gg/2hKv4VfZfE), or open a thread there. Things we're currently looking for help with live on our [Trello board](https://trello.com/b/vGRkFoAM/open-source-board).
-
-### Fix a game that doesn't work
-
-Every night we publish the list of games that don't run in GameNative, built from real usage data, at [GameNative/gamenative-compat](https://github.com/GameNative/gamenative-compat). Each broken game has [an open issue](https://github.com/GameNative/gamenative-compat/issues?q=is%3Aopen+label%3Adoes-not-work) with the numbers behind it: how many players hit it, what they report, whether the game window ever renders.
-
-If you want to take one on:
-
-1. Pick a game from the list and open its issue. Check the comments to see whether someone is already on it, then leave a comment saying you are taking it.
-2. Work out why it fails. Most fixes land in this repo, in [proton-wine](https://github.com/GameNative/proton-wine), in [FEX](https://github.com/GameNative/FEX), in the GPU driver wrappers or in the per-game config.
-3. Open a pull request in the right repo, then comment on the game's issue with a link to it. Once the fix ships and players start getting the game to run, the issue closes itself.
-
-Own a broken game and want to donate a key so someone can fix it? Email [support@gamenative.app](mailto:support@gamenative.app).
-
-### Building
-
-Most of the time you don't need this — if you just want to play, grab the release above. This is for contributors.
-
-1. After cloning, fetch the submodules (the vendored leveldb and snappy-java are built from them):
-   ```sh
-   git submodule update --init --recursive
-   ```
-2. Build it like any normal Android Studio project. Ask on Discord if you get stuck.
-3. **SteamGridDB API key (optional):** to pull game artwork for custom games, add your key to `local.properties`:
-   ```properties
-   STEAMGRIDDB_API_KEY=your_api_key_here
-   ```
-   You can get one from your [SteamGridDB preferences](https://www.steamgriddb.com/profile/preferences). Without it everything still works — it just won't fetch images.
-
-## Analytics & privacy
-
-GameNative uses [PostHog](https://posthog.com) for anonymous analytics. No personal information is ever collected — no names, emails, IPs or device identifiers.
-
-**Always collected**, to improve game compatibility:
-- Game launch, close and exit events (game name, store, session length, average FPS, container config)
-- Game install, cancel and uninstall events
-
-This is how we figure out which games work, how well they run, and which configs to apply automatically for the next person. It can't identify you.
-
-**Optional**, and switchable under *Settings → Info → Usage Analytics*:
-- Feature usage (on-screen keyboard, controller, HUD, control editor)
-- Login success/failure events
-- Recommendation interactions
-- App lifecycle events (foreground/background)
-- Cloud sync events
-
-The full [Privacy Policy](PrivacyPolicy/README.md) has the details.
-
-## Sponsors
-
-GameNative is sponsored by [CodeRabbit](https://coderabbit.link/gnative).
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=utkarshdalal/GameNative&type=Date&theme=dark)](https://star-history.dera.page/#utkarshdalal/GameNative&Date)
+Bug reports, compatibility findings, documentation improvements and code contributions are welcome. When reporting a compatibility issue, include your device, Android version, runtime configuration and relevant logs whenever possible.
 
 ## License
 
-[GPL 3.0](https://github.com/utkarshdalal/GameNative/blob/master/LICENSE).
+The Cerberus application source code is licensed under the **GNU General Public License v3.0**, inherited from GameNative. See [`GameNative/LICENSE`](GameNative/LICENSE).
 
-See [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) for attributions, copyleft source offers, and notices about third-party and proprietary components bundled with the app.
+Third-party components remain subject to their respective licenses and redistribution terms. The application license does not supersede those terms.
 
 ---
 
-**Disclaimer:** This software is meant for playing games that you legally own. Don't use it for piracy or anything else illegal. The maintainer takes no responsibility for misuse.
+<div align="center">
+
+### Three heads. One mission.
+
+**Discover the game. Bring it to your device. Make it yours to play.**
+
+*CERBERUS — PC gaming, unleashed.*
+
+</div>

@@ -12,11 +12,14 @@ object WindowsGuestCommand {
         } else {
             "A:\\$normalized"
         }
-        val quoted = "\"$windows\""
+        // splitCommand keeps the quote characters inside the argv token. Wine then
+        // treats them as part of the path, and an Inno installer fails to reopen
+        // its own file. Quote only when the path itself contains whitespace.
+        val guestPath = if (windows.any { it.isWhitespace() }) "\"$windows\"" else windows
         return if (executablePath.endsWith(".msi", ignoreCase = true)) {
-            "msiexec /i $quoted"
+            "msiexec /i $guestPath"
         } else {
-            quoted
+            guestPath
         }
     }
 }

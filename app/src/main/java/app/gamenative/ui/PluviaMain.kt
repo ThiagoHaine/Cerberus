@@ -2052,6 +2052,7 @@ fun PluviaMain(
                         onNavigateRoute = {
                             navController.navigate(it)
                         },
+                        onOpenContainer = { appId -> openContainerConfigForAppId = appId },
                         onLogout = { },
                         onGoOnline = {
                             navController.navigate(PluviaScreen.Home.route + "?offline=true")

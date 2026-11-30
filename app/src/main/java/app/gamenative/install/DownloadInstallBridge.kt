@@ -24,6 +24,7 @@ data class InstallPlan(
  */
 object DownloadInstallBridge {
     const val STATE_FILE = ".cerberus-install.txt"
+    const val PASSWORD_REQUIRED = "The archive is password protected"
     private const val STAGING = ".cerberus-staging"
 
     fun plan(download: File, destination: File, availableBytes: Long): InstallPlan {
@@ -58,6 +59,8 @@ object DownloadInstallBridge {
         plan: InstallPlan,
         cancelled: () -> Boolean = { false },
         removeArchives: Boolean = true,
+        password: String? = null,
+        onProgress: (Int) -> Unit = {},
     ): InstallInspection {
         if (plan.requiredBytes > plan.availableBytes) {
             return failed(plan.destination, "Not enough free space")
@@ -71,7 +74,7 @@ object DownloadInstallBridge {
                 }
                 finish(plan.destination, GameInstaller.inspect(plan.destination))
             }
-            PayloadKind.ARCHIVE -> extractStaged(plan, cancelled, removeArchives)
+            PayloadKind.ARCHIVE -> extractStaged(plan, cancelled, removeArchives, password, onProgress)
         }
     }
 
@@ -120,7 +123,13 @@ object DownloadInstallBridge {
         return GameInstaller.inspect(folder)
     }
 
-    private fun extractStaged(plan: InstallPlan, cancelled: () -> Boolean, removeArchives: Boolean): InstallInspection {
+    private fun extractStaged(
+        plan: InstallPlan,
+        cancelled: () -> Boolean,
+        removeArchives: Boolean,
+        password: String?,
+        onProgress: (Int) -> Unit,
+    ): InstallInspection {
         if (plan.archives.isEmpty()) return failed(plan.destination, "The archive is missing")
         if (!plan.destination.mkdirs() && !plan.destination.isDirectory) {
             return failed(plan.destination, "The destination cannot be created")
@@ -128,19 +137,60 @@ object DownloadInstallBridge {
         val staging = File(plan.destination, STAGING)
         staging.deleteRecursively()
         writeState(plan.destination, InstallState.INSTALLING.name, "Extracting")
+        val usable = plan.archives.filter { it.isFile && it.length() > 0L }
+        val totalBytes = usable.sumOf { it.length() }.coerceAtLeast(1L)
+        var doneBytes = 0L
+        var extractedAny = false
         for (archive in plan.archives) {
+            if (!archive.isFile || archive.length() == 0L) {
+                Timber.tag("CerberusInstall").w("skip empty archive=%s", archive.absolutePath)
+                continue
+            }
+            val archiveBytes = archive.length()
             Timber.tag("CerberusInstall").i(
                 "extract archive=%s bytes=%d destination=%s",
                 archive.absolutePath,
-                archive.length(),
+                archiveBytes,
                 staging.absolutePath,
             )
-            val extracted = ArchiveExtractor.extract(archive, staging, plan.availableBytes, cancelled)
-            if (extracted.state == InstallState.FAILED || cancelled()) {
+            val extracted = ArchiveExtractor.extract(
+                archive,
+                staging,
+                plan.availableBytes,
+                cancelled,
+                password = password,
+                fraction = { fraction ->
+                    val current = doneBytes + (archiveBytes * fraction.coerceIn(0f, 1f)).toLong()
+                    onProgress(((current * 100L) / totalBytes).toInt().coerceIn(0, 100))
+                },
+            )
+            onProgress((((doneBytes + archiveBytes) * 100L) / totalBytes).toInt().coerceIn(0, 100))
+            doneBytes += archiveBytes
+            if (cancelled()) {
                 staging.deleteRecursively()
                 writeState(plan.destination, InstallState.FAILED.name, extracted.message)
                 return extracted.copy(folder = plan.destination.absolutePath, state = InstallState.FAILED)
             }
+            if (extracted.state == InstallState.FAILED) {
+                if (!extractedAny) {
+                    staging.deleteRecursively()
+                    writeState(plan.destination, InstallState.FAILED.name, extracted.message)
+                    return extracted.copy(folder = plan.destination.absolutePath, state = InstallState.FAILED)
+                }
+                Timber.tag("CerberusInstall").w(
+                    "companion archive skipped archive=%s message=%s",
+                    archive.name,
+                    extracted.message,
+                )
+                continue
+            }
+            extractedAny = true
+        }
+        if (!extractedAny) {
+            staging.deleteRecursively()
+            val message = "The archive is missing"
+            writeState(plan.destination, InstallState.FAILED.name, message)
+            return failed(plan.destination, message)
         }
         staging.listFiles().orEmpty().forEach { child ->
             val target = File(plan.destination, child.name)

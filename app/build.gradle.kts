@@ -380,6 +380,12 @@ dependencies {
     // Winlator
     implementation(libs.bundles.winlator)
     implementation(libs.libarchive.android)
+    // UnRAR (Alexander Roshal): extração de RAR, inclusive RAR5 com senha.
+    // O libarchive desta versão recusa criptografia RAR5. Não usar para criar RAR.
+    implementation(libs.junrar)
+    // innoextract (Daniel Scharrer, zlib) via the Android port (Alan Woolley, MIT).
+    // GOG installers are Inno Setup archives. Wine cannot reopen them from this prefix.
+    implementation("uk.co.armedpineapple.innoextract:service:2.1.0")
     implementation(libs.zstd.jni) { artifact { type = "aar" } }
     implementation(libs.xz)
     implementation(libs.jzlib)

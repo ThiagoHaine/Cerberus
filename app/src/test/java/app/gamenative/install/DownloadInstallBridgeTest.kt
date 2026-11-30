@@ -128,7 +128,11 @@ class DownloadInstallBridgeTest {
         val msi = DownloadInstallBridge.plan(msiFolder, msiFolder, availableBytes = 10_000)
         assertEquals(PayloadKind.WINDOWS_INSTALLER, msi.kind)
         assertEquals("msiexec /i \"A:\\Game Setup.msi\"", WindowsGuestCommand.argument("Game Setup.msi"))
-        assertEquals("\"A:\\setup.exe\"", WindowsGuestCommand.argument("setup.exe"))
+        assertEquals("A:\\setup.exe", WindowsGuestCommand.argument("setup.exe"))
+        assertEquals(
+            "A:\\setup_undertale_1.08_(18328).exe",
+            WindowsGuestCommand.argument("setup_undertale_1.08_(18328).exe"),
+        )
 
         val parts = File(root, "parts").apply { mkdirs() }
         File(parts, "game.7z.001").writeBytes(byteArrayOf(1))

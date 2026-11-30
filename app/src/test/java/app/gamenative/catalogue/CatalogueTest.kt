@@ -7,6 +7,7 @@ import app.gamenative.R
 import app.gamenative.catalogue.db.CatalogueDatabase
 import app.gamenative.catalogue.db.CatalogueGameEntity
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -133,6 +134,15 @@ class CatalogueTest {
         val offline = repository.details(570)
         assertEquals("steam:570", offline.identity)
         assertEquals("Pokémon Legends", offline.name)
+    }
+
+    @Test
+    fun steamLanguageFollowsTheDeviceAndFallsBackToEnglish() {
+        assertEquals("brazilian", SteamLanguages.code(Locale("pt", "BR")))
+        assertEquals("portuguese", SteamLanguages.code(Locale("pt", "PT")))
+        assertEquals("english", SteamLanguages.code(Locale("en", "US")))
+        assertEquals("english", SteamLanguages.code(Locale("zz")))
+        assertTrue(SteamStoreClient(minIntervalMs = 0).sourceUrl(570, "brazilian").endsWith("l=brazilian"))
     }
 
     @Test

@@ -3541,6 +3541,8 @@
     <string name="cerberus_delete_files">Excluir também os arquivos do aparelho</string>
     <string name="cerberus_play_time">%1$d min jogados</string>
     <string name="cerberus_not_ready">Este jogo ainda não está pronto para jogar.</string>
+    <string name="cerberus_inno_extracting">Extraindo o instalador…</string>
+    <string name="cerberus_inno_failed">Não foi possível extrair o instalador.</string>
     <string name="cerberus_downloads_empty">Nenhum download</string>
     <string name="cerberus_downloads_empty_body">Seus downloads ativos e concluídos aparecerão aqui.</string>
     <string name="cerberus_downloads_error">Não foi possível carregar os downloads.</string>
@@ -3551,6 +3553,18 @@
     <string name="cerberus_downloads_files_title">Selecionar arquivos do torrent</string>
     <string name="cerberus_downloads_eta">%1$s restantes</string>
     <string name="cerberus_downloads_peers">%1$d peers</string>
+    <string name="cerberus_downloads_clear">Limpar</string>
+    <string name="cerberus_downloads_clear_title">Excluir downloads antigos</string>
+    <string name="cerberus_downloads_clear_body">Concluídos, falhos e cancelados saem da lista. Os downloads ativos permanecem.</string>
+    <string name="cerberus_downloads_clear_files">Também excluir os arquivos baixados</string>
+    <string name="cerberus_archive_password_title">Senha do arquivo</string>
+    <string name="cerberus_archive_password_body">Esse arquivo está protegido. Informe a senha para extrair.</string>
+    <string name="cerberus_archive_password_hint">Senha</string>
+    <string name="cerberus_archive_password_wrong">Essa senha não abriu o arquivo.</string>
+    <string name="cerberus_archive_password_show">Mostrar senha</string>
+    <string name="cerberus_archive_password_hide">Ocultar senha</string>
+    <string name="cerberus_archive_extracting">Extraindo…</string>
+    <string name="cerberus_archive_extracting_progress">Extraindo… %1$d%%</string>
     <string name="cerberus_pause">Pausar</string>
     <string name="cerberus_resume">Retomar</string>
     <string name="cerberus_enable">Ativar</string>

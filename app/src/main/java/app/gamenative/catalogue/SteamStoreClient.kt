@@ -28,14 +28,16 @@ internal class SteamStoreClient(
     private val gate = Mutex()
     private var lastRequestAt = 0L
 
-    fun sourceUrl(appId: Int): String = "$baseUrl/api/appdetails?appids=$appId&l=english"
+    fun sourceUrl(appId: Int, language: String = SteamLanguages.code()): String =
+        "$baseUrl/api/appdetails?appids=$appId&l=$language"
 
-    fun searchUrl(term: String, start: Int): String {
+    fun searchUrl(term: String, start: Int, language: String = SteamLanguages.code()): String {
         val encoded = java.net.URLEncoder.encode(term, Charsets.UTF_8.name())
-        return "$baseUrl/api/storesearch/?term=$encoded&l=english&cc=US&start=$start"
+        return "$baseUrl/api/storesearch/?term=$encoded&l=$language&cc=US&start=$start"
     }
 
-    suspend fun fetchAppDetails(appId: Int): String = get(sourceUrl(appId))
+    suspend fun fetchAppDetails(appId: Int, language: String = SteamLanguages.code()): String =
+        get(sourceUrl(appId, language))
 
     suspend fun fetchStoreSearch(term: String, start: Int): String = get(searchUrl(term, start))
 
