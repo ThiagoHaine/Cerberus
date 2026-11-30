@@ -167,6 +167,7 @@ fun CerberusShell(
         repository.finishOpenSessions()
         repository.reconcileInterrupted()
         repository.refreshFromDisk()
+        CerberusInstalls.restoreReadyDownloads(context, repository)
         CerberusSessionSignals.setInGame(context, false)
     }
 
@@ -198,7 +199,18 @@ fun CerberusShell(
                     notice = context.getString(R.string.cerberus_choose_exe)
                 }
                 LibraryAction.LOCATE -> importFolder.launch(null)
-                LibraryAction.RETRY -> notice = context.getString(R.string.cerberus_install_failed)
+                LibraryAction.RETRY -> {
+                    val folder = game.folder?.let { File(it) }
+                    val inspected = withContext(Dispatchers.IO) {
+                        folder?.let { GameInstaller.inspect(it) }
+                    }
+                    if (inspected != null && inspected.state == app.gamenative.install.InstallState.READY) {
+                        val saved = repository.adoptReadyFolder(game.id, inspected) ?: game
+                        launchGame(context, repository, saved, onClickPlay) { notice = it }
+                    } else {
+                        notice = context.getString(R.string.cerberus_install_failed)
+                    }
+                }
                 LibraryAction.WAIT -> notice = context.getString(R.string.cerberus_not_ready)
             }
             busy = false
@@ -500,13 +512,18 @@ private suspend fun launchGame(
         onNotice(context.getString(R.string.cerberus_not_ready))
         return
     }
-    val relocated = withContext(Dispatchers.IO) {
-        CustomGameScanner.migrateToInternalStorage(folderPath) ?: folderPath
+    val folder = withContext(Dispatchers.IO) {
+        val resolved = CerberusInstalls.resolvePlayableFolder(File(folderPath)) ?: File(folderPath)
+        if (resolved.path != File(folderPath).path) {
+            val ready = GameInstaller.inspect(resolved)
+            if (ready.state == app.gamenative.install.InstallState.READY) {
+                repository.adoptReadyFolder(game.id, ready)
+            } else {
+                repository.moveFolder(game.id, resolved.absolutePath)
+            }
+        }
+        CerberusInstalls.prepareRuntime(context, resolved)
     }
-    if (relocated != folderPath) {
-        repository.moveFolder(game.id, relocated)
-    }
-    val folder = File(relocated)
     val inspected = GameInstaller.inspect(folder)
     val awaiting = inspected.state == app.gamenative.install.InstallState.AWAITING_SESSION ||
         game.installState == "AWAITING_SESSION"
@@ -541,10 +558,15 @@ private suspend fun launchGame(
     }
     repository.startSession(game.id)
     LibraryRepository.watch(context, game.id)
-    GameInstaller.install(context, folder)
-    val item = CustomGameScanner.createLibraryItemFromFolder(relocated)
+    val item = withContext(Dispatchers.IO) {
+        CerberusInstalls.prepareRuntime(context, folder)
+        CustomGameScanner.createLibraryItemFromFolder(folder.absolutePath)
+            ?: run {
+                CustomGameScanner.invalidateCache()
+                CustomGameScanner.createLibraryItemFromFolder(folder.absolutePath)
+            }
+    }
     if (item == null) {
-        app.gamenative.install.InstallJournal.recordLaunch(folder, false)
         onNotice(context.getString(R.string.cerberus_not_ready))
     } else {
         onClickPlay(item.appId, false)

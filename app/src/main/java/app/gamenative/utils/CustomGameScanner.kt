@@ -605,7 +605,8 @@ object CustomGameScanner {
         }
         val appId = GameMetadataManager.getAppId(src)
         val parent = src.parentFile
-        if ((parent == null || parent !in sharedRoots) && appId == null) return folderPath
+        val ownedDownload = folderPath.contains("/Android/data/") && folderPath.contains("/files/")
+        if ((parent == null || parent !in sharedRoots) && appId == null && !ownedDownload) return folderPath
         val dst = File(internalRootPath, src.name)
         if (dst.isDirectory && GameMetadataManager.getAppId(dst) == appId && appId != null) {
             return dst.absolutePath

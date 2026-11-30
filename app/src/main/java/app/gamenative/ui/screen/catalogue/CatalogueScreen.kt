@@ -1,6 +1,8 @@
 package app.gamenative.ui.screen.catalogue
 
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.InstallDesktop
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Explore
@@ -82,7 +85,15 @@ import app.gamenative.library.LibraryRepository
 import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceCandidatePicker
 import app.gamenative.sources.SourceRepository
+import app.gamenative.install.DownloadInstallBridge
+import app.gamenative.install.GameInstaller
+import app.gamenative.install.InstallState
+import app.gamenative.torrent.TorrentEngine
+import app.gamenative.torrent.TorrentJob
 import app.gamenative.torrent.TorrentService
+import app.gamenative.torrent.TorrentState
+import app.gamenative.ui.screen.cerberus.ArchivePasswordDialog
+import app.gamenative.ui.screen.cerberus.CerberusInstalls
 import app.gamenative.ui.screen.cerberus.CerberusCoverPoster
 import app.gamenative.ui.screen.cerberus.CerberusDownloadConfirmDialog
 import app.gamenative.ui.screen.cerberus.CerberusEmptyState
@@ -106,7 +117,11 @@ import app.gamenative.ui.screen.cerberus.steamHeroBannerUrl
 import app.gamenative.ui.screen.cerberus.steamPortraitCoverUrl
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CatalogueScreen(
@@ -136,6 +151,63 @@ fun CatalogueScreen(
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
+    var jobs by remember { mutableStateOf<List<TorrentJob>>(emptyList()) }
+    var passwordJob by remember { mutableStateOf<TorrentJob?>(null) }
+    var passwordRejected by remember { mutableStateOf(false) }
+    var installing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            jobs = runCatching { TorrentEngine.snapshot(context) }.getOrDefault(emptyList())
+            delay(2_000)
+        }
+    }
+
+    fun completedJob(identity: String): TorrentJob? =
+        jobs.firstOrNull { it.state == TorrentState.COMPLETED && it.catalogueIdentity == identity }
+
+    fun startInstall(job: TorrentJob, password: String?) {
+        if (installing) return
+        installing = true
+        passwordJob = null
+        val main = Handler(Looper.getMainLooper())
+        var lastPercent = -1
+        noticeMessage = context.getString(R.string.cerberus_archive_extracting_progress, 0)
+        scope.launch {
+            val inspection = try {
+                withContext(Dispatchers.IO) {
+                    CerberusInstalls.run(context, job, password) { percent ->
+                        if (percent > lastPercent) {
+                            lastPercent = percent
+                            main.post {
+                                noticeMessage = context.getString(R.string.cerberus_archive_extracting_progress, percent)
+                            }
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                app.gamenative.install.InstallInspection(
+                    state = InstallState.FAILED,
+                    folder = job.saveDir,
+                    executable = null,
+                    executables = emptyList(),
+                    message = error.message ?: context.getString(R.string.cerberus_install_failed),
+                )
+            }
+            installing = false
+            if (inspection.message == DownloadInstallBridge.PASSWORD_REQUIRED) {
+                passwordJob = job
+                passwordRejected = !password.isNullOrEmpty()
+                noticeMessage = null
+                return@launch
+            }
+            if (inspection.state == InstallState.READY || inspection.state == InstallState.AWAITING_SESSION) {
+                TorrentService.command(context, TorrentService.ACTION_RELEASE, job.id)
+            }
+            libraryRepository.recordInstall(job.name, job.catalogueIdentity, inspection)
+            noticeMessage = inspection.message
+        }
+    }
 
     fun performSearch() {
         keyboard?.hide()
@@ -244,6 +316,9 @@ fun CatalogueScreen(
                 },
                 onManageSources = onManageSources,
                 onOpenContainer = onOpenContainer,
+                downloaded = completedJob(open.identity),
+                installing = installing,
+                onInstall = { job -> startInstall(job, null) },
                 onToggleFavorite = { entry ->
                     scope.launch { libraryRepository.setFavorite(entry.id, !entry.favorite) }
                 },
@@ -369,6 +444,20 @@ fun CatalogueScreen(
             }
         }
         }
+        LaunchedEffect(selected?.identity, jobs, libraryGames) {
+            val open = selected ?: return@LaunchedEffect
+            val entry = libraryGames.firstOrNull { it.catalogueIdentity == open.identity || it.id == open.identity }
+            if (entry?.installState == InstallState.READY.name) return@LaunchedEffect
+            val folder = withContext(Dispatchers.IO) {
+                val own = entry?.folder?.let { CerberusInstalls.resolvePlayableFolder(File(it)) }
+                val downloaded = completedJob(open.identity)?.let { CerberusInstalls.resolvePlayableFolder(File(it.saveDir)) }
+                own ?: downloaded
+            } ?: return@LaunchedEffect
+            val inspected = withContext(Dispatchers.IO) { GameInstaller.inspect(folder) }
+            if (inspected.state == InstallState.READY) {
+                libraryRepository.recordInstall(open.name, open.identity, inspected, open.headerUrl)
+            }
+        }
         pendingDownload?.let { pending ->
             CerberusDownloadConfirmDialog(
                 title = pending.title,
@@ -380,6 +469,18 @@ fun CatalogueScreen(
                     pendingDownload = null
                     onOpenDownloads?.invoke()
                 },
+            )
+        }
+        passwordJob?.let { job ->
+            ArchivePasswordDialog(
+                title = job.name,
+                rejected = passwordRejected,
+                busy = installing,
+                onDismiss = {
+                    passwordJob = null
+                    passwordRejected = false
+                },
+                onConfirm = { password -> startInstall(job, password) },
             )
         }
     }
@@ -430,6 +531,9 @@ private fun CatalogueGameDetail(
     onDownloadOption: (SourceCandidate) -> Unit,
     onManageSources: (() -> Unit)?,
     onOpenContainer: ((LibraryGame) -> Unit)?,
+    downloaded: TorrentJob? = null,
+    installing: Boolean = false,
+    onInstall: (TorrentJob) -> Unit = {},
     onToggleFavorite: (LibraryGame) -> Unit,
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -571,13 +675,24 @@ private fun CatalogueGameDetail(
                     horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val isInstalled = libraryEntry?.installState == "READY"
+                    val installedGame = libraryEntry?.takeIf { it.installState == "READY" }
                     when {
-                        isInstalled -> {
+                        installedGame != null -> {
                             CerberusPrimaryButton(
                                 text = stringResource(R.string.cerberus_play),
                                 icon = Icons.Rounded.PlayArrow,
-                                onClick = { onPlay(libraryEntry) },
+                                onClick = { onPlay(installedGame) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        downloaded != null -> {
+                            CerberusPrimaryButton(
+                                text = stringResource(
+                                    if (installing) R.string.cerberus_archive_extracting else R.string.cerberus_install,
+                                ),
+                                icon = Icons.Rounded.InstallDesktop,
+                                enabled = !installing,
+                                onClick = { onInstall(downloaded) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -639,9 +754,9 @@ private fun CatalogueGameDetail(
                         }
                     }
 
-                    if (libraryEntry?.folder != null && onOpenContainer != null) {
+                    if (installedGame != null && onOpenContainer != null) {
                         IconButton(
-                            onClick = { onOpenContainer(libraryEntry) },
+                            onClick = { onOpenContainer(installedGame) },
                             modifier = Modifier
                                 .size(CerberusTokens.touch)
                                 .clip(RoundedCornerShape(CerberusTokens.radiusMd))

@@ -127,7 +127,8 @@ class DownloadInstallBridgeTest {
         File(msiFolder, "Game Setup.msi").writeBytes(byteArrayOf(0xD0.toByte(), 0xCF.toByte()))
         val msi = DownloadInstallBridge.plan(msiFolder, msiFolder, availableBytes = 10_000)
         assertEquals(PayloadKind.WINDOWS_INSTALLER, msi.kind)
-        assertEquals("msiexec /i \"A:\\Game Setup.msi\"", WindowsGuestCommand.argument("Game Setup.msi"))
+        assertEquals("msiexec /i A:\\Game\\ Setup.msi", WindowsGuestCommand.argument("Game Setup.msi"))
+        assertEquals("A:\\Stardew\\ Valley.exe", WindowsGuestCommand.desktopProgram("Stardew Valley.exe"))
         assertEquals("A:\\setup.exe", WindowsGuestCommand.argument("setup.exe"))
         assertEquals(
             "A:\\setup_undertale_1.08_(18328).exe",

@@ -75,15 +75,19 @@ class LibraryRepository internal constructor(
         return game
     }
 
+    suspend fun all(): List<LibraryGame> = dao.all().map { it.toModel() }
+
     suspend fun refreshFromDisk() {
         dao.all().filter { it.folder != null }.forEach { row ->
             val folder = File(row.folder!!)
             if (!folder.isDirectory) return@forEach
             val inspection = GameInstaller.inspect(folder)
             val current = row.toModel()
+            if (current.installState == InstallState.READY.name && inspection.state == InstallState.FAILED) return@forEach
             if (inspection.state.name == current.installState && inspection.executable == current.executable) return@forEach
             dao.upsert(
                 current.copy(
+                    folder = inspection.folder,
                     installState = inspection.state.name,
                     executable = inspection.executable,
                     workingDirectory = inspection.workingDirectory,
@@ -91,6 +95,19 @@ class LibraryRepository internal constructor(
                 ).toEntity(),
             )
         }
+    }
+
+    suspend fun adoptReadyFolder(id: String, inspection: InstallInspection): LibraryGame? {
+        val current = dao.get(id)?.toModel() ?: return null
+        val game = current.copy(
+            folder = inspection.folder,
+            executable = inspection.executable,
+            workingDirectory = inspection.workingDirectory,
+            launchArgs = inspection.launchArgs,
+            installState = inspection.state.name,
+        )
+        dao.upsert(game.toEntity())
+        return game
     }
 
     suspend fun moveFolder(id: String, folder: String) {

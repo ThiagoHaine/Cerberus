@@ -12,14 +12,23 @@ object WindowsGuestCommand {
         } else {
             "A:\\$normalized"
         }
-        // splitCommand keeps the quote characters inside the argv token. Wine then
-        // treats them as part of the path, and an Inno installer fails to reopen
-        // its own file. Quote only when the path itself contains whitespace.
-        val guestPath = if (windows.any { it.isWhitespace() }) "\"$windows\"" else windows
+        // splitCommand keeps quote characters inside the argv token, so Wine looks
+        // for a file whose name includes the quotes. A space is escaped with a
+        // backslash, which splitCommand turns back into a single argument.
+        val guestPath = windows.replace(" ", "\\ ")
         return if (executablePath.endsWith(".msi", ignoreCase = true)) {
             "msiexec /i $guestPath"
         } else {
             guestPath
         }
+    }
+
+    /**
+     * Program for `wine explorer /desktop`. Spaces are escaped so splitCommand
+     * keeps one argument and does not leave quote characters in the filename.
+     */
+    fun desktopProgram(executableRelative: String): String {
+        val relative = executableRelative.replace('/', '\\').trim('\\')
+        return "A:\\$relative".replace(" ", "\\ ")
     }
 }

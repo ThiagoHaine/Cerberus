@@ -131,42 +131,14 @@ internal fun CerberusDownloadsPane(
         scope.launch {
             val inspection = try {
                 withContext(Dispatchers.IO) {
-                val folder = File(job.saveDir)
-                val available = runCatching { StatFs(folder.absolutePath).availableBytes }.getOrDefault(0L)
-                val already = if (password == null) GameInstaller.inspect(folder) else null
-                val extracted = if (already?.state == InstallState.READY) {
-                    already
-                } else {
-                    main.post {
-                        onInstalled(context.getString(R.string.cerberus_archive_extracting_progress, 0))
-                    }
-                    DownloadInstallBridge.execute(
-                        DownloadInstallBridge.plan(folder, folder, available),
-                        removeArchives = app.gamenative.download.DownloadPreferences.removeArchivesAfterInstall(context),
-                        password = password,
-                        onProgress = { percent ->
-                            if (percent > lastPercent) {
-                                lastPercent = percent
-                                main.post {
-                                    onInstalled(context.getString(R.string.cerberus_archive_extracting_progress, percent))
-                                }
+                    CerberusInstalls.run(context, job, password) { percent ->
+                        if (percent > lastPercent) {
+                            lastPercent = percent
+                            main.post {
+                                onInstalled(context.getString(R.string.cerberus_archive_extracting_progress, percent))
                             }
-                        },
-                    )
-                }
-                val appId = job.catalogueIdentity?.removePrefix("steam:")?.toLongOrNull()
-                if (extracted.state == InstallState.FAILED) {
-                    extracted
-                } else {
-                    app.gamenative.download.InstallationPipeline(
-                        app.gamenative.download.SteamAppInfoProvider.create(context),
-                    ).prepare(
-                        folder = File(extracted.folder),
-                        appId = appId,
-                        options = app.gamenative.download.DownloadPreferences.options(context),
-                        gameName = job.name,
-                    )
-                }
+                        }
+                    }
                 }
             } catch (error: Exception) {
                 app.gamenative.install.InstallInspection(
@@ -742,7 +714,7 @@ private fun ClearHistoryDialog(
 }
 
 @Composable
-private fun ArchivePasswordDialog(
+internal fun ArchivePasswordDialog(
     title: String,
     rejected: Boolean,
     busy: Boolean,

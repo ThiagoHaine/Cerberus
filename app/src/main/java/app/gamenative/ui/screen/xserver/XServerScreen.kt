@@ -712,9 +712,11 @@ fun XServerScreen(
     }
 
     val performanceHudTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    // Pre-install steps and opening the container run on X11; a game follows the container's choice.
+    // Pre-install steps and opening the container run on X11. A local game uses the
+    // same display: gamescope's Xwayland fails to start on some devices and Play exits.
     val sessionDisplay = rememberSaveable(container.id, bootToContainer) {
-        if (bootToContainer || resolveDisplayX11(container) ||
+        val localGame = ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.CUSTOM_GAME
+        if (bootToContainer || localGame || resolveDisplayX11(container) ||
             PreInstallSteps.hasPendingSteps(
                 container,
                 appId,
@@ -4957,11 +4959,14 @@ private fun getWineStartCommand(
             return "winhandler.exe \"wfm.exe\""
         }
         val executableDir = gameFolderPath + "/" + executablePath.substringBeforeLast("/", "").substringBeforeLast("\\", "")
-        guestProgramLauncherComponent.workingDir = File(executableDir)
+        guestProgramLauncherComponent.workingDir = File(if (executableDir.endsWith("/")) gameFolderPath else executableDir)
         envVars.put("WINEPATH", "A:\\")
-        val guest = app.gamenative.install.WindowsGuestCommand.argument(executablePath)
+        // The file manager stays open because it is the desktop program. winhandler
+        // starts the exe and then exits, which closes the session. The game itself
+        // has to be that program, quoted the same way as wfm.exe.
+        val guest = app.gamenative.install.WindowsGuestCommand.desktopProgram(executablePath)
         Timber.tag("XServerScreen").i("custom game command=%s folder=%s", guest, gameFolderPath)
-        guest
+        return guest
     } else {
         Timber.tag("XServerScreen").e("Refusing to launch $appId: only a local Windows game is supported")
         "\"wfm.exe\""
