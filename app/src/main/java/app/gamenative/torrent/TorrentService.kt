@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -65,6 +67,17 @@ class TorrentService : Service() {
     }
 
     private var restored = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    override fun onDestroy() {
+        networkCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
+            }
+        }
+        networkCallback = null
+        super.onDestroy()
+    }
 
     private suspend fun ensureEngine(): TorrentEngine {
         engine?.let { return it }
@@ -84,8 +97,22 @@ class TorrentService : Service() {
         if (!restored) {
             restored = true
             created.restore()
+            watchNetwork(created)
         }
         return created
+    }
+
+    private fun watchNetwork(engine: TorrentEngine) {
+        if (networkCallback != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch { runCatching { engine.onNetworkRestored() } }
+            }
+        }
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }
     }
 
     private fun startAsForeground() {

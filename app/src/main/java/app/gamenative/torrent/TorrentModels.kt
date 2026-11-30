@@ -50,6 +50,7 @@ interface TorrentSession {
     fun resume(infoHash: String)
     fun cancel(infoHash: String, deleteFiles: Boolean)
     fun applyIgnoredFiles(infoHash: String, ignored: Set<Int>, fileCount: Int)
+    fun onNetworkRestored() {}
 
     /** Metadados de um magnet, sem baixar o conteúdo. Nulo quando não há peers a tempo. */
     fun fetchMetadata(magnet: String, saveDir: File, timeoutMs: Long): List<TorrentFileEntry>? = null

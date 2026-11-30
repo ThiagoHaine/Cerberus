@@ -38,6 +38,15 @@ class TorrentEngine internal constructor(
         val hash = TorrentUri.infoHash(localUri)
         TorrentUri.requireSpace(totalBytes, availableBytes())
         dao.byHash(hash)?.toModel()?.let { existing ->
+            if (existing.state == TorrentState.DOWNLOADING || existing.state == TorrentState.QUEUED) {
+                val refreshed = existing.copy(
+                    uri = localUri,
+                    ignoredFiles = ignored.sorted().joinToString(","),
+                )
+                session.add(refreshed)
+                dao.upsert(TorrentJobEntity.from(refreshed))
+                return refreshed
+            }
             if (existing.state != TorrentState.CANCELLED && existing.state != TorrentState.FAILED) return existing
         }
         val (saveDir, resumePath) = directories(hash)
@@ -75,6 +84,8 @@ class TorrentEngine internal constructor(
 
     suspend fun cancel(id: Long, deleteFiles: Boolean = true): TorrentJob =
         transition(id, TorrentState.CANCELLED) { session.cancel(it.infoHash, deleteFiles) }
+
+    fun onNetworkRestored() = session.onNetworkRestored()
 
     /** Tira o torrent da sessão sem apagar o jogo e sem marcar o histórico como cancelado. */
     suspend fun stopSeeding(id: Long) {
@@ -134,7 +145,7 @@ class TorrentEngine internal constructor(
         uploadRate: Int,
         peers: Int,
     ) {
-        val current = dao.byHash(infoHash)?.toModel() ?: return
+        val current = dao.byHash(infoHash.lowercase())?.toModel() ?: return
         if (current.state == TorrentState.PAUSED || current.state == TorrentState.CANCELLED) return
         val completed = total > 0 && downloaded >= total
         dao.upsert(
@@ -153,14 +164,14 @@ class TorrentEngine internal constructor(
     }
 
     suspend fun onDiskFull(infoHash: String) {
-        val current = dao.byHash(infoHash)?.toModel() ?: return
-        session.pause(infoHash)
+        val current = dao.byHash(infoHash.lowercase())?.toModel() ?: return
+        session.pause(infoHash.lowercase())
         dao.upsert(TorrentJobEntity.from(current.copy(state = TorrentState.FAILED, error = "disk full")))
     }
 
     suspend fun restore() {
         session.start()
-        dao.active().map { it.toModel() }.filter { it.state != TorrentState.PAUSED }.forEach { job ->
+        dao.active().map { it.toModel() }.forEach { job ->
             val resume = File(job.resumePath)
             if (resume.exists() && resume.length() == 0L) {
                 dao.upsert(TorrentJobEntity.from(job.copy(state = TorrentState.FAILED, error = "resume unreadable")))

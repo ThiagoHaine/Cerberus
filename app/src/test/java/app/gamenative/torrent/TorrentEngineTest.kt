@@ -45,6 +45,18 @@ class TorrentEngineTest {
     }
 
     @Test
+    fun enqueueOfAnActiveJobAsksTheSessionToStartAgain() = runBlocking {
+        val session = RecordingSession()
+        val engine = engine(session, available = 500L * 1024L * 1024L)
+        val first = engine.enqueue(magnet, "Leaves")
+        val again = engine.enqueue(magnet, "Leaves", ignored = setOf(1))
+        assertEquals(first.id, again.id)
+        assertEquals(TorrentState.DOWNLOADING, again.state)
+        assertEquals(listOf("add", "add"), session.calls.map { it.first })
+        assertEquals("1", again.ignoredFiles)
+    }
+
+    @Test
     fun noSpaceAndBadUriDoNotCreateACompletedJob() = runBlocking {
         val engine = engine(RecordingSession(), available = 1024)
         val invalid = runCatching { engine.enqueue("https://example.test/game.exe", "nope") }
