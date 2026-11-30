@@ -61,12 +61,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import coil.request.ImageRequest
-import coil.size.Precision
-import coil.size.Scale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -551,8 +548,8 @@ fun CerberusCoverPoster(
             .distinct()
     }
     var index by remember(urls) { mutableIntStateOf(0) }
+    var failedUrl by remember(urls) { mutableStateOf<String?>(null) }
     val current = urls.getOrNull(index)
-    val context = LocalContext.current
 
     Box(
         modifier = modifier
@@ -564,14 +561,7 @@ fun CerberusCoverPoster(
             PosterPlaceholder(title)
         } else {
             CoilImage(
-                imageModel = {
-                    ImageRequest.Builder(context)
-                        .data(current)
-                        .size(600, 900)
-                        .scale(Scale.FILL)
-                        .precision(Precision.INEXACT)
-                        .build()
-                },
+                imageModel = { current },
                 imageOptions = ImageOptions(
                     contentScale = ContentScale.Crop,
                     contentDescription = title,
@@ -579,8 +569,11 @@ fun CerberusCoverPoster(
                 modifier = Modifier.fillMaxSize(),
                 loading = { PosterPlaceholder(title) },
                 failure = {
-                    if (index < urls.lastIndex) {
-                        LaunchedEffect(current) { index += 1 }
+                    LaunchedEffect(current) {
+                        if (current != null && failedUrl != current && index < urls.lastIndex) {
+                            failedUrl = current
+                            index += 1
+                        }
                     }
                     PosterPlaceholder(title)
                 },
@@ -665,17 +658,9 @@ fun CerberusHeroBanner(
             .clickable(onClick = onAction)
             .cerberusFocusRing(shape),
     ) {
-        val imageContext = LocalContext.current
         if (!bannerUrl.isNullOrBlank()) {
             CoilImage(
-                imageModel = {
-                    ImageRequest.Builder(imageContext)
-                        .data(bannerUrl)
-                        .size(1280, 720)
-                        .scale(Scale.FILL)
-                        .precision(Precision.INEXACT)
-                        .build()
-                },
+                imageModel = { bannerUrl },
                 imageOptions = ImageOptions(
                     contentScale = ContentScale.Crop,
                     contentDescription = title,

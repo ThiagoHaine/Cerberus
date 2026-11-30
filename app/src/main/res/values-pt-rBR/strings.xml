@@ -3420,6 +3420,7 @@
     <string name="catalogue_in_library">Na biblioteca</string>
     <string name="sources_title">Fontes de download</string>
     <string name="sources_name_hint">Nome da fonte</string>
+    <string name="sources_name_from_document">O nome vem do próprio arquivo.</string>
     <string name="sources_url_hint">URL do arquivo JSON</string>
     <string name="sources_document_hint">Cole o documento JSON</string>
     <string name="sources_add">Adicionar fonte</string>
@@ -3452,6 +3453,7 @@
     <string name="sources_state_cancelled">Atualização cancelada</string>
     <string name="sources_error_too_large">O arquivo passa do limite configurado. A versão anterior da fonte foi mantida.</string>
     <string name="sources_error_invalid">Este documento não é uma fonte utilizável. A versão anterior foi mantida.</string>
+    <string name="sources_error_no_torrents">A fonte foi lida, mas nenhum link é magnet ou arquivo .torrent. O Cerberus só baixa por BitTorrent. A versão anterior foi mantida.</string>
     <string name="sources_error_network">Não foi possível baixar a fonte. A versão anterior foi mantida.</string>
     <string name="sources_error_blocked">Esse endereço é local ou privado e foi bloqueado.</string>
     <string name="sources_error_interrupted">A atualização foi interrompida. A versão anterior foi mantida.</string>

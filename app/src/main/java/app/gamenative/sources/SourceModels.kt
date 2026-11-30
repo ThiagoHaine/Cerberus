@@ -57,6 +57,10 @@ data class SourceSyncProgress(
 
 sealed class SourceException(message: String, val code: String) : Exception(message) {
     class InvalidSchema(detail: String) : SourceException(detail, "INVALID")
+    class NoTorrents(val entries: Int) : SourceException(
+        "Source document has $entries entries and no magnet or torrent links",
+        "NO_TORRENTS",
+    )
     class TooLarge(val bytes: Long) : SourceException("Source document is $bytes bytes", "TOO_LARGE")
     class Network(cause: Throwable) : SourceException(cause.message ?: "Source download failed", "NETWORK") {
         init {

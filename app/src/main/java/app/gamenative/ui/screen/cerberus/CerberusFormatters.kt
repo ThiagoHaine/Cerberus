@@ -201,7 +201,7 @@ fun steamCoverExtras(identity: String?, vararg supplied: String?): List<String> 
     } else {
         emptyList()
     }
-    return (cdn + supplied.filterNotNull()).filter { it.isNotBlank() }.distinct()
+    return (supplied.filterNotNull() + cdn).filter { it.isNotBlank() }.distinct()
 }
 
 fun steamHeroBannerUrl(identity: String?, backgroundUrl: String?, headerUrl: String?): String? {

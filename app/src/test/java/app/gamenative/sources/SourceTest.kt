@@ -57,9 +57,9 @@ class SourceTest {
               {"title":"Copy","uris":["magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"]}
             ]}
         """.trimIndent()
-        assertTrue(runCatching { repository.replace(source.id, invalid) }.exceptionOrNull() is SourceException.InvalidSchema)
+        assertTrue(runCatching { repository.replace(source.id, invalid) }.exceptionOrNull() is SourceException.NoTorrents)
         assertEquals(3, repository.candidates(source.id).size)
-        assertEquals("INVALID", repository.sources().single().lastError)
+        assertEquals("NO_TORRENTS", repository.sources().single().lastError)
         repository.replace(source.id, duplicate)
         val afterDuplicate = repository.candidates(source.id)
         assertEquals(1, afterDuplicate.size)
@@ -211,6 +211,21 @@ class SourceTest {
         assertTrue(runCatching { SourceUrlPolicy.check("http://localhost/source.json") }.exceptionOrNull() is SourceException.Blocked)
         assertTrue(runCatching { SourceUrlPolicy.check("file:///tmp/source.json") }.exceptionOrNull() is SourceException.Blocked)
         SourceUrlPolicy.check("https://example.test/source.json") { listOf(public) }
+    }
+
+    @Test
+    fun aGameNameFindsTheSourceWithoutAnAppIdAndTheDocumentSuppliesTheName() = runBlocking {
+        val repository = repository()
+        val document = """
+            {"name":"FitGirl","downloads":[
+              {"title":"Stardew Valley v1.6","fileSize":"1 GB","uploadDate":"2026-01-01",
+               "uris":["magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"]}
+            ]}
+        """.trimIndent()
+        repository.add("", document = document)
+        assertEquals("FitGirl", repository.sources().single().name)
+        val options = repository.optionsFor("steam:413150", "Stardew Valley")
+        assertEquals("Stardew Valley v1.6", options.single().title)
     }
 
     @Test

@@ -725,27 +725,17 @@ private fun AddSourceDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(AddSourceMode.URL) }
-    var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var document by remember { mutableStateOf("") }
+    var pickedUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pickedLabel by remember { mutableStateOf<String?>(null) }
     var fileError by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         fileError = null
-        scope.launch {
-            val opened = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri) }
-            if (opened == null) {
-                fileError = context.getString(R.string.cerberus_source_file_empty)
-                return@launch
-            }
-            try {
-                onAddFile(name.ifBlank { "JSON" }, opened)
-            } catch (error: Exception) {
-                opened.close()
-                fileError = error.message
-            }
-        }
+        pickedUri = uri
+        pickedLabel = uri.lastPathSegment?.substringAfterLast('/') ?: "JSON"
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -802,15 +792,6 @@ private fun AddSourceDialog(
                     )
                 }
 
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.sources_name_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = fieldColors,
-                )
-
                 when (mode) {
                     AddSourceMode.URL -> {
                         OutlinedTextField(
@@ -824,10 +805,15 @@ private fun AddSourceDialog(
                     }
                     AddSourceMode.FILE -> {
                         CerberusTonalButton(
-                            text = stringResource(R.string.cerberus_pick_source_file),
+                            text = pickedLabel ?: stringResource(R.string.cerberus_pick_source_file),
                             icon = Icons.Rounded.UploadFile,
                             onClick = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = stringResource(R.string.sources_name_from_document),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CerberusTokens.textSecondary,
                         )
                     }
                     AddSourceMode.PASTE -> {
@@ -853,22 +839,37 @@ private fun AddSourceDialog(
             }
         },
         confirmButton = {
-            if (mode != AddSourceMode.FILE) {
-                CerberusPrimaryButton(
-                    text = stringResource(R.string.sources_add),
-                    enabled = name.isNotBlank() && (
-                        (mode == AddSourceMode.URL && url.isNotBlank()) ||
-                            (mode == AddSourceMode.PASTE && document.isNotBlank())
-                        ),
-                    onClick = {
-                        onAdd(
-                            name,
+            val ready = when (mode) {
+                AddSourceMode.URL -> url.isNotBlank()
+                AddSourceMode.PASTE -> document.isNotBlank()
+                AddSourceMode.FILE -> pickedUri != null
+            }
+            CerberusPrimaryButton(
+                text = stringResource(R.string.sources_add),
+                enabled = ready,
+                onClick = {
+                    when (mode) {
+                        AddSourceMode.FILE -> {
+                            val uri = pickedUri ?: return@CerberusPrimaryButton
+                            scope.launch {
+                                val opened = withContext(Dispatchers.IO) {
+                                    context.contentResolver.openInputStream(uri)
+                                }
+                                if (opened == null) {
+                                    fileError = context.getString(R.string.cerberus_source_file_empty)
+                                    return@launch
+                                }
+                                onAddFile("", opened)
+                            }
+                        }
+                        else -> onAdd(
+                            "",
                             if (mode == AddSourceMode.URL) url else null,
                             if (mode == AddSourceMode.PASTE) document else null,
                         )
-                    },
-                )
-            }
+                    }
+                },
+            )
         },
         dismissButton = {
             TextButton(

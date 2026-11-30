@@ -3676,6 +3676,7 @@
     <string name="catalogue_in_library">In library</string>
     <string name="sources_title">Download sources</string>
     <string name="sources_name_hint">Source name</string>
+    <string name="sources_name_from_document">The name is taken from the file.</string>
     <string name="sources_url_hint">JSON URL</string>
     <string name="sources_document_hint">Paste JSON document</string>
     <string name="sources_add">Add source</string>
@@ -3708,6 +3709,7 @@
     <string name="sources_state_cancelled">Update cancelled</string>
     <string name="sources_error_too_large">This file is larger than the configured limit. The previous index was kept.</string>
     <string name="sources_error_invalid">This document is not a usable source. The previous index was kept.</string>
+    <string name="sources_error_no_torrents">This source was read, but none of its links are magnets or .torrent files. Cerberus only downloads over BitTorrent. The previous index was kept.</string>
     <string name="sources_error_network">The source could not be downloaded. The previous index was kept.</string>
     <string name="sources_error_blocked">That address is local or private and was blocked.</string>
     <string name="sources_error_interrupted">The update was interrupted. The previous index was kept.</string>

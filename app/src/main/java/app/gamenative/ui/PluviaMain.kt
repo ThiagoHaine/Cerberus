@@ -794,9 +794,7 @@ fun PluviaMain(
             // Log.d("PluviaMain", "Screen changed to $currentScreen, resetting some values")
             // TODO: remove this if statement once XServerScreen orientation change bug is fixed
             if (state.currentScreen != PluviaScreen.XServer) {
-                // Hide or show status bar based on if in game or not
-                val shouldShowStatusBar = !PrefManager.hideStatusBarWhenNotInGame
-                PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(shouldShowStatusBar))
+                PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(true))
 
                 // reset system ui visibility based on user preference
                 // TODO: add option for user to set

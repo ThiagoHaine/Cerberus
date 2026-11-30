@@ -107,8 +107,8 @@ fun CerberusDownloadConfirmDialog(
                 is MetadataLoad.Ready -> CerberusPrimaryButton(
                     text = stringResource(R.string.download_confirm),
                     onClick = {
-                        val ignored = selected.orEmpty()
-                        onConfirm(ignored)
+                        val files = (analysis ?: load.analysis).files.map { it.index }
+                        onConfirm(app.gamenative.download.DownloadFileSelection.ignored(files, selected))
                     },
                 )
                 MetadataLoad.WaitingForPeers -> CerberusPrimaryButton(

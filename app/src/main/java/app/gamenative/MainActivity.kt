@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
 
     // Add a property to keep a reference to the orientation sensor listener
     private var orientationSensorListener: OrientationEventListener? = null
-    private var desiredSystemUiVisible: Boolean = false
+    private var desiredSystemUiVisible: Boolean = true
 
     // Cover-art image loader; held so we can drop its GPU-backed bitmap cache when
     // the library is backgrounded (e.g. while a game is running) to free memory.
@@ -443,10 +443,7 @@ class MainActivity : ComponentActivity() {
         PluviaApp.isActivityInForeground = true
 
         lifecycleScope.launch { app.gamenative.launch.LaunchReadiness.refresh() }
-        // Re-apply immersive mode to ensure fullscreen persists
-        if (!desiredSystemUiVisible) {
-            applyImmersiveMode()
-        }
+        applyImmersiveMode()
 
         // Resume game according to the active suspend policy.
         if (hasReadyGameLifecycleState("resume")) {
@@ -614,6 +611,15 @@ class MainActivity : ComponentActivity() {
      * Must be called in multiple lifecycle methods to ensure bars stay hidden.
      */
     private fun applyImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (desiredSystemUiVisible) {
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                } else {
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
         if (desiredSystemUiVisible) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 window.setDecorFitsSystemWindows(true)
@@ -658,8 +664,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Re-apply immersive mode when window gains focus to ensure bars stay hidden
-        if (hasFocus && !desiredSystemUiVisible) {
+        if (hasFocus) {
             applyImmersiveMode()
         }
     }

@@ -35,6 +35,7 @@ data class SourceCandidateEntity(
     val catalogueIdentity: String?,
     val ambiguous: Boolean,
     val revision: Long,
+    val titleFold: String = "",
 )
 
 /**
@@ -112,6 +113,23 @@ interface SourceDao {
     )
     suspend fun forIdentity(identity: String): List<SourceCandidateEntity>
 
+    @Query(
+        """
+        SELECT source_candidate.* FROM source_candidate
+        INNER JOIN download_source ON download_source.id = source_candidate.sourceId
+        WHERE download_source.enabled = 1
+        AND (
+            source_candidate.catalogueIdentity = :identity
+            OR (
+                :folded != '' AND length(:folded) >= 3
+                AND instr(source_candidate.titleFold, :folded) > 0
+            )
+        )
+        ORDER BY source_candidate.title COLLATE NOCASE
+        """,
+    )
+    suspend fun forGame(identity: String, folded: String): List<SourceCandidateEntity>
+
     @Query("DELETE FROM download_source WHERE id = :id")
     suspend fun deleteSource(id: Long)
 
@@ -161,9 +179,9 @@ interface SourceDao {
     @Query(
         """
         INSERT INTO source_candidate (
-            sourceId, title, fileSize, uploadDate, urisJson, catalogueIdentity, ambiguous, revision
+            sourceId, title, fileSize, uploadDate, urisJson, catalogueIdentity, ambiguous, revision, titleFold
         )
-        SELECT sourceId, title, fileSize, uploadDate, urisJson, catalogueIdentity, ambiguous, :revision
+        SELECT sourceId, title, fileSize, uploadDate, urisJson, catalogueIdentity, ambiguous, :revision, titleFold
         FROM source_import WHERE sourceId = :sourceId
         """,
     )
@@ -201,7 +219,7 @@ interface SourceDao {
         SourceImportEntity::class,
         SourceSelectionEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class SourceDatabase : RoomDatabase() {

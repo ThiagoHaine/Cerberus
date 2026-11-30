@@ -254,7 +254,7 @@ private fun HorizontalGameShelf(
                 CerberusPosterCard(
                     title = game.title,
                     primaryCoverUrl = steamPortraitCoverUrl(game.catalogueIdentity, game.coverUrl),
-                    fallbackCoverUrl = steamHeaderArtwork(game.catalogueIdentity) ?: game.coverUrl,
+                    fallbackCoverUrl = game.coverUrl ?: steamHeaderArtwork(game.catalogueIdentity),
                     extraCoverUrls = steamCoverExtras(game.catalogueIdentity, game.coverUrl),
                     subtitle = if (game.playTimeSeconds > 0L) formatPlayTime(game.playTimeSeconds) else null,
                     badge = if (notInstalled) null else status,

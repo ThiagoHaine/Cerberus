@@ -77,14 +77,14 @@ class SourceRepository internal constructor(
 
     suspend fun add(name: String, location: String? = null, document: String? = null): DownloadSource = withContext(Dispatchers.IO) {
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) throw SourceException.InvalidSchema("Source name is empty")
+        val label = trimmed.ifBlank { "Fonte" }
         val normalized = location?.trim()?.ifBlank { null }
         if (normalized != null) {
             findByLocation(normalized)?.let { return@withContext it }
         }
         val id = dao.insertSource(
             DownloadSourceEntity(
-                name = trimmed,
+                name = label,
                 location = normalized,
                 revision = 0,
                 updatedAt = clock(),
@@ -92,7 +92,7 @@ class SourceRepository internal constructor(
         )
         if (document != null) {
             document.byteInputStream(Charsets.UTF_8).use { stream ->
-                replaceStream(id, stream, renameFromDocument = false)
+                replaceStream(id, stream, renameFromDocument = true)
             }
         }
         requireNotNull(dao.source(id)).toModel()
@@ -100,16 +100,16 @@ class SourceRepository internal constructor(
 
     suspend fun addStream(name: String, location: String? = null, document: InputStream): DownloadSource = withContext(Dispatchers.IO) {
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) throw SourceException.InvalidSchema("Source name is empty")
+        val label = trimmed.ifBlank { "Fonte" }
         val id = dao.insertSource(
             DownloadSourceEntity(
-                name = trimmed,
+                name = label,
                 location = location?.trim()?.ifBlank { null },
                 revision = 0,
                 updatedAt = clock(),
             ),
         )
-        replaceStream(id, document, renameFromDocument = false)
+        replaceStream(id, document, renameFromDocument = true)
         requireNotNull(dao.source(id)).toModel()
     }
 
@@ -147,7 +147,7 @@ class SourceRepository internal constructor(
         }
         try {
             file.inputStream().use { stream ->
-                replaceStream(sourceId, stream, renameFromDocument = false, isCancelled = { flag.get() })
+                replaceStream(sourceId, stream, renameFromDocument = true, isCancelled = { flag.get() })
             }
         } finally {
             file.delete()
@@ -160,8 +160,8 @@ class SourceRepository internal constructor(
         dao.setEnabled(sourceId, enabled)
     }
 
-    suspend fun optionsFor(identity: String): List<SourceCandidate> =
-        dao.forIdentity(identity).map { it.toModel() }
+    suspend fun optionsFor(identity: String, title: String = ""): List<SourceCandidate> =
+        dao.forGame(identity, app.gamenative.catalogue.CatalogueText.fold(title)).map { it.toModel() }
 
     suspend fun replace(
         sourceId: Long,
@@ -236,7 +236,7 @@ class SourceRepository internal constructor(
                 )
                 if (batch.isNotEmpty()) flush(batch)
                 if (parsed.seen > 0 && parsed.accepted == 0) {
-                    throw SourceException.InvalidSchema("Source document has no usable downloads")
+                    throw SourceException.NoTorrents(parsed.seen)
                 }
                 dao.setSync(sourceId, DownloadSource.SYNC_INDEXING, null)
                 dao.dedupeImport(sourceId)
@@ -246,7 +246,7 @@ class SourceRepository internal constructor(
                 }
                 val count = dao.importCount(sourceId)
                 if (parsed.seen > 0 && count == 0) {
-                    throw SourceException.InvalidSchema("Source document has no usable downloads")
+                    throw SourceException.NoTorrents(parsed.seen)
                 }
                 val revision = current.revision + 1
                 database.withTransaction {
@@ -397,6 +397,13 @@ class SourceRepository internal constructor(
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE source_candidate ADD COLUMN titleFold TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE source_candidate SET titleFold = lower(title) WHERE titleFold = ''")
+            }
+        }
+
         private val OPEN_CALLBACK = object : RoomDatabase.Callback() {
             override fun onOpen(db: SupportSQLiteDatabase) {
                 db.execSQL("DELETE FROM source_import")
@@ -421,7 +428,7 @@ class SourceRepository internal constructor(
 
         private fun build(context: Context): SourceRepository {
             val database = Room.databaseBuilder(context, SourceDatabase::class.java, "cerberus-sources.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(OPEN_CALLBACK)
                 .build()
             val cacheDir = File(context.cacheDir, "cerberus-sources")

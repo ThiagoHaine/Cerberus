@@ -77,6 +77,7 @@ import app.gamenative.catalogue.CatalogueRepository
 import app.gamenative.library.LibraryGame
 import app.gamenative.library.LibraryRepository
 import app.gamenative.sources.SourceCandidate
+import app.gamenative.sources.SourceCandidatePicker
 import app.gamenative.sources.SourceRepository
 import app.gamenative.torrent.TorrentService
 import app.gamenative.ui.screen.cerberus.CerberusCoverPoster
@@ -159,11 +160,11 @@ fun CatalogueScreen(
             try {
                 val sheet = repository.details(game.appId)
                 selected = sheet
-                options = sources.optionsFor(sheet.identity)
+                options = sources.optionsFor(sheet.identity, sheet.name)
             } catch (error: CatalogueException) {
                 errorMessage = error.message
                 selected = game
-                options = runCatching { sources.optionsFor(game.identity) }.getOrDefault(emptyList())
+                options = runCatching { sources.optionsFor(game.identity, game.name) }.getOrDefault(emptyList())
             } finally {
                 loading = false
             }
@@ -178,7 +179,7 @@ fun CatalogueScreen(
             try {
                 val sheet = repository.details(appId)
                 selected = sheet
-                options = sources.optionsFor(sheet.identity)
+                options = sources.optionsFor(sheet.identity, sheet.name)
             } catch (error: CatalogueException) {
                 errorMessage = error.message
             } finally {
@@ -220,18 +221,21 @@ fun CatalogueScreen(
                 },
                 onPlay = { entry -> onPlayLibraryGame?.invoke(entry) },
                 onDownloadOption = { option ->
-                    pendingDownload = PendingDownload(
-                        title = option.title,
-                        uri = option.uris.first(),
-                        identity = option.catalogueIdentity ?: open.identity,
-                    )
+                    val uri = SourceCandidatePicker.downloadUri(option)
+                    if (uri == null) {
+                        noticeMessage = context.getString(R.string.download_protocol_blocked)
+                    } else {
+                        pendingDownload = PendingDownload(
+                            title = option.title,
+                            uri = uri,
+                            identity = option.catalogueIdentity ?: open.identity,
+                        )
+                    }
                 },
                 onManageSources = onManageSources,
                 onOpenRuntime = onOpenRuntime,
             )
-            return@CerberusTheme
-        }
-
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -303,9 +307,9 @@ fun CatalogueScreen(
                         val inLibrary = libraryGames.any { it.catalogueIdentity == game.identity }
                         CerberusPosterCard(
                             title = game.name,
-                            primaryCoverUrl = steamPortraitCoverUrl(game.identity, null),
-                            fallbackCoverUrl = steamHeaderArtwork(game.identity),
-                            extraCoverUrls = steamCoverExtras(game.identity, game.capsuleUrl, game.headerUrl),
+                            primaryCoverUrl = steamPortraitCoverUrl(game.identity, game.headerUrl),
+                            fallbackCoverUrl = game.headerUrl ?: steamHeaderArtwork(game.identity),
+                            extraCoverUrls = steamCoverExtras(game.identity, game.capsuleUrl, steamHeaderArtwork(game.identity)),
                             subtitle = if (inLibrary) stringResource(R.string.catalogue_in_library)
                             else game.genres.firstOrNull()?.let { localizedGenre(it) },
                             onClick = { openDetails(game) },
@@ -350,6 +354,7 @@ fun CatalogueScreen(
                     }
                 }
             }
+        }
         }
         pendingDownload?.let { pending ->
             CerberusDownloadConfirmDialog(
@@ -502,9 +507,9 @@ private fun CatalogueGameDetail(
                 ) {
                     CerberusCoverPoster(
                         title = game.name,
-                        primaryUrl = steamPortraitCoverUrl(game.identity, null),
-                        fallbackUrl = steamHeaderArtwork(game.identity),
-                        extraUrls = steamCoverExtras(game.identity, game.capsuleUrl, game.headerUrl),
+                        primaryUrl = steamPortraitCoverUrl(game.identity, game.headerUrl),
+                        fallbackUrl = game.headerUrl ?: steamHeaderArtwork(game.identity),
+                        extraUrls = steamCoverExtras(game.identity, game.capsuleUrl, steamHeaderArtwork(game.identity)),
                         cornerRadius = CerberusTokens.radiusMd,
                         modifier = Modifier.size(width = 108.dp, height = 162.dp),
                     )
@@ -566,7 +571,10 @@ private fun CatalogueGameDetail(
                             CerberusPrimaryButton(
                                 text = stringResource(R.string.catalogue_download),
                                 icon = Icons.Rounded.Download,
-                                onClick = { onDownloadOption(options.first()) },
+                                onClick = {
+                                    val chosen = SourceCandidatePicker.newest(options) ?: return@CerberusPrimaryButton
+                                    onDownloadOption(chosen)
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                         }

@@ -112,6 +112,7 @@ fun CerberusShell(
     }
     LaunchedEffect(showRuntime) {
         CerberusSessionSignals.setInGame(context, showRuntime)
+        PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(!showRuntime))
     }
 
     fun leaveRuntime() {
