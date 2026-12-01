@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -498,6 +500,9 @@ fun CatalogueScreen(
 
 private data class PendingDownload(val title: String, val uri: String, val identity: String?)
 
+/** Altura de uma linha de opção; max ~3,5 linhas (height auto até esse teto). */
+private val DownloadOptionRowHeight = 88.dp
+
 @Composable
 private fun ExploreSkeletonGrid(modifier: Modifier = Modifier) {
     LazyVerticalGrid(
@@ -844,47 +849,73 @@ private fun CatalogueGameDetail(
                         }
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm)) {
-                        options.forEach { option ->
-                            Surface(
-                                shape = RoundedCornerShape(CerberusTokens.radiusMd),
-                                color = CerberusTokens.bgSurface,
-                                border = BorderStroke(1.dp, CerberusTokens.borderSubtle),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(CerberusTokens.spaceMd),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    Surface(
+                        shape = RoundedCornerShape(CerberusTokens.radiusMd),
+                        color = CerberusTokens.bgSurface,
+                        border = BorderStroke(1.dp, CerberusTokens.borderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = DownloadOptionRowHeight * 3.5f),
+                        ) {
+                            itemsIndexed(options, key = { _, option -> option.id }) { index, option ->
+                                Column {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(DownloadOptionRowHeight)
+                                            .padding(horizontal = CerberusTokens.spaceMd),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
                                     ) {
-                                        Text(
-                                            text = option.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = CerberusTokens.textPrimary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val meta = listOfNotNull(option.fileSize, option.uploadDate)
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" · ")
-                                        if (meta.isNotBlank()) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            if (option.sourceName.isNotBlank()) {
+                                                Text(
+                                                    text = option.sourceName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = CerberusTokens.accentLight,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(CerberusTokens.radiusSm))
+                                                        .background(CerberusTokens.accentContainer)
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                                )
+                                            }
                                             Text(
-                                                text = meta,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = CerberusTokens.textSecondary,
+                                                text = option.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = CerberusTokens.textPrimary,
                                                 maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
+                                            val meta = listOfNotNull(option.fileSize, option.uploadDate)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · ")
+                                            if (meta.isNotBlank()) {
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = CerberusTokens.textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
+                                        CerberusTonalButton(
+                                            text = stringResource(R.string.catalogue_download),
+                                            icon = Icons.Rounded.Download,
+                                            onClick = { onDownloadOption(option) },
+                                        )
                                     }
-                                    CerberusTonalButton(
-                                        text = stringResource(R.string.catalogue_download),
-                                        icon = Icons.Rounded.Download,
-                                        onClick = { onDownloadOption(option) },
-                                    )
+                                    if (index < options.lastIndex) {
+                                        HorizontalDivider(color = CerberusTokens.borderSubtle)
+                                    }
                                 }
                             }
                         }

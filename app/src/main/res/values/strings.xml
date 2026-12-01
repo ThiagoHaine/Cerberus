@@ -3712,6 +3712,15 @@
     <string name="sources_error_invalid">This document is not a usable source. The previous index was kept.</string>
     <string name="sources_error_no_torrents">This source was read, but none of its links are magnets or .torrent files. Cerberus only downloads over BitTorrent. The previous index was kept.</string>
     <string name="sources_error_network">The source could not be downloaded. The previous index was kept.</string>
+    <string name="sources_error_forbidden">This source is protected and could not be downloaded automatically. The previous index was kept.</string>
+    <string name="sources_verify_in_browser">Verify in browser</string>
+    <string name="sources_challenge_title">Source verification</string>
+    <string name="sources_challenge_capturing">Reading source…</string>
+    <string name="sources_challenge_browser_body">This source is behind a browser check that the in-app WebView cannot complete. Open it in Chrome, save the JSON, then import the file here.</string>
+    <string name="sources_challenge_open_browser">Open in browser</string>
+    <string name="sources_challenge_import_file">Import downloaded JSON</string>
+    <string name="sources_challenge_open_failed">Could not open the browser.</string>
+    <string name="sources_challenge_failed">Could not read the source from the browser. Complete the check and wait, or close and try again.</string>
     <string name="sources_error_blocked">That address is local or private and was blocked.</string>
     <string name="sources_error_interrupted">The update was interrupted. The previous index was kept.</string>
     <string name="sources_error_generic">The source could not be updated. The previous index was kept.</string>

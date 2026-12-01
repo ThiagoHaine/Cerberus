@@ -253,6 +253,45 @@ class SourceTest {
     }
 
     @Test
+    fun http403MarksTheSourceAsForbiddenAndKeepsThePreviousIndex() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(MockResponse().setResponseCode(403).setBody("blocked"))
+        val cache = File.createTempFile("cerberus-cache-403", "").apply { delete(); mkdirs() }
+        val host = "${server.hostName}:${server.port}"
+        val repository = repository(
+            download = { url, observer ->
+                SourceDownloader.download(
+                    url = url,
+                    cacheDir = cache,
+                    client = OkHttpClient(),
+                    observer = observer,
+                    policy = { candidate ->
+                        if (!candidate.contains(host)) throw SourceException.Blocked(candidate)
+                    },
+                )
+            },
+        )
+        val source = repository.add(
+            "Protected",
+            location = server.url("/fitgirl.json").toString(),
+            document = fixture,
+        )
+        assertEquals(3, repository.candidates(source.id).size)
+        val failure = runCatching { repository.sync(source.id) }.exceptionOrNull()
+        assertTrue(failure is SourceException.Forbidden)
+        assertEquals("FORBIDDEN", repository.sources().single().lastError)
+        assertEquals(3, repository.candidates(source.id).size)
+        assertEquals(
+            ApplicationProvider.getApplicationContext<Context>()
+                .getString(app.gamenative.R.string.sources_error_forbidden),
+            sourceErrorText(ApplicationProvider.getApplicationContext(), "FORBIDDEN"),
+        )
+        cache.deleteRecursively()
+        server.shutdown()
+    }
+
+    @Test
     fun installLinksAcceptBothSchemesAndTheJsonArrayForm() {
         val encoded = URLEncoder.encode(
             "[\"https://example.test/a.json\",\"https://example.test/b.json\"]",

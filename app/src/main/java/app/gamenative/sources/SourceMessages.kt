@@ -9,6 +9,7 @@ fun sourceErrorText(context: Context, code: String?): String {
         "INVALID" -> R.string.sources_error_invalid
         "NO_TORRENTS" -> R.string.sources_error_no_torrents
         "NETWORK" -> R.string.sources_error_network
+        "FORBIDDEN" -> R.string.sources_error_forbidden
         "BLOCKED" -> R.string.sources_error_blocked
         "INTERRUPTED" -> R.string.sources_error_interrupted
         else -> R.string.sources_error_generic

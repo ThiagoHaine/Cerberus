@@ -35,6 +35,7 @@ data class SourceCandidate(
     val catalogueIdentity: String?,
     val ambiguous: Boolean,
     val revision: Long,
+    val sourceName: String = "",
 )
 
 data class SourceSelection(
@@ -67,6 +68,10 @@ sealed class SourceException(message: String, val code: String) : Exception(mess
             initCause(cause)
         }
     }
+    class Forbidden(val url: String) : SourceException(
+        "Source download was forbidden for $url",
+        "FORBIDDEN",
+    )
     class Blocked(val host: String) : SourceException("Blocked address $host", "BLOCKED")
     class Removed(val sourceId: Long) : SourceException("Source $sourceId was removed", "REMOVED")
     class NotFound(val sourceId: Long) : SourceException("Source $sourceId does not exist", "NOT_FOUND")

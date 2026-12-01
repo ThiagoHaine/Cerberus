@@ -69,7 +69,6 @@ import app.gamenative.sources.SourceException
 import app.gamenative.sources.SourceInstallLinks
 import app.gamenative.sources.SourceRepository
 import app.gamenative.sources.SourceSyncProgress
-import app.gamenative.sources.SourceUrlPolicy
 import app.gamenative.sources.sourceErrorText
 import app.gamenative.torrent.TorrentService
 import app.gamenative.ui.screen.cerberus.CerberusDownloadConfirmDialog
@@ -85,6 +84,7 @@ import app.gamenative.ui.screen.cerberus.CerberusTheme
 import app.gamenative.ui.screen.cerberus.CerberusTokens
 import app.gamenative.ui.screen.cerberus.CerberusTonalButton
 import app.gamenative.ui.screen.cerberus.cerberusFocusRing
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +111,7 @@ fun SourceScreen(onBack: () -> Unit) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var noticeMessage by remember { mutableStateOf<String?>(null) }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
+    var challengeSource by remember { mutableStateOf<DownloadSource?>(null) }
 
     suspend fun reloadSources() {
         sources = repository.sources()
@@ -124,7 +125,18 @@ fun SourceScreen(onBack: () -> Unit) {
         }
     }
 
+    /** Mesmo caminho do separador URL: grava a fonte e dispara o sync. */
+    suspend fun addUrlAndSync(rawUrl: String, preferredName: String = "") {
+        val url = rawUrl.trim()
+        require(url.isNotEmpty()) { "URL is blank" }
+        val host = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
+        val label = preferredName.trim().ifBlank { host }.ifBlank { "Fonte" }
+        val created = repository.add(name = label, location = url)
+        repository.startSync(created.id)
+    }
+
     var syncingIds by remember { mutableStateOf(emptySet<Long>()) }
+    var autoOpenedForbidden by remember { mutableStateOf(emptySet<Long>()) }
 
     LaunchedEffect(Unit) {
         runCatching { reloadSources() }.onFailure { errorMessage = sourceErrorText(context, "INVALID") }
@@ -132,11 +144,24 @@ fun SourceScreen(onBack: () -> Unit) {
 
     LaunchedEffect(progressMap.keys) {
         val finished = syncingIds - progressMap.keys
+        // Novo sync: permite reabrir o challenge se voltar a dar 403.
+        autoOpenedForbidden = autoOpenedForbidden - progressMap.keys
         syncingIds = progressMap.keys
         runCatching { reloadSources() }
         val activeId = activeSource?.id
         if (activeId != null && activeId in finished) {
             candidates = runCatching { repository.candidates(activeId) }.getOrDefault(candidates)
+        }
+        if (challengeSource == null) {
+            for (id in finished) {
+                if (id in autoOpenedForbidden) continue
+                val source = sources.firstOrNull { it.id == id } ?: continue
+                if (source.lastError == "FORBIDDEN" && !source.location.isNullOrBlank()) {
+                    autoOpenedForbidden = autoOpenedForbidden + id
+                    challengeSource = source
+                    break
+                }
+            }
         }
     }
 
@@ -321,13 +346,15 @@ fun SourceScreen(onBack: () -> Unit) {
                     scope.launch {
                         errorMessage = null
                         try {
-                            val created = repository.add(
-                                name = name,
-                                location = location?.trim()?.ifBlank { null },
-                                document = document?.trim()?.ifBlank { null },
-                            )
-                            if (document.isNullOrBlank() && !location.isNullOrBlank()) {
-                                repository.startSync(created.id)
+                            val pasted = document?.trim()?.ifBlank { null }
+                            val url = location?.trim()?.ifBlank { null }
+                            if (pasted != null) {
+                                repository.add(name = name, location = url, document = pasted)
+                            } else if (url != null) {
+                                addUrlAndSync(url, preferredName = name)
+                            } else {
+                                errorMessage = sourceErrorText(context, "INVALID")
+                                return@launch
                             }
                             reloadSources()
                             showAddDialog = false
@@ -403,22 +430,17 @@ fun SourceScreen(onBack: () -> Unit) {
                             SourceInstallLinks.clear()
                             scope.launch {
                                 errorMessage = null
-                                accepted.forEach { url ->
-                                    try {
-                                        SourceUrlPolicy.check(url)
-                                        val existing = repository.findByLocation(url)
-                                        if (existing != null) {
-                                            repository.startSync(existing.id)
-                                        } else {
-                                            val host = runCatching { java.net.URI(url).host }.getOrNull() ?: "Fonte"
-                                            val created = repository.add(host, location = url)
-                                            repository.startSync(created.id)
-                                        }
-                                    } catch (error: SourceException) {
-                                        errorMessage = sourceErrorText(context, error.code)
-                                    }
+                                try {
+                                    // Mesmo caminho do separador URL — sem check/sync à parte.
+                                    accepted.forEach { url -> addUrlAndSync(url) }
+                                    reloadSources()
+                                } catch (error: SourceException) {
+                                    errorMessage = sourceErrorText(context, error.code)
+                                    reloadSources()
+                                } catch (error: Exception) {
+                                    errorMessage = error.message
+                                    reloadSources()
                                 }
-                                reloadSources()
                             }
                         },
                     )
@@ -426,6 +448,41 @@ fun SourceScreen(onBack: () -> Unit) {
                 dismissButton = {
                     TextButton(onClick = { SourceInstallLinks.clear() }) {
                         Text(stringResource(R.string.cancel), color = CerberusTokens.textSecondary)
+                    }
+                },
+            )
+        }
+
+        val challenge = challengeSource
+        val challengeUrl = challenge?.location?.trim().orEmpty()
+        if (challenge != null && challengeUrl.isNotEmpty()) {
+            SourceChallengeWebViewDialog(
+                url = challengeUrl,
+                cacheDir = File(context.cacheDir, "source-challenge").also { it.mkdirs() },
+                onDismissRequest = { challengeSource = null },
+                onCaptured = { file ->
+                    val sourceId = challenge.id
+                    challengeSource = null
+                    scope.launch {
+                        errorMessage = null
+                        try {
+                            withContext(Dispatchers.IO) {
+                                file.inputStream().use { stream ->
+                                    repository.replace(
+                                        sourceId = sourceId,
+                                        document = stream,
+                                        renameFromDocument = true,
+                                    )
+                                }
+                            }
+                            reloadSources()
+                        } catch (error: SourceException) {
+                            errorMessage = sourceErrorText(context, error.code)
+                        } catch (error: Exception) {
+                            errorMessage = error.message
+                        } finally {
+                            file.delete()
+                        }
                     }
                 },
             )

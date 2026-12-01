@@ -3456,6 +3456,15 @@
     <string name="sources_error_invalid">Este documento não é uma fonte utilizável. A versão anterior foi mantida.</string>
     <string name="sources_error_no_torrents">A fonte foi lida, mas nenhum link é magnet ou arquivo .torrent. O Cerberus só baixa por BitTorrent. A versão anterior foi mantida.</string>
     <string name="sources_error_network">Não foi possível baixar a fonte. A versão anterior foi mantida.</string>
+    <string name="sources_error_forbidden">Esta fonte está protegida e não pôde ser baixada automaticamente. A versão anterior foi mantida.</string>
+    <string name="sources_verify_in_browser">Verificar no navegador</string>
+    <string name="sources_challenge_title">Verificação da fonte</string>
+    <string name="sources_challenge_capturing">Lendo a fonte…</string>
+    <string name="sources_challenge_browser_body">Esta fonte tem uma verificação de browser que o WebView do app não consegue completar. Abra no Chrome, guarde o JSON e importe o ficheiro aqui.</string>
+    <string name="sources_challenge_open_browser">Abrir no navegador</string>
+    <string name="sources_challenge_import_file">Importar JSON descarregado</string>
+    <string name="sources_challenge_open_failed">Não foi possível abrir o navegador.</string>
+    <string name="sources_challenge_failed">Não foi possível ler a fonte no navegador. Conclua a verificação e aguarde, ou feche e tente de novo.</string>
     <string name="sources_error_blocked">Esse endereço é local ou privado e foi bloqueado.</string>
     <string name="sources_error_interrupted">A atualização foi interrompida. A versão anterior foi mantida.</string>
     <string name="sources_error_generic">Não foi possível atualizar a fonte. A versão anterior foi mantida.</string>

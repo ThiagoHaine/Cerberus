@@ -163,8 +163,9 @@ class SourceRepository internal constructor(
 
     suspend fun optionsFor(identity: String, title: String = ""): List<SourceCandidate> {
         val folded = CatalogueText.fold(title)
+        val names = dao.sources().associate { it.id to it.name }
         return dao.forGame(identity, folded)
-            .map { it.toModel() }
+            .map { it.toModel(sourceName = names[it.sourceId].orEmpty()) }
             .filter { candidate ->
                 candidate.catalogueIdentity == identity ||
                     (
@@ -179,9 +180,10 @@ class SourceRepository internal constructor(
         document: String,
         catalogueNames: Map<String, String> = emptyMap(),
         isCancelled: () -> Boolean = { false },
+        renameFromDocument: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         document.byteInputStream(Charsets.UTF_8).use { stream ->
-            replaceStream(sourceId, stream, catalogueNames, false, isCancelled)
+            replaceStream(sourceId, stream, catalogueNames, renameFromDocument, isCancelled)
         }
     }
 
@@ -190,8 +192,9 @@ class SourceRepository internal constructor(
         document: InputStream,
         catalogueNames: Map<String, String> = emptyMap(),
         isCancelled: () -> Boolean = { false },
+        renameFromDocument: Boolean = false,
     ) = withContext(Dispatchers.IO) {
-        replaceStream(sourceId, document, catalogueNames, false, isCancelled)
+        replaceStream(sourceId, document, catalogueNames, renameFromDocument, isCancelled)
     }
 
     suspend fun indexedCount(sourceId: Long): Int = dao.candidateCount(sourceId)
@@ -320,13 +323,15 @@ class SourceRepository internal constructor(
 
     suspend fun sources(): List<DownloadSource> = dao.sources().map { it.toModel() }
 
-    suspend fun candidates(sourceId: Long): List<SourceCandidate> =
-        dao.candidates(sourceId).map { it.toModel() }
+    suspend fun candidates(sourceId: Long): List<SourceCandidate> {
+        val name = dao.source(sourceId)?.name.orEmpty()
+        return dao.candidates(sourceId).map { it.toModel(sourceName = name) }
+    }
 
     suspend fun select(candidateId: Long): SourceSelection {
         val candidate = dao.candidate(candidateId) ?: throw SourceException.NotFound(candidateId)
         val source = dao.source(candidate.sourceId) ?: throw SourceException.Removed(candidate.sourceId)
-        val uri = candidate.toModel().uris.first()
+        val uri = candidate.toModel(sourceName = source.name).uris.first()
         val selection = SourceSelectionEntity(
             candidateId = candidate.id,
             sourceId = source.id,
@@ -466,7 +471,7 @@ private fun DownloadSourceEntity.toModel() = DownloadSource(
     syncState = syncState,
 )
 
-private fun SourceCandidateEntity.toModel() = SourceCandidate(
+private fun SourceCandidateEntity.toModel(sourceName: String = "") = SourceCandidate(
     id = id,
     sourceId = sourceId,
     title = title,
@@ -476,6 +481,7 @@ private fun SourceCandidateEntity.toModel() = SourceCandidate(
     catalogueIdentity = catalogueIdentity,
     ambiguous = ambiguous,
     revision = revision,
+    sourceName = sourceName,
 )
 
 private fun SourceSelectionEntity.toModel() = SourceSelection(

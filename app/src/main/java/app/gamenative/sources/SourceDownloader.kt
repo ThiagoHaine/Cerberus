@@ -69,6 +69,7 @@ internal object SourceDownloader {
                         redirected = next.toString()
                         return@use
                     }
+                    if (response.code == 403) throw SourceException.Forbidden(current)
                     if (response.code !in 200..299) throw IOException("HTTP ${response.code}")
                     val contentType = response.body?.contentType()?.let { type ->
                         "${type.type}/${type.subtype}".lowercase()
