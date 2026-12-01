@@ -15,7 +15,13 @@ object GameFixesRegistry {
         CUSTOM_GAME_Fix_WowB_ARM64,
     ).associateBy { it.gameSource to it.gameId }
 
+    /** Applied to every custom game before launch (Android 39-bit VA compatibility). */
+    private val globalFixes: List<GameFix> = listOf(
+        HighVaMemoryBaseFix(),
+    )
+
     private var fixesProvider: () -> Map<Pair<GameSource, String>, GameFix> = { fixes }
+    private var globalFixesProvider: () -> List<GameFix> = { globalFixes }
 
     fun applyFor(context: Context, appId: String, container: Container) {
         val source = ContainerUtils.extractGameSourceFromContainerId(appId)
@@ -23,16 +29,26 @@ object GameFixesRegistry {
         val exe = CustomGameScanner.getLaunchExecutable(container)
         if (exe.isEmpty()) return
         val catalogId = exe.substringAfterLast('\\').substringAfterLast('/').lowercase()
-        Timber.i("GameFixesRegistry: Applying fixes for game: $source $catalogId if available")
-        val fix = fixesProvider()[source to catalogId] ?: return
         val path = CustomGameScanner.getFolderPathFromAppId(appId) ?: return
         if (path.isEmpty() || !File(path).exists()) return
         val letter = Container.drivesIterator(container.drives)
             .firstOrNull { it[1] == path }?.get(0) ?: GAME_DRIVE_LETTER
-        fix.apply(context, catalogId, path, "$letter:\\", container)
+        val windowsPath = "$letter:\\"
+        Timber.i("GameFixesRegistry: Applying global fixes for game: $source $catalogId")
+        for (fix in globalFixesProvider()) {
+            runCatching { fix.apply(context, catalogId, path, windowsPath, container) }
+                .onFailure { Timber.tag("GameFixes").w(it, "Global fix failed for %s", catalogId) }
+        }
+        val fix = fixesProvider()[source to catalogId] ?: return
+        Timber.i("GameFixesRegistry: Applying keyed fixes for game: $source $catalogId")
+        fix.apply(context, catalogId, path, windowsPath, container)
     }
 
     internal fun setFixesProviderForTests(provider: (() -> Map<Pair<GameSource, String>, GameFix>)?) {
         fixesProvider = provider ?: { fixes }
+    }
+
+    internal fun setGlobalFixesProviderForTests(provider: (() -> List<GameFix>)?) {
+        globalFixesProvider = provider ?: { globalFixes }
     }
 }

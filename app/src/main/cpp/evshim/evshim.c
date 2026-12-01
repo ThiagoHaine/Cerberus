@@ -83,14 +83,31 @@ static pthread_cond_t rumble_ka_cond;
 static pthread_mutex_t vjoy_close_mutex = PTHREAD_MUTEX_INITIALIZER;
 static size_t g_shm_map_size = 0;
 static int g_is_wine = 0;
+static char g_base_path_override[PATH_MAX];
 
 static void build_gamepad_dir(char *out, size_t size)
 {
-    const char *base = getenv("EVSHIM_BASE_PATH");
+    const char *base = NULL;
 
-    // fallback
+    // Prefer an explicit JNI override (Java process), then the Wine env var.
+    if (g_base_path_override[0]) {
+        base = g_base_path_override;
+    } else {
+        base = getenv("EVSHIM_BASE_PATH");
+    }
+
+    // Fallback for builds that forgot to export EVSHIM_BASE_PATH. Prefer the
+    // Cerberus package; keep GameNative as a secondary guess for upstream APKs.
     if (!base || !*base) {
-        base = "/data/data/app.gamenative/files";
+        if (access("/data/data/app.cerberus/files", F_OK) == 0) {
+            base = "/data/data/app.cerberus/files";
+        } else if (access("/data/user/0/app.cerberus/files", F_OK) == 0) {
+            base = "/data/user/0/app.cerberus/files";
+        } else if (access("/data/data/app.gamenative/files", F_OK) == 0) {
+            base = "/data/data/app.gamenative/files";
+        } else {
+            base = "/data/user/0/app.gamenative/files";
+        }
     }
 
     snprintf(out, size, "%s/gamepad_shm", base);
@@ -133,6 +150,10 @@ static void setup_shm(int players)
     }
 
     for (int i = 0; i < players; i++) {
+        if (shm[i]) {
+            continue;
+        }
+
         char path[PATH_MAX];
         snprintf(path, sizeof(path),
                  "%s/gamepad%s.mem",
@@ -142,11 +163,13 @@ static void setup_shm(int players)
         int fd = open(path, O_RDWR | O_CREAT, 0666);
         if (fd < 0) {
             LOGE("evshim: P%d open '%s' failed: %s\n", i, path, strerror(errno));
+            ALOGE("evshim: P%d open '%s' failed: %s", i, path, strerror(errno));
             continue;
         }
 
         if (ftruncate(fd, SHM_DATA_SIZE) < 0) {
             LOGE("evshim: P%d ftruncate failed: %s\n", i, strerror(errno));
+            ALOGE("evshim: P%d ftruncate failed: %s", i, strerror(errno));
             close(fd);
             continue;
         }
@@ -155,8 +178,8 @@ static void setup_shm(int players)
                       PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         struct stat st;
         fstat(fd, &st);
-        ALOGI("evshim: java P%d mmap'd inode=%lu dev=%lu addr=%p\n",
-             i, (unsigned long)st.st_ino,
+        ALOGI("evshim: P%d mmap'd path='%s' inode=%lu dev=%lu addr=%p\n",
+             i, path, (unsigned long)st.st_ino,
              (unsigned long)st.st_dev,
              (void *)shm[i]);
         LOGI("evshim: P%d mmap'd inode=%lu dev=%lu addr=%p\n",
@@ -167,6 +190,7 @@ static void setup_shm(int players)
 
         if (shm[i] == MAP_FAILED) {
             LOGE("evshim: P%d mmap failed: %s\n", i, strerror(errno));
+            ALOGE("evshim: P%d mmap failed: %s", i, strerror(errno));
             shm[i] = NULL;
             continue;
         }
@@ -502,10 +526,62 @@ static void initialize_all_pads(void)
     }
 }
 
+/*
+ * Called from WinHandler.start() with Context.getFilesDir() so the Java process
+ * maps the same gamepad_shm tree the MappedByteBuffer writes into. Needed because
+ * System.loadLibrary runs the constructor before EVSHIM_BASE_PATH exists in the
+ * Android process, and the prebuilt .so used to fall back to app.gamenative.
+ */
+JNIEXPORT jboolean JNICALL
+Java_com_winlator_winhandler_WinHandler_ensureGamepadShm(JNIEnv *env, jclass cls, jstring basePath)
+{
+    (void)cls;
+    if (basePath) {
+        const char *utf = (*env)->GetStringUTFChars(env, basePath, NULL);
+        if (utf) {
+            snprintf(g_base_path_override, sizeof(g_base_path_override), "%s", utf);
+            (*env)->ReleaseStringUTFChars(env, basePath, utf);
+        }
+    }
+
+    int need = 0;
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (!shm[i]) {
+            need = 1;
+            break;
+        }
+    }
+    if (!need) {
+        ALOGI("evshim: ensureGamepadShm already mapped");
+        return JNI_TRUE;
+    }
+
+    ALOGI("evshim: ensureGamepadShm mapping under '%s'",
+          g_base_path_override[0] ? g_base_path_override : "(fallback)");
+    setup_shm(MAX_GAMEPADS);
+
+    for (int i = 0; i < MAX_GAMEPADS; i++) {
+        if (!shm[i]) {
+            ALOGE("evshim: ensureGamepadShm failed for slot=%d", i);
+            return JNI_FALSE;
+        }
+    }
+    return JNI_TRUE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_winlator_winhandler_WinHandler_notifyStateChanged(JNIEnv *env, jclass cls, jint idx)
 {
-    if (idx < 0 || idx >= MAX_GAMEPADS || !shm[idx]) {
+    (void)env;
+    (void)cls;
+    if (idx < 0 || idx >= MAX_GAMEPADS) {
+        return;
+    }
+    if (!shm[idx]) {
+        // Late remap if load-time setup used the wrong package path.
+        setup_shm(MAX_GAMEPADS);
+    }
+    if (!shm[idx]) {
         ALOGE("evshim: notifyStateChanged missing shm for slot=%d", idx);
         return;
     }

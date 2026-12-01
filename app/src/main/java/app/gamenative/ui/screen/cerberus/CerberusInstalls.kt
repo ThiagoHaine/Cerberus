@@ -42,8 +42,16 @@ internal object CerberusInstalls {
         if (!playable(target)) return target
         GameInstaller.install(context, target)
         val item = CustomGameScanner.createLibraryItemFromFolder(target.absolutePath) ?: return target
+        val existed = ContainerUtils.hasContainer(context, item.appId)
         runCatching { ContainerUtils.getOrCreateContainer(context, item.appId) }
             .onFailure { Timber.tag("CerberusInstall").w(it, "Container was not created for %s", item.appId) }
+        if (!existed && ContainerUtils.hasContainer(context, item.appId)) {
+            val container = ContainerUtils.getContainer(context, item.appId)
+            if (!container.isLoadMods) {
+                container.setLoadMods(true)
+                container.saveData()
+            }
+        }
         pointContainerAt(context, item.appId, target)
         return target
     }

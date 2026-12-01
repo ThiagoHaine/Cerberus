@@ -7,6 +7,7 @@ import app.gamenative.install.InstallJournal
 import app.gamenative.install.InstallPhase
 import app.gamenative.install.InstallState
 import java.io.File
+import timber.log.Timber
 
 data class InstallationOptions(
     val consultAppInfo: Boolean = true,
@@ -47,8 +48,13 @@ class InstallationPipeline(private val appInfo: AppInfoSource) {
         } else {
             folder to emptyList()
         }
-        note(root, InstallPhase.APPLYING_PATCHES, "Applying authorized patches")
+        note(root, InstallPhase.APPLYING_PATCHES, "Applying companion overlays and authorized patches")
         if (options.autoPatches) {
+            runCatching {
+                GameCompanionOverlay.apply(folder, root, options.keepPatchBackups)
+            }.onFailure {
+                Timber.tag("CerberusInstall").w(it, "companion-overlay failed for %s", root.absolutePath)
+            }
             runCatching { GamePatchManager.applyAuthorized(root, options.keepPatchBackups) }
         }
         note(root, InstallPhase.RESOLVING_EXECUTABLE, "Choosing the executable")

@@ -31,8 +31,14 @@ public class WineRequestComponent extends EnvironmentComponent {
     private boolean openWithAndroidBrowser = false;
 
     public WineRequestComponent() {
-        this.openWithAndroidBrowser = PrefManager.getBoolean("open_web_links_externally", true);
-
+        // Prefer the Cerberus/GameNative preference store. The Winlator store was
+        // never written by Settings, so OPEN_URL always fell through to the old
+        // default (true) and games like Online-Fix kept launching Chrome.
+        try {
+            this.openWithAndroidBrowser = app.gamenative.PrefManager.INSTANCE.getOpenWebLinksExternally();
+        } catch (Throwable ignored) {
+            this.openWithAndroidBrowser = PrefManager.getBoolean("open_web_links_externally", false);
+        }
     }
 
     public void start() {
@@ -94,12 +100,17 @@ public class WineRequestComponent extends EnvironmentComponent {
             return;
         }
 
-        if (openWithAndroidBrowser) {
-            Log.d("WineRequestComponent", "Received request code OPEN_URL with url " + url.substring(0, Math.min(url.length(), 20)));
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
+        if (!openWithAndroidBrowser) {
+            Log.i(
+                "WineRequestComponent",
+                "Blocked Wine OPEN_URL (external browser disabled): " + url.substring(0, Math.min(url.length(), 80))
+            );
+            return;
         }
+        Log.d("WineRequestComponent", "Received request code OPEN_URL with url " + url.substring(0, Math.min(url.length(), 20)));
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
     }
 
     private static boolean isEpicAccountUrl(String url) {

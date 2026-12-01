@@ -696,7 +696,7 @@ object PrefManager {
 
     private val LOAD_MODS = booleanPreferencesKey("load_mods")
     var loadMods: Boolean
-        get() = getPref(LOAD_MODS, false)
+        get() = getPref(LOAD_MODS, true)
         set(value) {
             setPref(LOAD_MODS, value)
         }
@@ -1369,12 +1369,16 @@ object PrefManager {
             setPref(ACK_CHAT_PREVIEW, value)
         }
 
-    // Whether to open links internally with a webview or open externally with a user's browser.
+    // Whether Wine games may open http(s) links in the Android browser.
+    // Default off: Online-Fix and similar titles otherwise dump the user into Chrome mid-session.
     private val OPEN_WEB_LINKS_EXTERNALLY = booleanPreferencesKey("open_web_links_externally")
     var openWebLinksExternally: Boolean
-        get() = getPref(OPEN_WEB_LINKS_EXTERNALLY, true)
+        get() = getPref(OPEN_WEB_LINKS_EXTERNALLY, false)
         set(value) {
             setPref(OPEN_WEB_LINKS_EXTERNALLY, value)
+            runCatching {
+                com.winlator.PrefManager.putBoolean("open_web_links_externally", value)
+            }
         }
 
     // Whether to hide the Android status bar when not in a game (in game list, settings, etc.)

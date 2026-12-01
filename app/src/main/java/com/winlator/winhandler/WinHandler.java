@@ -269,6 +269,8 @@ public class WinHandler {
     }
 
     private static native void notifyStateChanged(int playerIndex);
+    /** Maps gamepad_shm under the given files dir when the load-time constructor missed it. */
+    private static native boolean ensureGamepadShm(String basePath);
     public static native int waitForRumble(int idx, int lastSeq);
     public static native void rumbleTeardown(int idx);
 
@@ -775,7 +777,9 @@ public class WinHandler {
                 boolean isXInput = this.receiveData.get() == 1;
                 boolean notify = this.receiveData.get() == 1;
                 final ControlsProfile profile = inputControlsView != null ? inputControlsView.getProfile() : null;
-                final boolean useVirtualGamepad = profile != null && profile.isVirtualGamepad();
+                // Only treat OSC as the live pad while the overlay is actually visible.
+                // A loaded virtual profile with OSC hidden must not block physical adoption.
+                final boolean useVirtualGamepad = isVirtualGamepadActive();
                 int processId = this.receiveData.getInt();
                 externalController = this.currentController;
                 // ExternalController.getController(0) means "the first game controller Android reports", so a
@@ -877,7 +881,7 @@ public class WinHandler {
             case RequestCodes.GET_GAMEPAD_STATE:
                 final int gamepadId = this.receiveData.getInt();
                 final ControlsProfile profile2 = inputControlsView != null ? inputControlsView.getProfile() : null;
-                final boolean useVirtualGamepad2 = profile2 != null && profile2.isVirtualGamepad();
+                final boolean useVirtualGamepad2 = isVirtualGamepadActive();
                 ExternalController externalController2 = this.currentController;
                 final boolean enabled3 = useVirtualGamepad2
                         || (externalController2 != null && externalController2.getDeviceId() == gamepadId);
@@ -929,8 +933,9 @@ public class WinHandler {
         try {
             this.localhost = InetAddress.getLocalHost();
             Context context = activity.getApplicationContext();
+            File filesDir = context.getFilesDir();
             File gamepadShmDir = new File(
-                    context.getFilesDir(),
+                    filesDir,
                     "gamepad_shm"
             );
 
@@ -954,6 +959,11 @@ public class WinHandler {
                 extraGamepadRafs[i].setLength(64);
                 extraGamepadBuffers[i] = extraGamepadRafs[i].getChannel().map(FileChannel.MapMode.READ_WRITE, 0, 64);
                 extraGamepadBuffers[i].order(ByteOrder.LITTLE_ENDIAN);
+            }
+
+            // Native futex side must share the same files dir as the MappedByteBuffers above.
+            if (!ensureGamepadShm(filesDir.getAbsolutePath())) {
+                Log.e("EVSHIM_HOST", "Native gamepad_shm map failed under " + filesDir.getAbsolutePath());
             }
         } catch (IOException e) {
             Log.e("EVSHIM_HOST", "FATAL: Failed to create memory-mapped file(s).", e);

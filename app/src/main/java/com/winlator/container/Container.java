@@ -195,7 +195,7 @@ public class Container {
 
     private boolean steamOfflineMode = false;
 
-    private boolean loadMods = false;
+    private boolean loadMods = true;
 
     private boolean epicOfflineMode = false;
 

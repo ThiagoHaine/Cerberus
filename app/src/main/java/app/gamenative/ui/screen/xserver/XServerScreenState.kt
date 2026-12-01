@@ -60,6 +60,9 @@ internal class XServerScreenState(container: Container, context: Context) {
     var debugGestureName by mutableStateOf("")
     var debugGestureKey by mutableIntStateOf(0)
     var keyboardRequestedFromOverlay by mutableStateOf(false)
+    /** True while the soft keyboard is open for typing into the Windows session. Blocks pointer
+     *  capture from stealing focus away from the IME input receiver. */
+    var imeTypingSession by mutableStateOf(false)
     var shouldForceResumeOnMenuClose by mutableStateOf(false)
     var showQuickMenu by mutableStateOf(false)
     var quickMenuToolsVisible by mutableStateOf(false)

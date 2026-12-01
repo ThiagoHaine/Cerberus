@@ -72,7 +72,16 @@ public abstract class AppUtils {
 
      public static void showKeyboard(Context activity) {
          final InputMethodManager imm = (InputMethodManager)activity.getSystemService(Context.INPUT_METHOD_SERVICE);
-         imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0);
+         View focus = null;
+         if (activity instanceof Activity) {
+             focus = ((Activity) activity).getCurrentFocus();
+         }
+         if (focus != null) {
+             imm.showSoftInput(focus, InputMethodManager.SHOW_FORCED);
+         } else {
+             // Deprecated, but still the only option when no focused text editor exists.
+             imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0);
+         }
      }
 
     /** Parses "WxH" to {w, h}, or null if unset or malformed. */

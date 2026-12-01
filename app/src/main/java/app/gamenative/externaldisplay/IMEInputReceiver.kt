@@ -1,7 +1,10 @@
 package app.gamenative.externaldisplay
 
+import android.app.Activity
 import android.content.Context
+import android.os.Build
 import android.view.KeyEvent
+import android.view.WindowInsets
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -13,8 +16,10 @@ import timber.log.Timber
 /**
  * Invisible view that receives IME (soft keyboard) input from Android system keyboard
  * and forwards it to XServer as keyboard events for the game.
- * 
- * This is needed when the system keyboard is pinned to the external display
+ *
+ * Used both for external-display IME routing and as the reliable text-editor anchor for
+ * showing the soft keyboard on the primary display (toggleSoftInput alone is unreliable
+ * on Android 11+ / handhelds that advertise a gamepad as a keyboard).
  */
 class IMEInputReceiver(
     context: Context,
@@ -52,13 +57,13 @@ class IMEInputReceiver(
 
         Timber.d("IMEInputReceiver: onCreateInputConnection called!")
         // Disable autocomplete/suggestions so each key commits immediately
-        outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT or 
-                             EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-                             EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or 
-                              EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-                              EditorInfo.IME_ACTION_NONE
-        
+        outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT or
+            EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+            EditorInfo.IME_ACTION_NONE
+
         return object : BaseInputConnection(this, false) {
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
                 Timber.d("IMEInputReceiver: commitText called with: '$text'")
@@ -199,14 +204,37 @@ class IMEInputReceiver(
         return KeyDispatch(keyCode = keyCode, requiresShift = requiresShift)
     }
 
+    private fun requestImeVisible(imm: InputMethodManager?) {
+        imm?.restartInput(this)
+        val shown = imm?.showSoftInput(this, InputMethodManager.SHOW_FORCED) == true
+        if (!shown) {
+            // Last-resort fallback for OEMs that ignore showSoftInput without a prior toggle.
+            @Suppress("DEPRECATION")
+            imm?.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowInsetsController?.show(WindowInsets.Type.ime())
+            (context as? Activity)?.window?.insetsController?.show(WindowInsets.Type.ime())
+        }
+        Timber.d("IMEInputReceiver: showSoftInput result=$shown")
+    }
+
     fun showKeyboard() {
         post {
             imeSessionActive = true
             isFocusable = true
             isFocusableInTouchMode = true
-            requestFocus()
+            if (!requestFocus()) {
+                Timber.w("IMEInputReceiver: requestFocus failed on first attempt")
+            }
             val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+            requestImeVisible(imm)
+            // Handhelds with a gamepad-as-keyboard often need a second attempt after focus settles.
+            postDelayed({
+                if (!imeSessionActive) return@postDelayed
+                if (!hasFocus()) requestFocus()
+                requestImeVisible(imm)
+            }, 120)
             Timber.d("IMEInputReceiver: Requested to show keyboard")
         }
     }
@@ -215,6 +243,10 @@ class IMEInputReceiver(
         post {
             val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.hideSoftInputFromWindow(windowToken, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                windowInsetsController?.hide(WindowInsets.Type.ime())
+                (context as? Activity)?.window?.insetsController?.hide(WindowInsets.Type.ime())
+            }
             clearFocus()
             imeSessionActive = false
             isFocusable = false

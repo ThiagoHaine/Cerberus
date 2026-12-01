@@ -64,4 +64,15 @@ class ModDllOverridesTest {
             assertNull(path, ModDllOverrides.resolveExecutable(path, drives))
         }
     }
+
+    @Test fun detectsOnlineFixOverrides() {
+        val dir = File(temp.root, "Valheim").apply { mkdirs() }
+        File(dir, "OnlineFix.ini").writeText("[Main]\nFakeAppId=480\n")
+        File(dir, "SteamOverlay64.dll").writeBytes(ByteArray(8))
+        File(dir, "OnlineFix64.dll").writeBytes(ByteArray(8))
+        File(dir, "winmm.dll").writeBytes(ByteArray(8))
+        assertTrue(OnlineFixSteamBootstrap.isOnlineFixGame(dir))
+        val detected = ModDllOverrides.detectOnlineFix(dir)
+        assertTrue(detected.containsAll(listOf("onlinefix64", "steamoverlay64", "winmm")))
+    }
 }

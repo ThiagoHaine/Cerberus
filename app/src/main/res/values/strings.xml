@@ -1655,7 +1655,7 @@
     <string name="settings_interface_network_connectivity_title">Launcher connectivity notification</string>
     <string name="settings_interface_network_connectivity_subtitle">Toggle connectivity notification in the main launcher when Steam disconnects or reconnects.</string>
     <string name="settings_interface_external_links_title">Open web links externally</string>
-    <string name="settings_interface_external_links_subtitle">Links open with your main web browser</string>
+    <string name="settings_interface_external_links_subtitle">When off, games cannot open Chrome or other browsers (recommended). When on, Wine http(s) links leave the app.</string>
     <string name="settings_interface_hide_statusbar_title">Hide status bar when not in game</string>
     <string name="settings_interface_hide_statusbar_subtitle">Hide Android status bar in game list, settings, etc. App will restart when changed.</string>
     <string name="settings_interface_swap_face_buttons_title">Swap face buttons</string>
@@ -3759,7 +3759,7 @@
     <string name="install_auto_normalize">Normalize the install folder</string>
     <string name="install_auto_normalize_subtitle">Finds the game when it was extracted inside another directory.</string>
     <string name="install_auto_patches">Apply authorized patches</string>
-    <string name="install_auto_patches_subtitle">Only manifests you place in the install folder are applied.</string>
+    <string name="install_auto_patches_subtitle">Applies sibling patch folders/files next to the game and any manifests you place in the install folder.</string>
     <string name="install_keep_backups">Keep backups of patched files</string>
     <string name="install_keep_backups_subtitle">Originals are restored if a patch fails.</string>
     <string name="cerberus_title">Cerberus</string>

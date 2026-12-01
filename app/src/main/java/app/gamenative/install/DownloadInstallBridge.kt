@@ -25,6 +25,8 @@ data class InstallPlan(
 object DownloadInstallBridge {
     const val STATE_FILE = ".cerberus-install.txt"
     const val PASSWORD_REQUIRED = "The archive is password protected"
+    /** First silent try for encrypted Online-Fix (and similar) archives before prompting. */
+    const val DEFAULT_ARCHIVE_PASSWORD = "online-fix.me"
     private const val STAGING = ".cerberus-staging"
 
     fun plan(download: File, destination: File, availableBytes: Long): InstallPlan {
@@ -74,7 +76,20 @@ object DownloadInstallBridge {
                 }
                 finish(plan.destination, GameInstaller.inspect(plan.destination))
             }
-            PayloadKind.ARCHIVE -> extractStaged(plan, cancelled, removeArchives, password, onProgress)
+            PayloadKind.ARCHIVE -> {
+                val first = extractStaged(plan, cancelled, removeArchives, password, onProgress)
+                if (
+                    first.message == PASSWORD_REQUIRED &&
+                    password.isNullOrBlank()
+                ) {
+                    Timber.tag("CerberusInstall").i(
+                        "retrying encrypted archive with default password",
+                    )
+                    extractStaged(plan, cancelled, removeArchives, DEFAULT_ARCHIVE_PASSWORD, onProgress)
+                } else {
+                    first
+                }
+            }
         }
     }
 

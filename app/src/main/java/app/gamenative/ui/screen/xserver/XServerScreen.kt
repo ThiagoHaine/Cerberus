@@ -241,7 +241,9 @@ import com.winlator.xenvironment.components.VirGLRendererComponent
 import com.winlator.xenvironment.components.VortekRendererComponent
 import com.winlator.xenvironment.components.WineRequestComponent
 import com.winlator.xenvironment.components.XServerComponent
+import com.winlator.xserver.Cursor
 import com.winlator.xserver.Keyboard
+import com.winlator.xserver.Pointer
 import com.winlator.xserver.Property
 import com.winlator.xserver.ScreenInfo
 import com.winlator.xserver.ShmFramePacer
@@ -1129,19 +1131,28 @@ fun XServerScreen(
     }
 
     val tryCapturePointer: () -> Boolean = {
-        if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
-            !container.isTouchscreenMode) {
-            PluviaApp.touchpadView?.postDelayed({
-                val view = PluviaApp.touchpadView
-                if (view != null) {
-                    view.requestFocus()
-                    view.requestPointerCapture()
-                }
-            }, 100)
-            true
-        } else {
-            false
+        // Never steal focus from the soft-keyboard receiver while the user is typing.
+        when {
+            ui.imeTypingSession -> false
+            !ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
+                !container.isTouchscreenMode -> {
+                PluviaApp.touchpadView?.postDelayed({
+                    if (ui.imeTypingSession) return@postDelayed
+                    val view = PluviaApp.touchpadView
+                    if (view != null) {
+                        view.requestFocus()
+                        view.requestPointerCapture()
+                    }
+                }, 100)
+                true
+            }
+            else -> false
         }
+    }
+
+    val endImeTypingSession: () -> Unit = {
+        ui.imeTypingSession = false
+        ui.imeInputReceiver?.hideKeyboard()
     }
 
     fun scanForExternalDevices() {
@@ -1249,8 +1260,8 @@ fun XServerScreen(
     }
 
     val dismissOverlayMenu: () -> Unit = {
-        if (!ui.keyboardRequestedFromOverlay) {
-            ui.imeInputReceiver?.hideKeyboard()
+        if (!ui.keyboardRequestedFromOverlay && !ui.imeTypingSession) {
+            endImeTypingSession()
         }
         ui.shouldForceResumeOnMenuClose = ui.keyboardRequestedFromOverlay && manualResumeMode && !ui.keepPausedForEditor
         ui.keyboardRequestedFromOverlay = false
@@ -1278,26 +1289,31 @@ fun XServerScreen(
         }
     }
 
-    // Shows the soft keyboard, anchored to [anchor]. Handles the Android 12+
-    // post-delay quirk and routes input to the external display IME when needed.
-    val showSoftKeyboard: (View, String) -> Unit = { anchor, analyticsEvent ->
+    // Shows the soft keyboard via IMEInputReceiver (a real text-editor view).
+    // toggleSoftInput alone fails on many handhelds — especially when a gamepad
+    // advertises SOURCE_KEYBOARD — so the receiver is used on every display.
+    val showSoftKeyboard: (View, String) -> Unit = { anchor, _ ->
+        ui.imeTypingSession = true
+        PluviaApp.touchpadView?.releasePointerCapture()
         anchor.post {
-            if (anchor.windowToken != null) {
-                val show = {
-                    val isExternalDisplaySession =
-                        (anchor.display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
-
-                    if (isExternalDisplaySession) {
-                        ui.imeInputReceiver?.showKeyboard() ?: imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-                    } else {
-                        imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-                    }
-                }
-                if (Build.VERSION.SDK_INT > 29) {
-                    anchor.postDelayed({ show() }, 500)  // Pixel/Android-12+ quirk
+            if (anchor.windowToken == null) return@post
+            val show = {
+                // Re-assert: menu dismiss / motion can race and re-capture the pointer.
+                PluviaApp.touchpadView?.releasePointerCapture()
+                val receiver = ui.imeInputReceiver
+                if (receiver != null) {
+                    receiver.showKeyboard()
                 } else {
-                    show()
+                    @Suppress("DEPRECATION")
+                    imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
                 }
+            }
+            // Short settle after releasing pointer capture; 500ms was only needed for the
+            // old toggleSoftInput path and made the Quick Menu action feel broken.
+            if (Build.VERSION.SDK_INT > 29) {
+                anchor.postDelayed({ show() }, 150)
+            } else {
+                show()
             }
         }
     }
@@ -1563,8 +1579,8 @@ fun XServerScreen(
         val imeVisible = ViewCompat.getRootWindowInsets(view)
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
-        if (imeVisible) {
-            ui.imeInputReceiver?.hideKeyboard()
+        if (imeVisible || ui.imeTypingSession) {
+            endImeTypingSession()
             view.post {
                 if (Build.VERSION.SDK_INT >= 30) {
                     view.windowInsetsController?.hide(WindowInsets.Type.ime())
@@ -2199,23 +2215,19 @@ fun XServerScreen(
                 PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
                 PluviaApp.touchpadView?.setMoveCursorToTouchpoint(PrefManager.getBoolean("move_cursor_to_touchpoint", false))
 
-                // Wire keyboard toggle callback for gesture "Show Keyboard" action.
-                // Mirrors the QuickMenuAction.KEYBOARD external-display routing
-                // (uses imeInputReceiver on external displays) but skips the
-                // 500ms post-delay used by the menu path — a gesture is already
-                // a direct touch interaction and should respond immediately.
+                // Gesture "Show Keyboard" — same IMEInputReceiver path as Quick Menu.
                 PluviaApp.touchpadView?.setShowKeyboardCallback {
                     val anchor = PluviaApp.touchpadView ?: return@setShowKeyboardCallback
+                    ui.imeTypingSession = true
+                    PluviaApp.touchpadView?.releasePointerCapture()
                     anchor.post {
                         if (anchor.windowToken == null) return@post
-                        val isExternalDisplaySession =
-                            (anchor.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY
-                        if (isExternalDisplaySession) {
-                            ui.imeInputReceiver?.showKeyboard()
-                                ?: imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-                        } else {
-                            imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-                        }
+                        PluviaApp.touchpadView?.releasePointerCapture()
+                        ui.imeInputReceiver?.showKeyboard()
+                            ?: run {
+                                @Suppress("DEPRECATION")
+                                imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                            }
                     }
                 }
 
@@ -2262,6 +2274,52 @@ fun XServerScreen(
                 }
                 frameLayout.addView(imeReceiver)
                 ui.imeInputReceiver = imeReceiver
+
+                // Best-effort auto IME after left click:
+                // 1) Tall/narrow (I-beam / xterm) cursor — classic Win32/X11 text fields
+                // 2) Else any visible X cursor while mouse input is enabled — covers Unity
+                //    (Raft etc.) which keep an arrow cursor over text boxes
+                // Quick Menu / gesture / SHOW_KEYBOARD remain the reliable fallback.
+                val autoKeyboardGate = longArrayOf(0L)
+                getxServer().pointer.addOnPointerMotionListener(object : Pointer.OnPointerMotionListener {
+                    override fun onPointerButtonRelease(button: Pointer.Button) {
+                        if (button != Pointer.Button.BUTTON_LEFT) return
+                        val xServerRef = getxServer()
+                        frameLayout.postDelayed({
+                            if (ui.showQuickMenu || ui.isEditMode || ui.showElementEditor ||
+                                ui.keepPausedForEditor || ui.imeTypingSession
+                            ) {
+                                return@postDelayed
+                            }
+                            val cursor = xServerRef.inputDeviceManager.pointWindow
+                                ?.attributes
+                                ?.cursor
+                            val textCursor = looksLikeTextInputCursor(cursor)
+                            val menuCursor = cursor != null && cursor.isVisible &&
+                                !container.isDisableMouseInput
+                            if (!textCursor && !menuCursor) return@postDelayed
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - autoKeyboardGate[0] < 1500L) return@postDelayed
+                            autoKeyboardGate[0] = now
+                            Timber.d(
+                                "Auto-showing soft keyboard after click (textCursor=%s menuCursor=%s)",
+                                textCursor,
+                                menuCursor,
+                            )
+                            ui.imeTypingSession = true
+                            PluviaApp.touchpadView?.releasePointerCapture()
+                            ui.imeInputReceiver?.showKeyboard()
+                        }, 180)
+                    }
+                })
+
+                // Clear the typing session when the user dismisses the IME (swipe / system back).
+                AppUtils.observeSoftKeyboardVisibility(frameLayout) { visible ->
+                    if (!visible && ui.imeTypingSession) {
+                        ui.imeTypingSession = false
+                        Timber.d("IME hidden — ending typing session")
+                    }
+                }
 
                 getxServer().winHandler = WinHandler(getxServer(), this)
                 ui.win32AppWorkarounds = Win32AppWorkarounds(getxServer())
@@ -4145,6 +4203,18 @@ private fun describeControllerSources(device: InputDevice): String {
 }
 
 /**
+ * Heuristic for Wine/X11 text-entry cursors (I-beam / xterm): tall and narrow.
+ * Many games use a fixed 32×32 RGBA cursor for everything — those won't match.
+ */
+private fun looksLikeTextInputCursor(cursor: Cursor?): Boolean {
+    if (cursor == null || !cursor.isVisible) return false
+    val w = cursor.cursorImage.width.toInt()
+    val h = cursor.cursorImage.height.toInt()
+    if (w <= 0 || h <= 0) return false
+    return h >= w * 2 && w <= 24
+}
+
+/**
  * Shows or hides the onscreen controls
  */
 fun showInputControls(context: Context, show: Boolean) {
@@ -4599,6 +4669,11 @@ private fun setupXEnvironment(
         if (!container.isLaunchRealSteam && !container.isLaunchBionicSteam) envVars.put("PROTON_DISABLE_LSTEAMCLIENT", "1")
 
         envVars.putAll(container.envVars)
+        // Keep container WINEDEBUG if set; otherwise leave PrefManager/default.
+        // Portal Knights memory-debug: force +virtual when container asks for it after putAll.
+        if (container.getExtra("forceWineVirtualDebug", "") == "1") {
+            envVars.put("WINEDEBUG", "+virtual,+seh,+loaddll")
+        }
         if (container.isLoadMods && !bootToContainer && !testGraphics) ModDllOverrides.apply(container, envVars)
         immersiveHooks?.windowsVr?.afterContainerEnvironmentMerged(envVars, container)
         envVars.remove("DXVK_FRAME_RATE")
@@ -5520,6 +5595,8 @@ private suspend fun setupWineSystemFiles(
     if (container.isLaunchRealSteam || container.isLaunchBionicSteam) {
         extractSteamFiles(context, container, onExtractFileListener)
     }
+    // Online-Fix loaders need GameOverlayRenderer64.dll under the Wine Steam tree.
+    app.gamenative.utils.OnlineFixSteamBootstrap.ensure(context, container)
 
     // If bionic mode is off, scrub any bionic-installed files from a previous
     // enable. The Wine-side lsteamclient.dll comes from Proton's own tree in
@@ -6386,6 +6463,37 @@ private fun extractSteamFiles(
     container: Container,
     onExtractFileListener: OnExtractFileListener?,
 ) {
+    val imageFs = ImageFs.find(context)
+    val steamDir = File(
+        imageFs.rootDir,
+        ImageFs.WINEPREFIX + "/drive_c/Program Files (x86)/Steam",
+    )
+    val steamhostArchive = File(imageFs.filesDir, app.gamenative.ui.REAL_STEAM_CLIENT_ARCHIVE)
+    val headlessMarker = File(steamDir, ".gamenative_headless")
+    if (container.isLaunchHeadlessSteam && steamhostArchive.isFile) {
+        if (headlessMarker.takeIf { it.isFile }?.readText() == steamhostArchive.name) return
+        steamDir.mkdirs()
+        Timber.i("Extracting ${steamhostArchive.name} (headless Steam host)")
+        TarCompressorUtils.extract(
+            TarCompressorUtils.Type.ZSTD,
+            steamhostArchive,
+            imageFs.rootDir,
+            onExtractFileListener,
+        )
+        headlessMarker.writeText(steamhostArchive.name)
+        return
+    }
+    val emulator = File(imageFs.filesDir, app.gamenative.ui.STEAM_EMULATOR_ARCHIVE)
+    val overlay = File(steamDir, "GameOverlayRenderer64.dll")
+    if (emulator.isFile && (!overlay.isFile || overlay.length() < 100_000L)) {
+        Timber.i("Extracting ${emulator.name} (Steam overlay client for Online-Fix / DRM)")
+        TarCompressorUtils.extract(
+            TarCompressorUtils.Type.ZSTD,
+            emulator,
+            imageFs.rootDir,
+            onExtractFileListener,
+        )
+    }
 }
 
 

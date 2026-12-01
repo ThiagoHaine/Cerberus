@@ -443,6 +443,9 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         envVars.put("LD_PRELOAD", ld_preload);
         envVars.put("EVSHIM_WINE", 1);
         envVars.put("EVSHIM_SHM_NAME", "controller-shm0");
+        // Must match WinHandler's getFilesDir()/gamepad_shm. Without this, libevshim falls
+        // back to the upstream GameNative package path and never sees stick/button state.
+        envVars.put("EVSHIM_BASE_PATH", context.getFilesDir().getAbsolutePath());
         envVars.put("SDL_LINUX_JOYSTICK_CLASSIC", "1");
 
         if (fastExternalLoadingActive()) {

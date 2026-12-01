@@ -8,6 +8,16 @@ import timber.log.Timber
 
 object ModDllOverrides {
     private val proxies = listOf("dinput8", "winhttp", "version", "winmm", "dsound", "dwmapi", "dwrite")
+    private val onlineFix = listOf(
+        "onlinefix64",
+        "steamoverlay64",
+        "winmm",
+        "dnet",
+        "steam_api64",
+        "steam_api",
+        "winhttp",
+        "custom",
+    )
 
     fun apply(container: Container, envVars: EnvVars) {
         try {
@@ -15,7 +25,8 @@ object ModDllOverrides {
             val driveC = File(container.rootDir, ".wine/drive_c")
             val dir = resolveExecutable(container.executablePath, drives, driveC)?.parentFile ?: return
             val current = envVars.get("WINEDLLOVERRIDES")
-            val added = missing(current, detect(dir))
+            val detected = detect(dir) + detectOnlineFix(dir)
+            val added = missing(current, detected)
             if (added.isEmpty()) return
             envVars.put("WINEDLLOVERRIDES", merge(current, added))
             Timber.tag("ModDllOverrides").i("Added %s for %s", added.joinToString { "$it=n,b" }, dir.path)
@@ -40,6 +51,17 @@ object ModDllOverrides {
     fun detect(dir: File): List<String> {
         val names = dir.list()?.map { it.lowercase(Locale.ROOT) }?.toSet() ?: return emptyList()
         return proxies.filter { "$it.dll" in names }
+    }
+
+    fun detectOnlineFix(dir: File): List<String> {
+        if (!OnlineFixSteamBootstrap.isOnlineFixGame(dir)) return emptyList()
+        val names = dir.list()?.map { it.lowercase(Locale.ROOT) }?.toSet().orEmpty()
+        return onlineFix.filter { name ->
+            when (name) {
+                "onlinefix64", "steamoverlay64", "winmm" -> true
+                else -> "$name.dll" in names
+            }
+        }.distinct()
     }
 
     fun missing(value: String, detected: List<String>): List<String> {
