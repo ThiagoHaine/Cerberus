@@ -13,7 +13,6 @@ import com.winlator.container.ContainerManager
 import com.winlator.core.FileUtils
 import com.winlator.core.envvars.EnvVars
 import com.winlator.renderer.VulkanRenderer
-import com.winlator.renderer.lsfg.LosslessScaling
 import java.lang.ref.WeakReference
 import java.io.File
 import java.util.Locale
@@ -21,23 +20,11 @@ import timber.log.Timber
 import kotlin.jvm.JvmStatic
 
 /**
- * Manages the lsfg-vk Vulkan implicit layer for frame generation.
+ * Manages frame generation for Cerberus.
  *
- * The layer works by intercepting vkQueuePresentKHR inside the container's
- * Vulkan driver and running Lossless Scaling frame generation (LSFG_3_1 /
- * LSFG_3_1P) transparently. No overlay, no MediaProjection — it hooks the
- * real swapchain presentation path.
- *
- * Flow:
- * 1. At launch time: install the layer .so + manifest into the container's
- *    filesystem where the Vulkan loader discovers implicit layers.
- * 2. Copy Lossless.dll from the Steam install dir (app 993090) into the
- *    container's ~/.local/share/lsfg-vk/ directory.
- * 3. Write conf.toml with the DLL path, multiplier, flow scale, and
- *    performance mode. Set env vars so the layer finds its config.
- * 4. At runtime: the Vulkan loader loads the layer, which hooks
- *    vkCreateSwapchainKHR / vkQueuePresentKHR and runs framegen on the
- *    game's actual swapchain images.
+ * Product path: BloodFrame + MAKO-FG (bundled model, no Lossless.dll / Steam).
+ * Runs in the host [VulkanRenderer] native backend. The legacy lsfg-vk Vulkan
+ * layer and Steam Lossless Scaling download path are not used in Cerberus.
  */
 object LsfgVkManager {
     private const val TAG = "LsfgVkManager"
@@ -111,12 +98,21 @@ object LsfgVkManager {
     fun isSupported(container: Container): Boolean =
         container.containerVariant.equals(Container.BIONIC, ignoreCase = true)
 
-    /** Whether LSFG is armed (enabled + Lossless.dll available in Steam dir) for this container. The DLL is copied into the container at launch time by ensureRuntimeInstalled(). */
+    /** Whether frame generation is armed (enabled + bundled MAKO model available). */
     @JvmStatic
     fun isArmed(container: Container): Boolean =
         isSupported(container) &&
             parseBool(container.getExtra(EXTRA_ARMED, "false")) &&
-            isDllAvailable()
+            (isMakoModelAvailable(appContext) || hasBundledMakoAssets(appContext))
+
+    private fun hasBundledMakoAssets(context: Context?): Boolean {
+        val ctx = context ?: return true // optimistic until Context is bound; launch extracts assets
+        return try {
+            ctx.assets.open("$MAKO_ASSET_PREFIX/$MAKO_MODEL_SUBDIR/weights.bin").use { true }
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     fun layerDir(context: Context, version: String): File = File(File(context.filesDir, LAYERS_DIR), version)
 
@@ -137,13 +133,70 @@ object LsfgVkManager {
         return version to dir
     }
 
-    /** Whether Lossless Scaling is installed (Lossless.dll exists in Steam dir). */
+    /** Whether Lossless Scaling is installed (legacy; always false in Cerberus). */
     @JvmStatic
-    fun isDllAvailable(): Boolean = findSteamDll() != null
+    fun isDllAvailable(): Boolean = false
 
     /** Whether the user owns Lossless Scaling in their Steam library. */
     @JvmStatic
     fun ownsLosslessScaling(): Boolean = false
+
+    private const val MAKO_ASSET_PREFIX = "mako-fg"
+    private const val MAKO_MODEL_SUBDIR = "model"
+
+    /** Extracted MAKO-FG model directory (`…/mako-fg/model`), or null. */
+    @JvmStatic
+    fun makoModelDir(context: Context?): File? {
+        val ctx = context?.applicationContext ?: appContext ?: return null
+        val dir = File(File(ctx.filesDir, MAKO_ASSET_PREFIX), MAKO_MODEL_SUBDIR)
+        return dir.takeIf { File(it, "weights.bin").isFile }
+    }
+
+    @JvmStatic
+    fun isMakoModelAvailable(context: Context?): Boolean = makoModelDir(context) != null
+
+    /**
+     * Copy bundled MAKO-FG assets into filesDir once (verified by weights.bin presence).
+     * @return absolute path to the model/ directory, or null on failure
+     */
+    @JvmStatic
+    @Synchronized
+    fun ensureMakoModelInstalled(context: Context): String? {
+        appContext = context.applicationContext
+        val existing = makoModelDir(context)
+        if (existing != null) return existing.absolutePath
+
+        return try {
+            val root = File(context.filesDir, MAKO_ASSET_PREFIX)
+            val assetManager = context.assets
+            fun copyAssetDir(assetPath: String, destDir: File) {
+                val children = assetManager.list(assetPath) ?: return
+                if (children.isEmpty()) {
+                    destDir.parentFile?.mkdirs()
+                    assetManager.open(assetPath).use { input ->
+                        destDir.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    return
+                }
+                destDir.mkdirs()
+                for (child in children) {
+                    copyAssetDir("$assetPath/$child", File(destDir, child))
+                }
+            }
+            copyAssetDir(MAKO_ASSET_PREFIX, root)
+            val model = File(root, MAKO_MODEL_SUBDIR)
+            if (!File(model, "weights.bin").isFile) {
+                Timber.tag(TAG).e("MAKO model extract missing weights.bin under %s", root)
+                null
+            } else {
+                Timber.tag(TAG).i("MAKO-FG model ready at %s", model.absolutePath)
+                model.absolutePath
+            }
+        } catch (t: Throwable) {
+            Timber.tag(TAG).e(t, "Failed to extract MAKO-FG model")
+            null
+        }
+    }
 
     /** Get the DLL path inside the container, or null if the copy doesn't exist. */
     @JvmStatic
@@ -178,12 +231,15 @@ object LsfgVkManager {
             .takeIf { it == "fifo" || it == "mailbox" } ?: "mailbox"
 
     /**
-     * Frame-generation backend: the legacy lsfg-vk Vulkan layer inside the
-     * container, or the native pipeline in the host renderer.
+     * Frame-generation backend. Cerberus uses BloodFrame/MAKO on both X11
+     * (VulkanRenderer) and Gamescope (ICD guest). The stored extra is ignored.
      */
     fun backend(container: Container): String =
-        container.getExtra(EXTRA_BACKEND, BACKEND_NATIVE)
-            .takeIf { it == BACKEND_LEGACY || it == BACKEND_GAMENATIVE_DRM } ?: BACKEND_NATIVE
+        if (Container.isX11Display(container.containerVariant, container.displayServer)) {
+            BACKEND_NATIVE
+        } else {
+            BACKEND_GAMENATIVE_DRM
+        }
 
     @JvmStatic
     fun isNativeBackend(container: Container): Boolean =
@@ -317,18 +373,15 @@ object LsfgVkManager {
     @Volatile private var appContext: Context? = null
 
     /**
-     * Compile (or reuse) the SPIR-V shader cache the native pipeline needs,
-     * derived from the container's copy of Lossless.dll. Takes ~200 ms on a
-     * cold build, so callers should keep it off the launch-critical path.
+     * Ensure the bundled MAKO-FG model is extracted. Replaces the former
+     * Lossless.dll SPIR-V cache preparation.
      */
     @JvmStatic
     @Synchronized
     fun prepareNativeCache(context: Context, container: Container): String? {
-        val dll = containerDllPath(container)?.let { File(it) } ?: findSteamDll()
-        if (dll == null || !dll.isFile) return null
-        val driverName = LosslessScaling.getDriverName(container)
-        val cache = LosslessScaling.resolveOrBuildCache(context, dll, driverName)
-        nativeCachePath = cache?.absolutePath
+        appContext = context.applicationContext
+        val model = ensureMakoModelInstalled(context)
+        nativeCachePath = model
         return nativeCachePath
     }
 
@@ -352,15 +405,64 @@ object LsfgVkManager {
         enabled: Boolean,
         fpsLimit: Int,
     ) {
+        // Cerberus: Gamescope ICD reads this as the MAKO-FG model directory
+        // (weights.bin). Prefer a copy under the gamescope payload so the guest
+        // ICD resolves it next to liblsfg_engine / libbloodframe.
+        val ctx = appContext
+        val modelOrDll = if (ctx != null) {
+            ensureMakoModelForGamescope(ctx)
+        } else {
+            makoModelDir(null)?.absolutePath ?: nativeCachePath
+        } ?: containerDllPath(container) ?: ""
         GameNativeDrm.nativeSetLsfgConfig(
-            enabled,
+            enabled && modelOrDll.isNotBlank(),
             settings.multiplier,
             (settings.flowScale * 1000f).toInt(),
             settings.performanceMode,
             fpsLimit,
             if (presentMode(container) == "fifo") 1 else 0,
-            containerDllPath(container) ?: "",
+            modelOrDll,
         )
+        if (enabled && modelOrDll.isNotBlank()) {
+            Timber.tag(TAG).i(
+                "Gamescope FG config pushed model=%s multiplier=%d",
+                modelOrDll,
+                settings.multiplier,
+            )
+        }
+    }
+
+    /**
+     * Ensure MAKO-FG model is available under `files/gamescope/mako-fg/model`
+     * (guest-visible next to the ICD payload). Falls back to `files/mako-fg/model`.
+     */
+    @JvmStatic
+    @Synchronized
+    fun ensureMakoModelForGamescope(context: Context): String? {
+        val extracted = ensureMakoModelInstalled(context) ?: return null
+        val src = File(extracted)
+        val destRoot = File(File(context.filesDir, "gamescope"), "mako-fg")
+        val destModel = File(destRoot, MAKO_MODEL_SUBDIR)
+        val destWeights = File(destModel, "weights.bin")
+        if (destWeights.isFile && destWeights.length() == File(src, "weights.bin").length()) {
+            return destModel.absolutePath
+        }
+        return try {
+            if (destRoot.exists()) destRoot.deleteRecursively()
+            destModel.mkdirs()
+            src.listFiles()?.forEach { child ->
+                child.copyTo(File(destModel, child.name), overwrite = true)
+            }
+            if (File(destModel, "weights.bin").isFile) {
+                Timber.tag(TAG).i("MAKO model staged for Gamescope at %s", destModel.absolutePath)
+                destModel.absolutePath
+            } else {
+                extracted
+            }
+        } catch (t: Throwable) {
+            Timber.tag(TAG).e(t, "Failed to stage MAKO model under gamescope/")
+            extracted
+        }
     }
 
     /**
@@ -374,23 +476,25 @@ object LsfgVkManager {
         return container.getExtra(EXTRA_FPS_LIMITER_TARGET, "").toIntOrNull()?.takeIf { it > 0 } ?: 60
     }
 
-    /** Push the container's LSFG settings into the host renderer's native pipeline. */
+    /** Push the container's FG settings into the host renderer's BloodFrame/MAKO pipeline. */
     @JvmStatic
     fun applyNativeRuntime(renderer: VulkanRenderer, container: Container, context: Context) {
         rendererRef = WeakReference(renderer)
         appContext = context.applicationContext
         val multiplier = multiplier(container)
-        val enabled = isArmed(container) && isNativeBackend(container) && multiplier >= 2
+        val enabled = isArmed(container) && multiplier >= 2
 
         renderer.setFrameGenerationMode(
             multiplier.coerceAtLeast(2),
             0,
             (flowScale(container) * 100f).toInt(),
         )
+        renderer.setFrameGenerationPerformance(performanceMode(container))
         renderer.setFrameGenerationRefreshRate(displayRefreshRate(context))
 
-        val cachePath = nativeCachePath
-        if (cachePath == null && enabled) {
+        val modelPath = nativeCachePath ?: ensureMakoModelInstalled(context)
+        nativeCachePath = modelPath
+        if (modelPath == null && enabled) {
             val ctx = context.applicationContext
             vsyncWriteExecutor.execute {
                 val built = prepareNativeCache(ctx, container)
@@ -400,8 +504,11 @@ object LsfgVkManager {
             return
         }
 
-        if (cachePath != null) renderer.setFrameGenerationShaders(cachePath)
-        renderer.setFrameGenerationEnabled(enabled)
+        if (modelPath != null) renderer.setFrameGenerationShaders(modelPath)
+        renderer.setFrameGenerationEnabled(enabled && modelPath != null)
+        if (enabled && modelPath != null) {
+            Timber.tag(TAG).i("MAKO frame generation armed model=%s multiplier=%d", modelPath, multiplier)
+        }
     }
 
     /** Re-push settings to the renderer captured by [applyNativeRuntime], if any. */
@@ -427,99 +534,18 @@ object LsfgVkManager {
     @JvmStatic
     fun ensureRuntimeInstalled(context: Context, container: Container): Boolean {
         if (!isSupported(container)) return false
-
-        val rootDir = container.rootDir
-        val localLibDir = File(rootDir, LIB_RELATIVE_DIR)
-        val layerDir = File(rootDir, LAYER_RELATIVE_DIR)
-        val dllDir = File(rootDir, DLL_RELATIVE_DIR)
-        val libFile = File(localLibDir, LIB_FILENAME)
-        val manifestFile = File(layerDir, MANIFEST_FILENAME)
-        val versionFile = File(layerDir, VERSION_FILENAME)
-
-        val pinned = pinnedLayer(context, container)
-        val runtimeVersion = pinned?.let { "card-${it.first}" } ?: RUNTIME_VERSION
-        val installedVersion = versionFile.takeIf { it.exists() }?.readText()?.trim().orEmpty()
-        val needsInstall = installedVersion != runtimeVersion ||
-            !libFile.isFile || !manifestFile.isFile
-
-        var success = true
-
-        if (needsInstall) {
-            try {
-                localLibDir.mkdirs()
-                layerDir.mkdirs()
-
-                // Copy the layer .so from the pinned build, or from the native library directory (jniLibs)
-                val nativeLibDir = File(context.applicationInfo.nativeLibraryDir)
-                val sourceLib = pinned?.let { File(it.second, LIB_FILENAME) } ?: File(nativeLibDir, LIB_FILENAME)
-                if (!sourceLib.exists()) {
-                    Timber.tag(TAG).e("Native library not found: %s", sourceLib.absolutePath)
-                    return false
-                }
-                sourceLib.inputStream().use { input ->
-                    libFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
-                // Write the manifest with patched library_path
-                val pinnedManifest = pinned?.let { File(it.second, MANIFEST_FILENAME) }?.takeIf { it.isFile }
-                val manifestText = (pinnedManifest?.readText() ?: context.assets.open(ASSET_MANIFEST).bufferedReader().use { it.readText() })
-                    .replace(
-                        Regex("\"library_path\"\\s*:\\s*\"[^\"]*\""),
-                        "\"library_path\": \"$MANIFEST_LIBRARY_PATH\""
-                    )
-                FileUtils.writeString(manifestFile, manifestText)
-                FileUtils.writeString(versionFile, runtimeVersion)
-
-                // Set executable permissions
-                if (libFile.exists()) FileUtils.chmod(libFile, 0b111101101)
-                if (manifestFile.exists()) FileUtils.chmod(manifestFile, 0b110100100)
-                if (versionFile.exists()) FileUtils.chmod(versionFile, 0b110100100)
-
-                val ok = libFile.isFile && manifestFile.isFile
-                if (ok) {
-                    Timber.tag(TAG).i("Installed LSFG runtime %s into %s", runtimeVersion, rootDir)
-                } else {
-                    Timber.tag(TAG).e("Runtime installation verification failed")
-                    success = false
-                }
-            } catch (t: Throwable) {
-                Timber.tag(TAG).e(t, "Failed to install LSFG runtime")
-                success = false
-            }
-        } else {
-            Timber.tag(TAG).d("Runtime %s already installed in %s", runtimeVersion, rootDir)
-        }
-
-        // Delete the Lossless Scaling container if it exists (no longer needed)
-        // We now copy the DLL directly from Steam install dir instead of creating a container
+        appContext = context.applicationContext
+        // Cerberus: no Lossless.dll / Vulkan layer install. Extract MAKO model + keep layer disabled.
+        disableLayer(container)
         deleteLosslessScalingContainerIfExists(context)
-
-        // Copy Lossless.dll from Steam install dir into the container
-        val dllFile = File(dllDir, LOSSLESS_DLL_NAME)
-        val steamDll = findSteamDll()
-        if (steamDll != null) {
-            try {
-                if (!dllFile.isFile || dllFile.length() != steamDll.length()) {
-                    dllDir.mkdirs()
-                    steamDll.inputStream().use { input ->
-                        dllFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                    if (dllFile.exists()) FileUtils.chmod(dllFile, 0b110100100)
-                    Timber.tag(TAG).i("Copied Lossless.dll (%d bytes) into %s", dllFile.length(), dllDir)
-                }
-            } catch (t: Throwable) {
-                Timber.tag(TAG).e(t, "Failed to copy Lossless.dll into container")
-                success = false
-            }
-        } else if (parseBool(container.getExtra(EXTRA_ARMED, "false"))) {
-            Timber.tag(TAG).w("LSFG enabled but Lossless.dll not found in Steam dir")
-            success = false
+        val model = ensureMakoModelInstalled(context)
+        nativeCachePath = model
+        if (model == null) {
+            Timber.tag(TAG).e("MAKO-FG model unavailable; frame generation cannot arm")
+            return false
         }
-
-        return success
+        Timber.tag(TAG).i("Frame generation runtime ready (MAKO model=%s)", model)
+        return true
     }
 
     /**
@@ -533,17 +559,16 @@ object LsfgVkManager {
         if (!isSupported(container)) return false
 
         return try {
-            val dllPath = containerDllPath(container)
+            // Legacy conf.toml is unused by the Cerberus native/MAKO path; keep a minimal file.
             val savedMultiplier = multiplier(container)
-            val frameGenActive = parseBool(container.getExtra(EXTRA_ARMED, "false")) &&
-                dllPath != null && savedMultiplier >= 2 && !isNativeBackend(container)
+            val frameGenActive = false
             val configFile = File(container.rootDir, CONFIG_RELATIVE_PATH)
             val configText = buildConfigToml(
-                dllPath = dllPath,
+                dllPath = null,
                 enabled = frameGenActive,
                 multiplier = if (frameGenActive) savedMultiplier else 1,
                 flowScale = flowScale(container),
-                performanceMode = performanceMode(container) && frameGenActive,
+                performanceMode = false,
                 fpsLimit = fpsLimit(container),
                 presentMode = presentMode(container),
             )
@@ -574,38 +599,15 @@ object LsfgVkManager {
             return false
         }
 
-        val dllPath = containerDllPath(container)
-        val armed = parseBool(container.getExtra(EXTRA_ARMED, "false")) && dllPath != null
-
-        if (!armed) {
-            // Remove the manifest so the Vulkan loader can't find the layer
-            disableLayer(container)
-            Timber.tag(TAG).i("LSFG disabled (enabled=%s, dll=%s)",
-                container.getExtra(EXTRA_ARMED, "false"), dllPath ?: "null")
-            return false
-        }
-
-        envVars.put(ENV_CONFIG, configFile(container).absolutePath)
-        envVars.put(ENV_PROCESS, PROCESS_EXE_IDENTIFIER)
-
-        // Add the container's implicit_layer.d to VK_LAYER_PATH so the
-        // Vulkan loader discovers the lsfg-vk layer installed there.
-        // The static VK_LAYER_PATH only covers /usr/share/vulkan/implicit_layer.d,
-        // but we install the layer into the container's ~/.local/share/vulkan/.
-        val containerLayerDir = File(container.rootDir, LAYER_RELATIVE_DIR)
-        val existingLayerPath = envVars["VK_LAYER_PATH"] ?: ""
-        if (existingLayerPath.isNotEmpty()) {
-            envVars.put("VK_LAYER_PATH", "$existingLayerPath:${containerLayerDir.absolutePath}")
-        } else {
-            envVars.put("VK_LAYER_PATH", containerLayerDir.absolutePath)
-        }
-
+        // Cerberus never loads the legacy Vulkan layer; FG runs in the host renderer.
+        disableLayer(container)
+        val armed = isArmed(container)
         Timber.tag(TAG).i(
-            "LSFG armed: dll=%s, multiplier=%d, flowScale=%.2f, perf=%s",
-            dllPath, multiplier(container), flowScale(container),
-            if (performanceMode(container)) "on" else "off"
+            "Frame generation launch env: armed=%s backend=native/mako multiplier=%d flow=%.2f perf=%s",
+            armed, multiplier(container), flowScale(container),
+            if (performanceMode(container)) "on" else "off",
         )
-        return true
+        return armed
     }
 
     /**

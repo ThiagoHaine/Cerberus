@@ -8,6 +8,13 @@ import timber.log.Timber
 
 object ModDllOverrides {
     private val proxies = listOf("dinput8", "winhttp", "version", "winmm", "dsound", "dwmapi", "dwrite")
+    /**
+     * MelonLoader installs itself by replacing these system DLLs. Forcing them
+     * native under Wine opens the Melon console and often kills the desktop
+     * process (Megabonk). Online-Fix / BepInEx still need loadMods — only the
+     * Melon bootstrap proxies are skipped when a MelonLoader tree is present.
+     */
+    private val melonBootstrapProxies = setOf("version", "winmm", "dinput8")
     private val onlineFix = listOf(
         "onlinefix64",
         "steamoverlay64",
@@ -48,17 +55,26 @@ object ModDllOverrides {
         return File(root, relative).takeIf { it.isFile }
     }
 
+    fun hasMelonLoader(dir: File): Boolean = File(dir, "MelonLoader").isDirectory
+
     fun detect(dir: File): List<String> {
         val names = dir.list()?.map { it.lowercase(Locale.ROOT) }?.toSet() ?: return emptyList()
-        return proxies.filter { "$it.dll" in names }
+        val skipMelon = hasMelonLoader(dir)
+        return proxies.filter { name ->
+            "$name.dll" in names && !(skipMelon && name in melonBootstrapProxies)
+        }
     }
 
     fun detectOnlineFix(dir: File): List<String> {
         if (!OnlineFixSteamBootstrap.isOnlineFixGame(dir)) return emptyList()
         val names = dir.list()?.map { it.lowercase(Locale.ROOT) }?.toSet().orEmpty()
+        val skipMelonWinmm = hasMelonLoader(dir)
         return onlineFix.filter { name ->
             when (name) {
-                "onlinefix64", "steamoverlay64", "winmm" -> true
+                "onlinefix64", "steamoverlay64" -> true
+                // winmm is a Melon bootstrap proxy on mixed Melon+OnlineFix packs;
+                // OnlineFix64/SteamOverlay64 alone are enough for those titles.
+                "winmm" -> !skipMelonWinmm
                 else -> "$name.dll" in names
             }
         }.distinct()

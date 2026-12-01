@@ -2116,9 +2116,9 @@
     <string name="hltb_show_spoilers">Mostrar spoilers</string>
 
     <!-- LSFG-VK frame generation -->
-    <string name="lsfg_tab_title">LSFG-VK</string>
-    <string name="lsfg_description">Gerar quadros intermediários usando a camada Vulkan do Lossless Scaling. Funciona apenas em Adreno 6xx e posteriores, conforme se sabe.</string>
-    <string name="lsfg_enable">Ativar geração de quadros LSFG-VK</string>
+    <string name="lsfg_tab_title">Geração de quadros</string>
+    <string name="lsfg_description">Gera quadros intermediários com MAKO-FG (BloodFrame) empacotado. Adreno 6xx+ com Turnip; qualidade experimental.</string>
+    <string name="lsfg_enable">Ativar geração de quadros (MAKO)</string>
     <string name="lsfg_multiplier">Multiplicador de quadros</string>
     <string name="lsfg_flow_scale">Escala de fluxo</string>
     <string name="lsfg_flow_scale_desc">Mais baixo é mais estável; mais alto é mais suave, mas pode gerar artefatos.</string>
@@ -3540,10 +3540,22 @@
     <string name="cerberus_remove_body">Remover o registro mantém os arquivos no aparelho. Marque a opção abaixo para apagar também a pasta do jogo.</string>
     <string name="cerberus_keep_files">Remover da biblioteca</string>
     <string name="cerberus_delete_files">Excluir também os arquivos do aparelho</string>
+    <string name="cerberus_delete_install">Excluir</string>
+    <string name="cerberus_delete_install_title">Excluir jogo</string>
+    <string name="cerberus_delete_install_body">Isso remove o container, os arquivos do jogo e a sessão de download. Depois você pode baixar de novo.</string>
+    <string name="cerberus_delete_install_done">Jogo removido. Você pode baixar de novo.</string>
+    <string name="cerberus_downloads_cancel_title">Cancelar download</string>
+    <string name="cerberus_downloads_cancel_body">Cancelar o download de %1$s? Arquivos restantes podem ser removidos depois com Limpar.</string>
+    <string name="cerberus_downloads_cancel_confirm">Cancelar download</string>
     <string name="cerberus_play_time">%1$d min jogados</string>
     <string name="cerberus_not_ready">Este jogo ainda não está pronto para jogar.</string>
     <string name="cerberus_inno_extracting">Extraindo o instalador…</string>
     <string name="cerberus_inno_failed">Não foi possível extrair o instalador.</string>
+    <string name="cerberus_fitgirl_extracting">Extraindo volumes FitGirl (sem o instalador)…</string>
+    <string name="cerberus_fitgirl_extract">Extrair sem instalador</string>
+    <string name="cerberus_fitgirl_awaiting_hint">Esta pasta é um repack FitGirl FreeArc. Descompacte os volumes com o extrator embutido sob Wine, em vez de executar o setup.exe.</string>
+    <string name="cerberus_status_awaiting_fitgirl">Extração FitGirl pendente</string>
+    <string name="cerberus_fitgirl_license_note">Usa fitgirl-extractor (GPL-3.0) de pisek.</string>
     <string name="cerberus_downloads_empty">Nenhum download</string>
     <string name="cerberus_downloads_empty_body">Seus downloads ativos e concluídos aparecerão aqui.</string>
     <string name="cerberus_downloads_error">Não foi possível carregar os downloads.</string>
@@ -3557,7 +3569,7 @@
     <string name="cerberus_downloads_clear">Limpar</string>
     <string name="cerberus_downloads_clear_title">Excluir downloads antigos</string>
     <string name="cerberus_downloads_clear_body">Concluídos, falhos e cancelados saem da lista. Os downloads ativos permanecem.</string>
-    <string name="cerberus_downloads_clear_files">Também excluir os arquivos baixados</string>
+    <string name="cerberus_downloads_clear_files">Também excluir os arquivos baixados e resetar jogos instalados</string>
     <string name="cerberus_archive_password_title">Senha do arquivo</string>
     <string name="cerberus_archive_password_body">Esse arquivo está protegido. Informe a senha para extrair.</string>
     <string name="cerberus_archive_password_hint">Senha</string>

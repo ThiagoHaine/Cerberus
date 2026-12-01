@@ -1156,8 +1156,10 @@ ok=true;}catch(...){}
         vkr_lsfg_set_guest_extent(lsfg, guestW, guestH);
     }
 
+    const bool framegen_runtime = lsfg != nullptr || bloodframe != nullptr;
+
     uint32_t framegen_capacity = 0;
-    if (via_composite && lsfg && swapchainImages.size() > 2) {
+    if (via_composite && framegen_runtime && swapchainImages.size() > 2) {
         framegen_capacity = (uint32_t)swapchainImages.size() - 2;
         if (framegen_capacity > VKR_LSFG_MAX_GENERATIONS) {
             framegen_capacity = VKR_LSFG_MAX_GENERATIONS;
@@ -1184,6 +1186,10 @@ ok=true;}catch(...){}
                 framegenSupported = false;
                 via_composite = false;
                 framegen_capacity = 0;
+            } else if (bloodframe) {
+                if (!vkr_bf_prepare(bloodframe, swapchainExt.width, swapchainExt.height)) {
+                    framegen_capacity = 0;
+                }
             } else if (lsfg) {
                 vkr_lsfg_forget_targets(lsfg);
                 if (!vkr_lsfg_prepare(lsfg, swapchainExt.width, swapchainExt.height, swapchainFmt)) {
@@ -1199,7 +1205,15 @@ ok=true;}catch(...){}
     }
 
     uint32_t framegen_planned = 0;
-    if (via_composite && lsfg) {
+    if (via_composite && bloodframe && framegen_capacity > 0) {
+        const int32_t pending_mhz = framegenRefreshMhz.load(std::memory_order_relaxed);
+        framegenRefreshRate = pending_mhz > 0 ? (float)pending_mhz / 1000.0f : 0.0f;
+        if (framegenRefreshRate < 1.0f) framegenRefreshRate = 60.0f;
+        // Fixed multiplier schedule for MAKO (same as native LSFG when targetRate==0).
+        framegen_planned = framegenMultiplier > 1
+            ? std::min(framegen_capacity, framegenMultiplier - 1)
+            : 0;
+    } else if (via_composite && lsfg) {
         const int32_t pending_mhz = framegenRefreshMhz.load(std::memory_order_relaxed);
         framegenRefreshRate = pending_mhz > 0 ? (float)pending_mhz / 1000.0f : 0.0f;
         vkr_lsfg_set_refresh_rate(lsfg, framegenRefreshRate);
@@ -1231,12 +1245,13 @@ ok=true;}catch(...){}
         imgInFlight[imgIdx]=inFlightFences[currentFrame];
     }
 
-    uint64_t gen_acquire_timeout = 2000000ULL; // 2ms min
+    // Prefer ~1 refresh; BloodFrame used to leave refresh at 0 and starve at 2ms.
+    uint64_t gen_acquire_timeout = 16666667ULL;
     if (framegen_planned > 0 && framegenRefreshRate > 1.0f) {
         gen_acquire_timeout = (uint64_t)(1000000000.0f / framegenRefreshRate);
-        if (gen_acquire_timeout < 2000000ULL) gen_acquire_timeout = 2000000ULL;
-        if (gen_acquire_timeout > 20000000ULL) gen_acquire_timeout = 20000000ULL;
     }
+    if (gen_acquire_timeout < 8000000ULL) gen_acquire_timeout = 8000000ULL;
+    if (gen_acquire_timeout > 33000000ULL) gen_acquire_timeout = 33000000ULL;
 
     uint32_t gen_count = 0;
     uint32_t gen_image_index[VKR_LSFG_MAX_GENERATIONS]{};
@@ -1327,8 +1342,64 @@ ok=true;}catch(...){}
         curUpload, hasCurUpload,
         ox, oy, sx, sy, cw, ch, ptrX, ptrY, curHotX, curHotY, curW, curH, effectiveCurVis);
 
+    bool bloodframeSplitSubmit = false;
     if (compositeTarget) {
-        if (lsfg && framegen_capacity > 0) {
+        if (bloodframe && framegen_capacity > 0) {
+            // Composite is recorded in this cmd buffer; submit/wait (consume imgAvail), then MAKO.
+            blitCompositeToSwapchain(cmdBufs[currentFrame], *compositeTarget, swapchainImages[imgIdx]);
+            VkResult endPre = vk_.EndCommandBuffer(cmdBufs[currentFrame]);
+            if (endPre != VK_SUCCESS) {
+                RLOG_E("BloodFrame EndCommandBuffer failed status=%d", (int)endPre);
+                return;
+            }
+            VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                             VK_PIPELINE_STAGE_TRANSFER_BIT;
+            VkSubmitInfo submitInfo{};
+            submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+            submitInfo.waitSemaphoreCount = toXr ? 0 : 1;
+            submitInfo.pWaitSemaphores = toXr ? nullptr : &imgAvailSems[currentFrame];
+            submitInfo.pWaitDstStageMask = &waitStage;
+            submitInfo.commandBufferCount = 1;
+            submitInfo.pCommandBuffers = &cmdBufs[currentFrame];
+            // Signal render-finished for the real image so present can wait on it after gen blits.
+            VkSemaphore realDone = gen_count > 0 ? swapchainRenderFinished[imgIdx]
+                                                 : renderDoneSems[currentFrame];
+            if (!toXr) {
+                submitInfo.signalSemaphoreCount = 1;
+                submitInfo.pSignalSemaphores = &realDone;
+            }
+            vk_.ResetFences(device, 1, &inFlightFences[currentFrame]);
+            if (vk_.QueueSubmit(graphicsQueue, 1, &submitInfo, inFlightFences[currentFrame]) != VK_SUCCESS) {
+                RLOG_E("BloodFrame pre-submit failed");
+                return;
+            }
+            vk_.WaitForFences(device, 1, &inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
+
+            uint32_t made = 0;
+            if (gen_count > 0) {
+                VkImage outImgs[VKR_BF_MAX_GENERATIONS]{};
+                for (uint32_t g = 0; g < gen_count; g++) {
+                    outImgs[g] = composite[MAX_FRAMES_IN_FLIGHT + g].image;
+                }
+                made = vkr_bf_generate(bloodframe, graphicsQueue, graphicsQueueFamilyIndex, cmdPool,
+                                       compositeTarget->image, swapchainExt.width, swapchainExt.height,
+                                       gen_count, outImgs);
+            }
+            vk_.ResetCommandBuffer(cmdBufs[currentFrame], 0);
+            VkCommandBufferBeginInfo beginInfo{};
+            beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+            beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            vk_.BeginCommandBuffer(cmdBufs[currentFrame], &beginInfo);
+            for (uint32_t g = 0; g < made; g++) {
+                const uint32_t idx = gen_image_index[g];
+                blitCompositeToSwapchain(cmdBufs[currentFrame], composite[MAX_FRAMES_IN_FLIGHT + g],
+                                         swapchainImages[idx]);
+            }
+            framegenRealFrames++;
+            framegenMadeFrames += made;
+            gen_count = made;
+            bloodframeSplitSubmit = true;
+        } else if (lsfg && framegen_capacity > 0) {
             uint32_t guestW = containerWidth > 0 ? (uint32_t)containerWidth : swapchainExt.width;
             uint32_t guestH = containerHeight > 0 ? (uint32_t)containerHeight : swapchainExt.height;
             for (const auto& de : frameDraws) {
@@ -1353,9 +1424,10 @@ ok=true;}catch(...){}
             }
             framegenRealFrames++;
             framegenMadeFrames += gen_count;
+            blitCompositeToSwapchain(cmdBufs[currentFrame], *compositeTarget, swapchainImages[imgIdx]);
+        } else {
+            blitCompositeToSwapchain(cmdBufs[currentFrame], *compositeTarget, swapchainImages[imgIdx]);
         }
-
-        blitCompositeToSwapchain(cmdBufs[currentFrame], *compositeTarget, swapchainImages[imgIdx]);
     }
 
     auto recoverAcquiredFrame = [&]() -> bool {
@@ -1452,21 +1524,51 @@ ok=true;}catch(...){}
     uint32_t waitCount = 0;
     uint32_t signalCount = 0;
 
-    waitSems[waitCount] = imgAvailSems[currentFrame];
-    waitStages[waitCount] = compositeTarget
-        ? (VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT)
-        : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    waitCount++;
+    VkSemaphore renderFinished = (gen_count > 0 || bloodframeSplitSubmit)
+                                     ? swapchainRenderFinished[imgIdx]
+                                     : renderDoneSems[currentFrame];
+    if (swapchainRenderFinished.empty() || swapchainRenderFinished[imgIdx] == VK_NULL_HANDLE) {
+        renderFinished = renderDoneSems[currentFrame];
+    }
 
-    VkSemaphore renderFinished = gen_count > 0 ? swapchainRenderFinished[imgIdx]
-                                              : renderDoneSems[currentFrame];
-    signalSems[signalCount++] = renderFinished;
+    if (!bloodframeSplitSubmit) {
+        waitSems[waitCount] = imgAvailSems[currentFrame];
+        waitStages[waitCount] = compositeTarget
+            ? (VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT)
+            : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        waitCount++;
+        signalSems[signalCount++] = renderFinished;
+    }
 
     for (uint32_t g = 0; g < gen_count; g++) {
         waitSems[waitCount] = imgAvailGenSems[currentFrame][g];
         waitStages[waitCount] = VK_PIPELINE_STAGE_TRANSFER_BIT;
         waitCount++;
         signalSems[signalCount++] = swapchainRenderFinished[gen_image_index[g]];
+    }
+
+    // BloodFrame already presented the real frame's work; if no gens, skip the empty second submit.
+    if (bloodframeSplitSubmit && gen_count == 0) {
+        // Present only the real image; its semaphore was signaled by the pre-submit.
+        if (!toXr) {
+            VkSemaphore realDone = renderDoneSems[currentFrame];
+            // When gen_count was originally >0 we signaled swapchainRenderFinished[imgIdx].
+            realDone = swapchainRenderFinished[imgIdx] != VK_NULL_HANDLE
+                           ? swapchainRenderFinished[imgIdx]
+                           : renderDoneSems[currentFrame];
+            VkPresentInfoKHR pi{};
+            pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+            pi.waitSemaphoreCount = 1;
+            pi.pWaitSemaphores = &realDone;
+            pi.swapchainCount = 1;
+            pi.pSwapchains = &swapchain;
+            pi.pImageIndices = &imgIdx;
+            res = vk_.QueuePresentKHR(graphicsQueue, &pi);
+            if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_ERROR_SURFACE_LOST_KHR) fbResized.store(true);
+            presentedFrames.fetch_add(1, std::memory_order_relaxed);
+        }
+        currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
+        return;
     }
 
     VkSubmitInfo si{};

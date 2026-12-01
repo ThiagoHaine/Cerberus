@@ -1059,7 +1059,7 @@ fun QuickMenu(
                                             onFlowScaleChanged = onLsfgFlowScaleChanged,
                                             onPerformanceModeChanged = onLsfgPerformanceModeChanged,
                                             backend = lsfgBackend,
-                                            showBackend = !isGamescopeSession,
+                                            showBackend = false, // Cerberus: MAKO/BloodFrame native only
                                             onBackendChanged = { backend ->
                                                 lsfgBackend = backend
                                                 container?.let {

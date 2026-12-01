@@ -92,6 +92,7 @@ internal fun CerberusDownloadsPane(
     var failed by remember { mutableStateOf(false) }
     var filesDialogJob by remember { mutableStateOf<TorrentJob?>(null) }
     var pendingClear by remember { mutableStateOf<LongArray?>(null) }
+    var pendingCancel by remember { mutableStateOf<TorrentJob?>(null) }
     var passwordJob by remember { mutableStateOf<TorrentJob?>(null) }
     var passwordRejected by remember { mutableStateOf(false) }
     var installerGame by remember { mutableStateOf<app.gamenative.library.LibraryGame?>(null) }
@@ -115,13 +116,21 @@ internal fun CerberusDownloadsPane(
     fun install(job: TorrentJob, password: String?) {
         if (extracting) return
         val existing = gameFor(job)
-        if (password == null && existing?.installState == InstallState.READY.name) {
-            onPlay(existing)
-            return
-        }
-        if (password == null && existing != null && existing.installState in setupStates) {
-            installerGame = existing
-            return
+        val saveDir = File(job.saveDir)
+        val saveReady = password == null &&
+            GameInstaller.inspect(CerberusInstalls.resolvePlayableFolder(saveDir) ?: saveDir).state ==
+            InstallState.READY
+        // Only Play when THIS download folder is ready. A stale library READY from an
+        // older extract (wrong folder / _Redist leftover) must not skip Install.
+        if (saveReady) {
+            val playable = existing?.takeIf {
+                it.folder != null && File(it.folder!!).path ==
+                    (CerberusInstalls.resolvePlayableFolder(saveDir) ?: saveDir).path
+            } ?: existing
+            if (playable != null) {
+                onPlay(playable)
+                return
+            }
         }
         extracting = true
         extractingJobId = job.id
@@ -254,10 +263,7 @@ internal fun CerberusDownloadsPane(
                         TorrentService.command(context, TorrentService.ACTION_RESUME, job.id)
                         scope.launch { refresh() }
                     },
-                    onCancel = {
-                        TorrentService.command(context, TorrentService.ACTION_CANCEL, job.id)
-                        scope.launch { refresh() }
-                    },
+                    onCancel = { pendingCancel = job },
                     onInstall = {},
                     onSelectFiles = { filesDialogJob = job },
                 )
@@ -277,10 +283,7 @@ internal fun CerberusDownloadsPane(
                     job = job,
                     onPause = {},
                     onResume = {},
-                    onCancel = {
-                        TorrentService.command(context, TorrentService.ACTION_CANCEL, job.id)
-                        scope.launch { refresh() }
-                    },
+                    onCancel = { pendingCancel = job },
                     onInstall = { install(job, null) },
                     onPlay = { gameFor(job)?.let(onPlay) },
                     installed = gameFor(job),
@@ -317,8 +320,22 @@ internal fun CerberusDownloadsPane(
     }
 
     installerGame?.let { game ->
-        val executables = remember(game.folder, game.installState) {
-            game.folder?.let { app.gamenative.install.GameInstaller.inspect(File(it)).executables }.orEmpty()
+        val folder = game.folder?.let { File(it) }
+        val fitGirl = remember(game.folder, game.installState) {
+            folder != null && (
+                app.gamenative.install.FitGirlRepackDetector.matches(folder) ||
+                    File(folder, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
+                )
+        }
+        val executables = remember(game.folder, game.installState, fitGirl) {
+            val all = folder?.let { app.gamenative.install.GameInstaller.inspect(it).executables }.orEmpty()
+            if (!fitGirl) {
+                all
+            } else {
+                all.filter {
+                    app.gamenative.install.PayloadLocator.isGameExecutable(it)
+                }
+            }.ifEmpty { all.filter { !it.equals(app.gamenative.install.FitGirlExtractorTool.EXE_NAME, true) } }
         }
         CerberusInstallerDialog(
             game = game,
@@ -332,6 +349,7 @@ internal fun CerberusDownloadsPane(
                 installerGame = null
                 onChooseExecutable(game, exe, workDir, args)
             },
+            fitGirlRepack = fitGirl,
         )
     }
 
@@ -348,13 +366,38 @@ internal fun CerberusDownloadsPane(
         )
     }
 
+    pendingCancel?.let { job ->
+        CancelDownloadDialog(
+            title = job.name,
+            onDismiss = { pendingCancel = null },
+            onConfirm = {
+                TorrentService.command(context, TorrentService.ACTION_CANCEL, job.id)
+                pendingCancel = null
+                scope.launch { refresh() }
+            },
+        )
+    }
+
     pendingClear?.let { ids ->
         ClearHistoryDialog(
             onDismiss = { pendingClear = null },
             onConfirm = { deleteFiles ->
-                TorrentService.dismiss(context, ids, deleteFiles)
+                val idSet = ids.toSet()
+                val cleared = jobs.filter { it.id in idSet }
                 pendingClear = null
-                scope.launch { refresh() }
+                scope.launch {
+                    if (deleteFiles) {
+                        withContext(Dispatchers.IO) {
+                            CerberusInstalls.resetInstallsForClearedDownloads(
+                                context,
+                                LibraryRepository.create(context),
+                                cleared,
+                            )
+                        }
+                    }
+                    TorrentService.dismiss(context, ids, deleteFiles)
+                    refresh()
+                }
             },
         )
     }
@@ -495,7 +538,13 @@ private fun DownloadJobCard(
             ) {
                 when (job.state) {
                     TorrentState.COMPLETED -> {
-                        val ready = installed?.installState == InstallState.READY.name
+                        // Trust the download folder on disk, not a stale library READY
+                        // from an older extract (e.g. FitGirl Inno leftovers in _Redist).
+                        val ready = remember(job.saveDir, installed?.folder, installed?.installState) {
+                            val root = File(job.saveDir)
+                            val resolved = CerberusInstalls.resolvePlayableFolder(root) ?: root
+                            GameInstaller.inspect(resolved).state == InstallState.READY
+                        }
                         CerberusPrimaryButton(
                             text = stringResource(
                                 when {
@@ -643,6 +692,48 @@ private fun TorrentFilesDialog(
                 modifier = Modifier.heightIn(min = CerberusTokens.touch),
             ) {
                 Text(stringResource(R.string.cerberus_close), color = CerberusTokens.accentLight)
+            }
+        },
+    )
+}
+
+@Composable
+private fun CancelDownloadDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CerberusTokens.bgSurfaceElevated,
+        titleContentColor = CerberusTokens.textPrimary,
+        textContentColor = CerberusTokens.textSecondary,
+        shape = RoundedCornerShape(CerberusTokens.radiusXl),
+        title = {
+            Text(
+                text = stringResource(R.string.cerberus_downloads_cancel_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.cerberus_downloads_cancel_body, title),
+                style = MaterialTheme.typography.bodyMedium,
+                color = CerberusTokens.textSecondary,
+            )
+        },
+        confirmButton = {
+            CerberusPrimaryButton(
+                text = stringResource(R.string.cerberus_downloads_cancel_confirm),
+                onClick = onConfirm,
+            )
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = CerberusTokens.touch),
+            ) {
+                Text(stringResource(R.string.cancel), color = CerberusTokens.textSecondary)
             }
         },
     )

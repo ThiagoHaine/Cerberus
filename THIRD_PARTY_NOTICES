@@ -650,3 +650,9 @@ General Public License for more details.
 
 The complete license text is `COPYING` in the source tree above, and at
 https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+## BloodFrame + MAKO-FG (Cerberus frame generation)
+
+- BloodFrame 2.0 (`libbloodframe.so`): MIT, based on lsfg-vk 1.0 by PancakeTAS via GameNative Android fork. Source vendored/built from https://github.com/ducvd89/bloodframe under `third_party/bloodframe`.
+- MAKO-FG V1.24 model files under `app/src/main/assets/mako-fg/`: **MAKO FG by Eugenio Segala**, licensed **CC BY-NC 4.0** (non-commercial only). Training-data condition from X4K1000FPS also restricts use to non-commercial research/education. Keep `mako-fg/LICENSE` with redistributions. Official MAKO Renderer (GPL) is **not** included.
+

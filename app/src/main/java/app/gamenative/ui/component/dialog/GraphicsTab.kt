@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -694,57 +695,28 @@ private fun LsfgSection(state: ContainerConfigState) {
     val lsfgSupported = config.containerVariant.equals(Container.BIONIC, ignoreCase = true)
     if (!lsfgSupported) return
 
-    var dllAvailable by rememberSaveable { mutableStateOf(LsfgVkManager.isDllAvailable()) }
-    val ownsApp = LsfgVkManager.ownsLosslessScaling()
+    val context = LocalContext.current
+    val modelReady = remember {
+        LsfgVkManager.ensureMakoModelInstalled(context) != null ||
+            LsfgVkManager.isMakoModelAvailable(context)
+    }
 
     SettingsGroup {
-        when {
-            dllAvailable -> {
-                // State 1: DLL found — toggle works normally
-                SettingsSwitch(
-                    colors = settingsTileColorsAlt(),
-                    title = { Text(text = stringResource(R.string.lsfg_enable)) },
-                    subtitle = { Text(text = stringResource(R.string.lsfg_description)) },
-                    state = config.lsfgEnabled,
-                    onCheckedChange = {
-                        state.config.value = if (it) {
-                            config.copy(lsfgEnabled = true)
-                        } else {
-                            config.copy(lsfgEnabled = false)
-                        }
-                    },
+        SettingsSwitch(
+            colors = settingsTileColorsAlt(),
+            title = { Text(text = stringResource(R.string.lsfg_enable)) },
+            subtitle = {
+                Text(
+                    text = stringResource(
+                        if (modelReady) R.string.lsfg_description else R.string.lsfg_not_supported,
+                    ),
                 )
-            }
-            ownsApp -> {
-                // State 2: User owns Lossless Scaling but hasn't installed it yet
-                SettingsSwitch(
-                    colors = settingsTileColorsAlt(),
-                    title = { Text(text = stringResource(R.string.lsfg_enable)) },
-                    subtitle = { Text(text = stringResource(R.string.lsfg_install_prompt)) },
-                    state = false,
-                    onCheckedChange = {
-                        state.launchSteamAppDownload(
-                            LsfgVkManager.LOSSLESS_SCALING_APP_ID,
-                            "Lossless Scaling",
-                        ) {
-                            dllAvailable = LsfgVkManager.isDllAvailable()
-                            if (dllAvailable) {
-                                state.config.value = state.config.value.copy(lsfgEnabled = true)
-                            }
-                        }
-                    },
-                )
-            }
-            else -> {
-                // State 3: User doesn't own Lossless Scaling
-                SettingsSwitch(
-                    colors = settingsTileColorsAlt(),
-                    title = { Text(text = stringResource(R.string.lsfg_enable)) },
-                    subtitle = { Text(text = stringResource(R.string.lsfg_not_in_library)) },
-                    state = false,
-                    onCheckedChange = {},
-                )
-            }
-        }
+            },
+            state = config.lsfgEnabled && modelReady,
+            onCheckedChange = {
+                if (!modelReady) return@SettingsSwitch
+                state.config.value = config.copy(lsfgEnabled = it)
+            },
+        )
     }
 }

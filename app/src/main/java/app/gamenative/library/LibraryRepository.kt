@@ -3,6 +3,8 @@ package app.gamenative.library
 import android.content.Context
 import androidx.room.Room
 import app.gamenative.install.DownloadInstallBridge
+import app.gamenative.install.FitGirlExtractor
+import app.gamenative.install.FitGirlExtractorTool
 import app.gamenative.install.GameInstaller
 import app.gamenative.install.InstallInspection
 import app.gamenative.install.InstallState
@@ -81,7 +83,15 @@ class LibraryRepository internal constructor(
         dao.all().filter { it.folder != null }.forEach { row ->
             val folder = File(row.folder!!)
             if (!folder.isDirectory) return@forEach
-            val inspection = GameInstaller.inspect(folder)
+            val inspection = if (
+                FitGirlExtractor.isFitGirl(folder) ||
+                File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
+                File(folder, FitGirlExtractor.STAGING).isDirectory
+            ) {
+                FitGirlExtractor.finalizeIfNeeded(folder)
+            } else {
+                GameInstaller.inspect(folder)
+            }
             val current = row.toModel()
             if (current.installState == InstallState.READY.name && inspection.state == InstallState.FAILED) return@forEach
             if (inspection.state.name == current.installState && inspection.executable == current.executable) return@forEach
@@ -115,9 +125,31 @@ class LibraryRepository internal constructor(
     }
 
     suspend fun reconcileInterrupted() {
-        dao.all().filter { it.installState == InstallState.INSTALLING.name && it.folder != null }.forEach { row ->
-            val inspection = DownloadInstallBridge.reconcile(File(row.folder!!))
-            dao.upsert(row.toModel().copy(installState = inspection.state.name, executable = inspection.executable).toEntity())
+        dao.all().filter { row ->
+            row.folder != null && (
+                row.installState == InstallState.INSTALLING.name ||
+                    // FitGirl unpack may leave AWAITING/INSTALLING until staging is promoted.
+                    (
+                        row.installState == InstallState.AWAITING_SESSION.name &&
+                            (
+                                FitGirlExtractor.isFitGirl(File(row.folder!!)) ||
+                                    File(row.folder, FitGirlExtractorTool.EXE_NAME).isFile ||
+                                    File(row.folder, FitGirlExtractor.STAGING).isDirectory
+                                )
+                        )
+                )
+        }.forEach { row ->
+            val folder = File(row.folder!!)
+            val inspection = DownloadInstallBridge.reconcile(folder)
+            dao.upsert(
+                row.toModel().copy(
+                    installState = inspection.state.name,
+                    executable = inspection.executable,
+                    workingDirectory = inspection.workingDirectory,
+                    launchArgs = inspection.launchArgs,
+                    folder = inspection.folder,
+                ).toEntity(),
+            )
         }
     }
 
@@ -185,6 +217,21 @@ class LibraryRepository internal constructor(
         dao.upsert(closeSession(current, clock()).toEntity())
     }
 
+    /** Promote FitGirl staging / refresh install state after the Wine guest closes. */
+    suspend fun finalizeFitGirlAfterSession(id: String) {
+        val current = dao.get(id)?.toModel() ?: return
+        val folderPath = current.folder ?: return
+        val folder = File(folderPath)
+        if (!FitGirlExtractor.isFitGirl(folder) &&
+            !File(folder, FitGirlExtractorTool.EXE_NAME).isFile &&
+            !File(folder, FitGirlExtractor.STAGING).isDirectory
+        ) {
+            return
+        }
+        val finalized = FitGirlExtractor.finalizeIfNeeded(folder)
+        recordInstall(current.title, current.catalogueIdentity, finalized, current.coverUrl)
+    }
+
     suspend fun finishOpenSessions() {
         val now = clock()
         dao.all().filter { it.sessionStartedAt != null }.forEach { row ->
@@ -209,6 +256,31 @@ class LibraryRepository internal constructor(
         val current = dao.get(id)?.toModel() ?: return
         current.folder?.let { uninstall(File(it), deleteFiles) }
         dao.delete(id)
+    }
+
+    /**
+     * Volta o jogo ao estado inicial de catálogo: sem pasta, executável ou instalação.
+     * Favorito e tempo de jogo permanecem. A limpeza de arquivos/container fica a cargo do chamador.
+     */
+    suspend fun resetInstall(id: String) {
+        val current = dao.get(id)?.toModel() ?: return
+        val catalogue = current.catalogueIdentity ?: current.id.takeIf { it.startsWith("steam:") }
+        if (catalogue == null) {
+            dao.delete(id)
+            return
+        }
+        dao.upsert(
+            current.copy(
+                folder = null,
+                executable = null,
+                workingDirectory = "",
+                launchArgs = "",
+                installState = "CATALOGUE",
+                runtimeProfile = "",
+                sessionStartedAt = null,
+                lastHeartbeatAt = null,
+            ).toEntity(),
+        )
     }
 
     private fun closeSession(game: LibraryGame, now: Long): LibraryGame {
@@ -254,7 +326,9 @@ class LibraryRepository internal constructor(
             stopWatching()
             val id = watchedId ?: return
             watchedId = null
-            create(context).endSession(id)
+            val repository = create(context)
+            runCatching { repository.finalizeFitGirlAfterSession(id) }
+            repository.endSession(id)
         }
 
         fun create(context: Context): LibraryRepository {

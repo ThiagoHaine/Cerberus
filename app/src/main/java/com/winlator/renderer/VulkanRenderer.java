@@ -189,6 +189,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private native void nativeSetFrameGenerationEnabled(long handle, boolean enabled);
     private native boolean nativeIsFrameGenerationSupported(long handle);
     private native void nativeSetFrameGenerationShaders(long handle, String cachePath);
+    private native void nativeSetFrameGenerationPerformance(long handle, boolean enabled);
     private native void nativeSetSourceFrameCount(long handle, long count);
     private native void nativeSetFrameGenerationRefreshRate(long handle, float hz);
     private native void nativeSetFrameGenerationMode(long handle, int multiplier, int targetRate, int flowScalePct);
@@ -922,6 +923,14 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             this.frameGenShadersCachePath = cachePath;
             if (nativeHandle != 0) {
                 nativeSetFrameGenerationShaders(nativeHandle, cachePath);
+            }
+        }
+    }
+
+    public void setFrameGenerationPerformance(boolean enabled) {
+        synchronized (lock) {
+            if (nativeHandle != 0) {
+                nativeSetFrameGenerationPerformance(nativeHandle, enabled);
             }
         }
     }

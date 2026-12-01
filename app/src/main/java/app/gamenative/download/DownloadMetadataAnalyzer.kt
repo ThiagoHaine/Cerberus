@@ -81,10 +81,13 @@ object DownloadMetadataAnalyzer {
         val hasGameTree = gameExecutables.isNotEmpty() && (
             names.any { it.endsWith(".dll") } || "unity" in evidence || "unreal" in evidence
             )
+        val fitGirl = app.gamenative.install.FitGirlRepackDetector.matchesPaths(paths)
+        if (fitGirl) evidence += "fitgirl-repack"
         val strategy = when {
             hasGameTree && archiveDominant -> InstallationStrategy.UNKNOWN
             hasGameTree && disks.isNotEmpty() -> InstallationStrategy.UNKNOWN
             hasGameTree -> InstallationStrategy.DIRECT
+            fitGirl && gameExecutables.isEmpty() -> InstallationStrategy.NATIVE_INSTALLER
             rootInstallers.isNotEmpty() && gameExecutables.isEmpty() -> InstallationStrategy.WINDOWS_INSTALLER
             disks.isNotEmpty() && archives.isEmpty() -> InstallationStrategy.DISK_IMAGE
             archives.isNotEmpty() && disks.isEmpty() && gameExecutables.isEmpty() -> InstallationStrategy.NATIVE_ARCHIVE
@@ -95,19 +98,27 @@ object DownloadMetadataAnalyzer {
             strategy == InstallationStrategy.DIRECT && ("unity" in evidence || "unreal" in evidence) -> AnalysisConfidence.HIGH
             strategy == InstallationStrategy.NATIVE_ARCHIVE && selectedGroups.all { it.complete } -> AnalysisConfidence.HIGH
             strategy == InstallationStrategy.WINDOWS_INSTALLER && rootInstallers.size == 1 -> AnalysisConfidence.HIGH
+            strategy == InstallationStrategy.NATIVE_INSTALLER && fitGirl -> AnalysisConfidence.HIGH
             strategy == InstallationStrategy.DISK_IMAGE -> AnalysisConfidence.MEDIUM
             else -> AnalysisConfidence.MEDIUM
         }
         val warnings = buildList {
-            if (strategy == InstallationStrategy.WINDOWS_INSTALLER || rootInstallers.isNotEmpty()) add(WARNING_WINDOWS)
-            if (strategy == InstallationStrategy.NATIVE_ARCHIVE) add(WARNING_ARCHIVE)
+            if (strategy == InstallationStrategy.WINDOWS_INSTALLER || (rootInstallers.isNotEmpty() && !fitGirl)) {
+                add(WARNING_WINDOWS)
+            }
+            if (strategy == InstallationStrategy.NATIVE_ARCHIVE || strategy == InstallationStrategy.NATIVE_INSTALLER) {
+                add(WARNING_ARCHIVE)
+            }
             if (strategy == InstallationStrategy.DISK_IMAGE || disks.isNotEmpty()) add(WARNING_DISK)
             if (strategy == InstallationStrategy.UNKNOWN) add(WARNING_UNKNOWN)
             if (partial) add(WARNING_PARTIAL)
             if (redistInstallers.isNotEmpty()) add(WARNING_REDIST)
         }.distinct()
-        val recommended = if (strategy == InstallationStrategy.NATIVE_ARCHIVE) {
-            selectedBytes * 2 + MARGIN_BYTES
+        val recommended = if (
+            strategy == InstallationStrategy.NATIVE_ARCHIVE ||
+            strategy == InstallationStrategy.NATIVE_INSTALLER
+        ) {
+            selectedBytes * 3 + MARGIN_BYTES
         } else {
             selectedBytes + MARGIN_BYTES
         }

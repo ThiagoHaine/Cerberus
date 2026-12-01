@@ -19,21 +19,21 @@ internal object PayloadLocator {
     private val installerName = Regex("(?i)(^|/)(setup|install|installer)[^/]*\\.(exe|msi)$|\\.msi$")
     private val auxiliaryName = listOf(
         "unins", "uninstall", "crash", "updater", "update", "vcredist", "dxsetup",
-        "dotnet", "quicksfv", "verify", "redist", "scriptinterpreter",
+        "dxwebsetup", "dotnet", "quicksfv", "verify", "redist", "scriptinterpreter",
+        "fitgirl-extractor",
     )
+    private val auxiliaryFolder = Regex("(?i)(^|/)(_?redist|_commonredist|__support|md5)(/|$)")
 
     fun isInstaller(relativePath: String): Boolean = installerName.containsMatchIn(relativePath.replace('\\', '/'))
 
     fun isAuxiliary(relativePath: String): Boolean {
         val normalized = relativePath.replace('\\', '/')
         val name = normalized.substringAfterLast('/').lowercase()
-        if (normalized.contains("/redist/", ignoreCase = true) ||
-            normalized.contains("_CommonRedist", ignoreCase = true) ||
-            normalized.contains("/__support/", ignoreCase = true)
+        if (auxiliaryFolder.containsMatchIn(normalized) ||
+            normalized.contains("_CommonRedist", ignoreCase = true)
         ) {
             return true
         }
-        if (normalized.substringBeforeLast('/', "").equals("MD5", ignoreCase = true)) return true
         return auxiliaryName.any { name.contains(it) }
     }
 

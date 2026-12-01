@@ -58,6 +58,7 @@ internal fun CerberusInstallerDialog(
     onDismiss: () -> Unit,
     onRunWindowsInstaller: () -> Unit,
     onConfirmExecutable: (executable: String, workingDir: String, launchArgs: String) -> Unit,
+    fitGirlRepack: Boolean = false,
 ) {
     var selectedExe by remember(game.id, executables) {
         mutableStateOf(game.executable?.takeIf { it in executables } ?: executables.firstOrNull())
@@ -128,12 +129,31 @@ internal fun CerberusInstallerDialog(
                             verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
                         ) {
                             Text(
-                                text = stringResource(R.string.cerberus_installer_awaiting_hint),
+                                text = stringResource(
+                                    if (fitGirlRepack) {
+                                        R.string.cerberus_fitgirl_awaiting_hint
+                                    } else {
+                                        R.string.cerberus_installer_awaiting_hint
+                                    },
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = CerberusTokens.onWarningContainer,
                             )
+                            if (fitGirlRepack) {
+                                Text(
+                                    text = stringResource(R.string.cerberus_fitgirl_license_note),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CerberusTokens.onWarningContainer.copy(alpha = 0.8f),
+                                )
+                            }
                             CerberusPrimaryButton(
-                                text = stringResource(R.string.cerberus_run_installer),
+                                text = stringResource(
+                                    if (fitGirlRepack) {
+                                        R.string.cerberus_fitgirl_extract
+                                    } else {
+                                        R.string.cerberus_run_installer
+                                    },
+                                ),
                                 icon = Icons.Rounded.PlayArrow,
                                 onClick = {
                                     onRunWindowsInstaller()

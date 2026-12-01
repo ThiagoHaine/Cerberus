@@ -3122,9 +3122,9 @@
     <string name="review_mostly_negative">Mostly Negative</string>
     <string name="review_overwhelmingly_negative">Overwhelmingly Negative</string>
     <!-- LSFG Frame Generation -->
-    <string name="lsfg_tab_title">LSFG-VK</string>
-    <string name="lsfg_description">Generate intermediate frames using Lossless Scaling\'s Vulkan layer. Only known to work on Adreno 6xx and above.</string>
-    <string name="lsfg_enable">Enable LSFG-VK frame generation</string>
+    <string name="lsfg_tab_title">Frame Gen</string>
+    <string name="lsfg_description">Generate intermediate frames with bundled MAKO-FG (BloodFrame). Works on Adreno 6xx+ with Turnip; experimental quality.</string>
+    <string name="lsfg_enable">Enable frame generation (MAKO)</string>
     <string name="lsfg_multiplier">Frame multiplier</string>
     <string name="lsfg_flow_scale">Flow scale</string>
     <string name="lsfg_flow_scale_desc">Lower is more stable; higher is smoother but can artifact.</string>
@@ -3796,10 +3796,21 @@
     <string name="cerberus_remove_body">Removing the record keeps the game files on storage. Check the option below to also delete the folder.</string>
     <string name="cerberus_keep_files">Remove from library</string>
     <string name="cerberus_delete_files">Also delete game files from device</string>
+    <string name="cerberus_delete_install">Delete</string>
+    <string name="cerberus_delete_install_title">Delete game</string>
+    <string name="cerberus_delete_install_body">This removes the container, game files and download session. You can download the game again afterwards.</string>
+    <string name="cerberus_delete_install_done">Game removed. You can download it again.</string>
+    <string name="cerberus_downloads_cancel_title">Cancel download</string>
+    <string name="cerberus_downloads_cancel_body">Cancel the download of %1$s? Leftover files can be removed later with Clear.</string>
+    <string name="cerberus_downloads_cancel_confirm">Cancel download</string>
     <string name="cerberus_play_time">%1$d min played</string>
     <string name="cerberus_not_ready">This game is not ready to play yet.</string>
     <string name="cerberus_inno_extracting">Extracting the installer…</string>
     <string name="cerberus_inno_failed">The installer could not be extracted.</string>
+    <string name="cerberus_fitgirl_extracting">Extracting FitGirl volumes (without the installer)…</string>
+    <string name="cerberus_fitgirl_extract">Extract without installer</string>
+    <string name="cerberus_fitgirl_awaiting_hint">This folder is a FitGirl FreeArc repack. Unpack the volumes with the bundled extractor under Wine instead of running setup.exe.</string>
+    <string name="cerberus_status_awaiting_fitgirl">FitGirl extract pending</string>
     <string name="cerberus_downloads_empty">No downloads yet</string>
     <string name="cerberus_downloads_empty_body">Active and completed game downloads will appear here.</string>
     <string name="cerberus_downloads_error">Could not load downloads.</string>
@@ -3813,7 +3824,7 @@
     <string name="cerberus_downloads_clear">Clear</string>
     <string name="cerberus_downloads_clear_title">Remove old downloads</string>
     <string name="cerberus_downloads_clear_body">Completed, failed and cancelled downloads leave the list. Active downloads stay.</string>
-    <string name="cerberus_downloads_clear_files">Also delete the downloaded files</string>
+    <string name="cerberus_downloads_clear_files">Also delete downloaded files and reset installed games</string>
     <string name="cerberus_archive_password_title">Archive password</string>
     <string name="cerberus_archive_password_body">This archive is protected. Enter the password to extract it.</string>
     <string name="cerberus_archive_password_hint">Password</string>
@@ -3878,6 +3889,7 @@
     <string name="cerberus_installer_step_ready">Ready</string>
     <string name="cerberus_installer_select_hint">Choose the main Windows executable (.exe) to launch this game:</string>
     <string name="cerberus_installer_awaiting_hint">This folder contains a Windows installer. Run it first, then choose the installed game executable.</string>
+    <string name="cerberus_fitgirl_license_note">Uses fitgirl-extractor (GPL-3.0) by pisek.</string>
     <string name="cerberus_installer_advanced">Launch options (optional)</string>
     <string name="cerberus_installer_workdir">Working directory</string>
     <string name="cerberus_installer_args">Launch arguments</string>

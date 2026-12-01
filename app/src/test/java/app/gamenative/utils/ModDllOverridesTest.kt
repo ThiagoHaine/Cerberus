@@ -75,4 +75,23 @@ class ModDllOverridesTest {
         val detected = ModDllOverrides.detectOnlineFix(dir)
         assertTrue(detected.containsAll(listOf("onlinefix64", "steamoverlay64", "winmm")))
     }
+
+    @Test fun skipsMelonBootstrapProxiesWhenMelonLoaderPresent() {
+        val dir = File(temp.root, "Megabonk").apply { mkdirs() }
+        File(dir, "MelonLoader").mkdirs()
+        File(dir, "version.dll").writeBytes(ByteArray(8))
+        File(dir, "winmm.dll").writeBytes(ByteArray(8))
+        File(dir, "dinput8.dll").writeBytes(ByteArray(8))
+        File(dir, "winhttp.dll").writeBytes(ByteArray(8))
+        File(dir, "OnlineFix.ini").writeText("[Main]\nFakeAppId=480\n")
+        File(dir, "SteamOverlay64.dll").writeBytes(ByteArray(8))
+        File(dir, "OnlineFix64.dll").writeBytes(ByteArray(8))
+
+        assertTrue(ModDllOverrides.hasMelonLoader(dir))
+        assertEquals(listOf("winhttp"), ModDllOverrides.detect(dir))
+        val onlineFix = ModDllOverrides.detectOnlineFix(dir)
+        assertTrue(onlineFix.containsAll(listOf("onlinefix64", "steamoverlay64")))
+        assertFalse(onlineFix.contains("winmm"))
+        assertFalse(ModDllOverrides.detect(dir).contains("version"))
+    }
 }

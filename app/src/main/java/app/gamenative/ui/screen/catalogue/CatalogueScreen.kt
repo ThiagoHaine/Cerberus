@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.InstallDesktop
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.Source
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -322,6 +324,14 @@ fun CatalogueScreen(
                 onToggleFavorite = { entry ->
                     scope.launch { libraryRepository.setFavorite(entry.id, !entry.favorite) }
                 },
+                onDeleteInstall = { entry ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            CerberusInstalls.purgeInstall(context, libraryRepository, entry, deleteFiles = true)
+                        }
+                        noticeMessage = context.getString(R.string.cerberus_delete_install_done)
+                    }
+                },
             )
         } else {
         Column(
@@ -535,10 +545,12 @@ private fun CatalogueGameDetail(
     installing: Boolean = false,
     onInstall: (TorrentJob) -> Unit = {},
     onToggleFavorite: (LibraryGame) -> Unit,
+    onDeleteInstall: (LibraryGame) -> Unit = {},
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var descriptionExpanded by remember(game.appId) { mutableStateOf(false) }
     var requirementsExpanded by remember(game.appId) { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<LibraryGame?>(null) }
     val bannerUrl = remember(game) {
         steamHeroBannerUrl(game.identity, game.backgroundUrl, game.headerUrl)
     }
@@ -768,6 +780,24 @@ private fun CatalogueGameDetail(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = stringResource(R.string.cerberus_runtime),
                                 tint = CerberusTokens.textPrimary,
+                            )
+                        }
+                    }
+
+                    if (installedGame != null) {
+                        IconButton(
+                            onClick = { pendingDelete = installedGame },
+                            modifier = Modifier
+                                .size(CerberusTokens.touch)
+                                .clip(RoundedCornerShape(CerberusTokens.radiusMd))
+                                .background(CerberusTokens.bgSurfaceElevated)
+                                .border(1.dp, CerberusTokens.borderSubtle, RoundedCornerShape(CerberusTokens.radiusMd))
+                                .cerberusFocusRing(RoundedCornerShape(CerberusTokens.radiusMd)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = stringResource(R.string.cerberus_delete_install),
+                                tint = CerberusTokens.danger,
                             )
                         }
                     }
@@ -1006,5 +1036,45 @@ private fun CatalogueGameDetail(
                 }
             }
         }
+    }
+
+    pendingDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = CerberusTokens.bgSurfaceElevated,
+            titleContentColor = CerberusTokens.textPrimary,
+            textContentColor = CerberusTokens.textSecondary,
+            shape = RoundedCornerShape(CerberusTokens.radiusXl),
+            title = {
+                Text(
+                    text = stringResource(R.string.cerberus_delete_install_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.cerberus_delete_install_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CerberusTokens.textSecondary,
+                )
+            },
+            confirmButton = {
+                CerberusPrimaryButton(
+                    text = stringResource(R.string.cerberus_delete_install),
+                    onClick = {
+                        pendingDelete = null
+                        onDeleteInstall(entry)
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDelete = null },
+                    modifier = Modifier.heightIn(min = CerberusTokens.touch),
+                ) {
+                    Text(stringResource(R.string.cancel), color = CerberusTokens.textSecondary)
+                }
+            },
+        )
     }
 }

@@ -123,6 +123,7 @@ Cerberus would not exist without the extraordinary work of the open-source commu
 | [**innoextract**](https://github.com/dscharrer/innoextract) | Native extraction of supported Inno Setup installers. Created by Daniel Scharrer. |
 | [**innoextract-android**](https://github.com/alanwoolley/innoextract-android) | The Android port of innoextract used on device. Created by Alan Woolley. |
 | [**jlibtorrent**](https://github.com/frostwire/frostwire-jlibtorrent) / [**libtorrent**](https://github.com/arvidn/libtorrent) | The BitTorrent download engine, by FrostWire and Arvid Norberg, respectively. |
+| [**fitgirl-extractor**](https://github.com/pisek/fitgirl-extractor) | Unpacks FitGirl FreeArc repacks under Wine without running the interactive installer. Created by pisek and contributors. |
 
 Special thanks to the developers and contributors behind Wine, Proton, Box64, FEX, DXVK, VKD3D, Mesa and PulseAudio.
 

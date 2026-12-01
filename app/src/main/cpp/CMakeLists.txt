@@ -70,6 +70,7 @@ add_library(vulkan_renderer SHARED
             lsfg/lsfg_chain.cpp
             lsfg/lsfg_pacer.cpp
             lsfg/vkr_lsfg.cpp
+            lsfg/vkr_bloodframe.cpp
             ${CMAKE_CURRENT_BINARY_DIR}/window_vert.h
             ${CMAKE_CURRENT_BINARY_DIR}/window_frag.h)
 

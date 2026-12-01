@@ -1,5 +1,6 @@
 package app.gamenative.install
 
+import android.content.Context
 import java.io.File
 import java.util.zip.ZipFile
 import timber.log.Timber
@@ -31,10 +32,12 @@ object DownloadInstallBridge {
 
     fun plan(download: File, destination: File, availableBytes: Long): InstallPlan {
         val located = PayloadLocator.locate(download)
-        val required = when (located.kind) {
-            PayloadKind.ARCHIVE -> located.archives.sumOf { uncompressed(it) }
-            PayloadKind.EMPTY -> 0L
-            else -> folderSize(if (download.isDirectory) download else download.parentFile ?: download)
+        val root = if (download.isDirectory) download else download.parentFile ?: download
+        val required = when {
+            located.kind == PayloadKind.ARCHIVE -> located.archives.sumOf { uncompressed(it) }
+            located.kind == PayloadKind.EMPTY -> 0L
+            FitGirlRepackDetector.matches(root) -> FitGirlExtractor.requiredBytes(root)
+            else -> folderSize(root)
         }
         Timber.tag("CerberusInstall").i(
             "plan download=%s destination=%s kind=%s required=%d available=%d archives=%s",
@@ -63,13 +66,22 @@ object DownloadInstallBridge {
         removeArchives: Boolean = true,
         password: String? = null,
         onProgress: (Int) -> Unit = {},
+        context: Context? = null,
     ): InstallInspection {
         if (plan.requiredBytes > plan.availableBytes) {
             return failed(plan.destination, "Not enough free space")
         }
         return when (plan.kind) {
             PayloadKind.EMPTY -> failed(plan.destination, plan.failure ?: "The download folder is missing")
-            PayloadKind.WINDOWS_INSTALLER -> awaiting(plan)
+            PayloadKind.WINDOWS_INSTALLER -> {
+                val root = planRoot(plan)
+                val fitGirl = FitGirlRepackDetector.packRoot(root)
+                if (context != null && fitGirl != null) {
+                    FitGirlExtractor.prepareSession(context, fitGirl, plan.availableBytes)
+                } else {
+                    awaiting(plan)
+                }
+            }
             PayloadKind.PORTABLE -> {
                 if (plan.download.canonicalFile != plan.destination.canonicalFile) {
                     copyTree(plan.download, plan.destination)
@@ -93,7 +105,13 @@ object DownloadInstallBridge {
         }
     }
 
+    private fun planRoot(plan: InstallPlan): File =
+        if (plan.download.isDirectory) plan.download else plan.destination
+
     fun beginInteractive(folder: File): InstallInspection {
+        if (FitGirlRepackDetector.matches(folder) || File(folder, FitGirlExtractorTool.EXE_NAME).isFile) {
+            return FitGirlExtractor.beginInteractive(folder)
+        }
         val inspection = GameInstaller.inspect(folder)
         val installer = inspection.executable?.takeIf { PayloadLocator.isInstaller(it) }
             ?: inspection.executables.firstOrNull { PayloadLocator.isInstaller(it) }
@@ -126,6 +144,12 @@ object DownloadInstallBridge {
      * Files already on disk, including saves, stay where they are.
      */
     fun reconcile(folder: File): InstallInspection {
+        if (FitGirlExtractor.isFitGirl(folder) ||
+            File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
+            File(folder, FitGirlExtractor.STAGING).isDirectory
+        ) {
+            return FitGirlExtractor.finalizeIfNeeded(folder)
+        }
         val inspected = GameInstaller.inspect(folder)
         if (inspected.state == InstallState.READY || inspected.state == InstallState.PENDING) {
             writeState(folder, inspected.state.name, inspected.message)

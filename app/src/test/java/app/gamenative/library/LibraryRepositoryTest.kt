@@ -72,5 +72,15 @@ class LibraryRepositoryTest {
         repository.reconcileInterrupted()
         assertEquals("FAILED", database.libraryDao().get("steam:570")!!.installState)
         assertTrue(File(folder, "Game.exe").isFile)
+
+        repository.recordInstall("Open", "steam:570", GameInstaller.inspect(folder))
+        repository.setFavorite("steam:570", true)
+        repository.resetInstall("steam:570")
+        val reset = database.libraryDao().get("steam:570")!!
+        assertEquals("CATALOGUE", reset.installState)
+        assertNull(reset.folder)
+        assertNull(reset.executable)
+        assertTrue(reset.favorite)
+        assertTrue(File(folder, "Game.exe").isFile)
     }
 }

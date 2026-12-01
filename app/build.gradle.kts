@@ -1,4 +1,4 @@
-import java.util.Properties
+﻿import java.util.Properties
 import java.io.FileInputStream
 
 plugins {
@@ -66,8 +66,8 @@ android {
         buildConfigField("boolean", "XR_BUILD", "false")
         buildConfigField("boolean", "MODERN_XR", "false")
 
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         buildConfigField("boolean", "GOLD", "false")
         fun secret(name: String) =
@@ -100,7 +100,7 @@ android {
             "de",      // German
             "uk",      // Ukrainian
             "it",      // Italian
-            "ro",      // Română
+            "ro",      // RomÃ¢nÄƒ
             "pl",      // Polish
             "ru",      // Russian
             "tr",      // Turkish
@@ -179,7 +179,7 @@ android {
         compose = true
         buildConfig = true
         // Exposes the openxr_loader_for_android AAR's native headers/lib to CMake, for the
-        // (not yet wired into the default build — see xrimmersive/CMakeLists.txt) immersive
+        // (not yet wired into the default build â€” see xrimmersive/CMakeLists.txt) immersive
         // VR native module.
         prefab = true
     }
@@ -192,6 +192,7 @@ android {
             excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
         jniLibs {
+            pickFirsts += "**/libc++_shared.so"
             // 'extractNativeLibs' was not enough to keep the jniLibs and
             // the libs went missing after adding on-demand feature delivery
             useLegacyPackaging = true
@@ -348,7 +349,7 @@ android {
 
     // Meta Quest immersive launch mode's native OpenXR module. Same convention as the
     // other native modules above: not part of the default build (native libs ship as
-    // prebuilt .so files in jniLibs/) — temporarily uncomment to build+test locally,
+    // prebuilt .so files in jniLibs/) â€” temporarily uncomment to build+test locally,
     // then copy the resulting libxrimmersive.so into jniLibs/arm64-v8a/ and re-comment.
     // externalNativeBuild {
     //     cmake {
@@ -379,8 +380,8 @@ dependencies {
     // Winlator
     implementation(libs.bundles.winlator)
     implementation(libs.libarchive.android)
-    // UnRAR (Alexander Roshal): extração de RAR, inclusive RAR5 com senha.
-    // O libarchive desta versão recusa criptografia RAR5. Não usar para criar RAR.
+    // UnRAR (Alexander Roshal): extraÃ§Ã£o de RAR, inclusive RAR5 com senha.
+    // O libarchive desta versÃ£o recusa criptografia RAR5. NÃ£o usar para criar RAR.
     implementation(libs.junrar)
     // innoextract (Daniel Scharrer, zlib) via the Android port (Alan Woolley, MIT).
     // GOG installers are Inno Setup archives. Wine cannot reopen them from this prefix.
@@ -450,3 +451,4 @@ dependencies {
     // Samsung Performance SDK
     implementation(files("src/main/lib/perfsdk-v1.0.0.jar"))
 }
+

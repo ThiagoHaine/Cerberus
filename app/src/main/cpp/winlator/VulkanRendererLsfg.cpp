@@ -3,6 +3,7 @@
 
 #include <cstring>
 #include <string>
+#include <sys/stat.h>
 
 void VulkanRendererContext::createCompositePass() {
     VkAttachmentDescription att{};
@@ -168,16 +169,36 @@ bool VulkanRendererContext::createCompositeTargets(uint32_t w, uint32_t h, uint3
 }
 
 void VulkanRendererContext::destroyLsfg() {
-    if (!lsfg) return;
-    vkr_lsfg_destroy(lsfg);
-    lsfg = nullptr;
+    if (bloodframe) {
+        vkr_bf_destroy(bloodframe);
+        bloodframe = nullptr;
+    }
+    if (lsfg) {
+        vkr_lsfg_destroy(lsfg);
+        lsfg = nullptr;
+    }
     framegenRealFrames = 0;
     framegenMadeFrames = 0;
 }
 
 void VulkanRendererContext::createLsfg() {
-    if (lsfg || lsfgCachePath.empty() || !device || !physicalDevice || !vkd.CreateComputePipelines) return;
+    if (bloodframe || lsfg || !device || !physicalDevice) return;
 
+    if (!makoModelPath.empty() && gipa) {
+        bloodframe = vkr_bf_create(instance, device, physicalDevice, gipa,
+                                   adrenoNativeLibDir.empty() ? nullptr : adrenoNativeLibDir.c_str(),
+                                   makoModelPath.c_str());
+        if (bloodframe) {
+            vkr_bf_configure(bloodframe, framegenMultiplier ? framegenMultiplier : 2u,
+                             framegenFlowScale > 0.0f ? framegenFlowScale : 0.8f,
+                             framegenPerformance);
+            RLOG("BloodFrame/MAKO frame generation ready (%s)", vkr_bf_backend_name(bloodframe));
+            return;
+        }
+        RLOG_E("BloodFrame/MAKO init failed at %s", makoModelPath.c_str());
+    }
+
+    if (lsfgCachePath.empty() || !vkd.CreateComputePipelines) return;
     lsfg = vkr_lsfg_create(device, physicalDevice, lsfgCachePath.c_str());
     if (!lsfg) {
         RLOG_E("LSFG shaders unavailable at %s; frame generation stays off", lsfgCachePath.c_str());
@@ -252,13 +273,13 @@ void VulkanRendererContext::setFrameGenerationEnabled(bool enabled) {
     if (!enabled) {
         if (device) vk_.DeviceWaitIdle(device);
         destroyLsfg();
-    } else if (device && !lsfgCachePath.empty()) {
+    } else if (device && (!makoModelPath.empty() || !lsfgCachePath.empty())) {
         createLsfg();
     }
     fbResized.store(true);
     dirtyCV.notify_one();
-    RLOG("Frame generation composite path %s (supported=%d)",
-         enabled ? "enabled" : "disabled", (int)framegenSupported);
+    RLOG("Frame generation composite path %s (supported=%d bloodframe=%d)",
+         enabled ? "enabled" : "disabled", (int)framegenSupported, bloodframe != nullptr);
 }
 
 bool VulkanRendererContext::isFrameGenerationSupported() const {
@@ -272,7 +293,28 @@ void VulkanRendererContext::setFrameGenerationShaders(const std::string& cachePa
     if (device) vk_.DeviceWaitIdle(device);
     destroyLsfg();
     lsfgCachePath = cachePath;
-    if (framegenRequested && device && !lsfgCachePath.empty()) {
+    // Directory with weights.bin is treated as a MAKO model path.
+    struct stat st{};
+    std::string weights = cachePath + "/weights.bin";
+    if (!cachePath.empty() && stat(weights.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+        makoModelPath = cachePath;
+        lsfgCachePath.clear();
+    }
+    if (framegenRequested && device && (!makoModelPath.empty() || !lsfgCachePath.empty())) {
+        createLsfg();
+    }
+    fbResized.store(true);
+    dirtyCV.notify_one();
+}
+
+void VulkanRendererContext::setFrameGenerationModelPath(const std::string& modelPath) {
+    if (!framegenArmed) return;
+    std::unique_lock<std::shared_mutex> fl(frameMutex);
+    std::lock_guard<std::mutex> lk(renderMutex);
+    if (device) vk_.DeviceWaitIdle(device);
+    destroyLsfg();
+    makoModelPath = modelPath;
+    if (framegenRequested && device && !makoModelPath.empty()) {
         createLsfg();
     }
     fbResized.store(true);
@@ -296,13 +338,25 @@ void VulkanRendererContext::setFrameGenerationMode(int multiplier, int targetRat
     framegenMultiplier = multiplier < 2 ? 2u : (uint32_t)multiplier;
     framegenTargetRate = targetRate < 0 ? 0u : (uint32_t)targetRate;
     framegenFlowScale = flowScalePct <= 0 ? 0.7f : (float)flowScalePct / 100.0f;
-    if (lsfg) {
+    if (bloodframe) {
+        vkr_bf_configure(bloodframe, framegenMultiplier, framegenFlowScale, framegenPerformance);
+    } else if (lsfg) {
         vkr_lsfg_configure(lsfg, framegenMultiplier, framegenTargetRate,
                            framegenFlowScale, framegenRefreshRate);
     }
     if (framegenExtraImages() != previous_images) {
         fbResized.store(true);
         dirtyCV.notify_one();
+    }
+}
+
+void VulkanRendererContext::setFrameGenerationPerformance(bool enabled) {
+    if (!framegenArmed) return;
+    std::unique_lock<std::shared_mutex> fl(frameMutex);
+    std::lock_guard<std::mutex> lk(renderMutex);
+    framegenPerformance = enabled;
+    if (bloodframe) {
+        vkr_bf_configure(bloodframe, framegenMultiplier, framegenFlowScale, framegenPerformance);
     }
 }
 

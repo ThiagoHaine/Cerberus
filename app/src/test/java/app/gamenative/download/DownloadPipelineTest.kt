@@ -62,6 +62,19 @@ class DownloadPipelineTest {
         assertEquals(InstallationStrategy.WINDOWS_INSTALLER, installer.strategy)
         assertTrue(installer.warnings.contains(DownloadMetadataAnalyzer.WARNING_WINDOWS))
 
+        val fitGirl = DownloadMetadataAnalyzer.analyze(
+            listOf(
+                file(0, "setup.exe", 20),
+                file(1, "fg-01.bin", 200),
+                file(2, "fg-02.bin", 200),
+                file(3, "MD5/fitgirl-bins.md5", 1),
+            ),
+        )
+        assertEquals(InstallationStrategy.NATIVE_INSTALLER, fitGirl.strategy)
+        assertTrue(fitGirl.evidence.contains("fitgirl-repack"))
+        assertTrue(fitGirl.warnings.contains(DownloadMetadataAnalyzer.WARNING_ARCHIVE))
+        assertFalse(fitGirl.warnings.contains(DownloadMetadataAnalyzer.WARNING_WINDOWS))
+
         val iso = DownloadMetadataAnalyzer.analyze(listOf(file(0, "Game.iso", 100)))
         assertEquals(InstallationStrategy.DISK_IMAGE, iso.strategy)
 

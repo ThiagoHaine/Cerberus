@@ -118,10 +118,12 @@ class DownloadInstallBridgeTest {
         val folder = File(root, "Stardew Valley [FitGirl Repack]").apply { mkdirs() }
         File(folder, "setup.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
         File(File(folder, "MD5").apply { mkdirs() }, "QuickSFV.EXE").writeBytes(byteArrayOf(0x4D, 0x5A))
+        File(File(folder, "_Redist").apply { mkdirs() }, "dxwebsetup.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
         val waiting = DownloadInstallBridge.execute(DownloadInstallBridge.plan(folder, folder, availableBytes = 10_000))
         assertEquals(InstallState.AWAITING_SESSION, waiting.state)
         assertEquals("setup.exe", waiting.executable)
         assertEquals(InstallState.AWAITING_SESSION, GameInstaller.inspect(folder).state)
+        assertFalse(PayloadLocator.isGameExecutable("_Redist/dxwebsetup.exe"))
 
         val msiFolder = File(root, "msi").apply { mkdirs() }
         File(msiFolder, "Game Setup.msi").writeBytes(byteArrayOf(0xD0.toByte(), 0xCF.toByte()))

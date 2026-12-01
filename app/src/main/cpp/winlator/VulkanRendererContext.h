@@ -114,6 +114,7 @@ struct VkTable {
 static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
 #include "../lsfg/vkr_lsfg.h"
+#include "../lsfg/vkr_bloodframe.h"
 
 struct VkCompositeTarget {
     VkImage        image = VK_NULL_HANDLE;
@@ -151,9 +152,12 @@ public:
     void setFrameGenerationEnabled(bool enabled);
     bool isFrameGenerationSupported() const;
     void setFrameGenerationShaders(const std::string& cachePath);
+    /** MAKO-FG model directory (contains weights.bin). Takes precedence over LSFG shader cache. */
+    void setFrameGenerationModelPath(const std::string& modelPath);
     void setSourceFrameCount(uint64_t count);
     void setFrameGenerationRefreshRate(float hz);
     void setFrameGenerationMode(int multiplier, int targetRate, int flowScalePct);
+    void setFrameGenerationPerformance(bool enabled);
     uint64_t getGeneratedFrameCount() const;
     uint64_t getPresentedFrameCount() const;
     uint64_t getRealFrameCount() const;
@@ -374,13 +378,16 @@ private:
     const bool            framegenArmed = false;
     bool                  framegenArmWarned = false;
     VkrLsfg*              lsfg = nullptr;
+    VkrBloodframe*        bloodframe = nullptr;
     std::string           lsfgCachePath;
+    std::string           makoModelPath;
     bool                  framegenRequested = false;
     bool                  framegenSupported = false;
     bool                  swapchainTransferDst = false;
     uint32_t              framegenMultiplier = 2;
     uint32_t              framegenTargetRate = 0;
     float                 framegenFlowScale = 0.7f;
+    bool                  framegenPerformance = true;
     float                 framegenRefreshRate = 60.0f;
     std::atomic<int32_t>  framegenRefreshMhz{60000};
     std::atomic<uint64_t> framegenSourceFrames{0};

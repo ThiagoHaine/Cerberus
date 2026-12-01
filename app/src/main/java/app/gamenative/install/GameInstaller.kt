@@ -56,9 +56,38 @@ object GameInstaller {
         val gameChoice = chosen?.takeIf { PayloadLocator.isGameExecutable(it) }
         val games = executables.filter { PayloadLocator.isGameExecutable(it) }
         val installer = executables.firstOrNull { PayloadLocator.isInstaller(it) }
+        val fitGirlPack = FitGirlRepackDetector.packRoot(folder)
+        val fitGirlTool = chosen?.takeIf {
+            it.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true)
+        } ?: FitGirlExtractorTool.EXE_NAME.takeIf { name ->
+            executables.any { it.equals(name, ignoreCase = true) } && fitGirlPack != null
+        }
+        // FitGirl volumes still present means the game was not unpacked yet — never READY
+        // on redist leftovers from a bare Inno extract of setup.exe.
+        if (fitGirlPack != null && games.isEmpty()) {
+            val staging = File(fitGirlPack, FitGirlExtractor.STAGING)
+            return inspection(
+                InstallState.AWAITING_SESSION,
+                folder,
+                executables,
+                fitGirlTool ?: installer,
+                FitGirlExtractor.MESSAGE,
+                saved?.workingDirectory.orEmpty(),
+                saved?.launchArgs?.takeIf { it.isNotBlank() } ?: FitGirlExtractor.guestArgs(staging),
+            )
+        }
         return when {
             executables.isEmpty() -> inspection(InstallState.FAILED, folder, executables, null, "No Windows executable was found")
             gameChoice != null -> inspection(InstallState.READY, folder, executables, gameChoice, "Ready", saved?.workingDirectory.orEmpty(), saved?.launchArgs.orEmpty())
+            games.isEmpty() && fitGirlTool != null -> inspection(
+                InstallState.AWAITING_SESSION,
+                folder,
+                executables,
+                fitGirlTool,
+                FitGirlExtractor.MESSAGE,
+                saved?.workingDirectory.orEmpty(),
+                saved?.launchArgs?.takeIf { it.isNotBlank() } ?: FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING)),
+            )
             games.isEmpty() && installer != null -> inspection(InstallState.AWAITING_SESSION, folder, executables, installer, "Run the Windows installer")
             games.size == 1 -> inspection(InstallState.READY, folder, executables, games.single(), "Ready")
             games.size > 1 -> inspection(InstallState.PENDING, folder, executables, null, "Choose the executable")
@@ -108,16 +137,35 @@ object GameInstaller {
         return inspection(InstallState.REMOVING, folder, emptyList(), null, if (deleteFiles) "Files deleted" else "Removed from the library")
     }
 
-    fun applyLaunchPreferences(container: Container) {
+    fun applyLaunchPreferences(context: Context, container: Container) {
         val folderPath = ContainerUtils.getADrivePath(container.drives) ?: return
         val folder = File(folderPath)
         val saved = readMarker(folder)
         val savedGame = saved?.executable?.takeIf { PayloadLocator.isGameExecutable(it) }
-        val preferred = savedGame ?: inspect(folder).executable?.takeIf { PayloadLocator.isGameExecutable(it) }
+        val savedFitGirl = saved?.executable?.takeIf {
+            it.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true)
+        }
+        val preferred = savedGame
+            ?: savedFitGirl
+            ?: inspect(folder).executable?.takeIf {
+                PayloadLocator.isGameExecutable(it) ||
+                    it.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true)
+            }
         if (preferred != null && File(folder, preferred.replace('/', File.separatorChar)).isFile) {
             container.executablePath = preferred.replace('/', '\\')
-            container.execArgs = if (savedGame != null) saved?.launchArgs.orEmpty() else ""
+            container.execArgs = when {
+                savedGame != null || savedFitGirl != null -> saved?.launchArgs.orEmpty()
+                preferred.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true) ->
+                    FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING))
+                else -> ""
+            }
             container.saveData()
+        }
+        val launchingFitGirlTool = preferred?.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true) == true
+        if (launchingFitGirlTool) {
+            FitGirlExtractor.applyInstallRuntime(context, container)
+        } else {
+            FitGirlExtractor.restoreGameRuntime(container)
         }
         runCatching { RuntimeProfile.applyIfNeeded(container, folder) }
             .onFailure { Log.w("Cerberus", "Runtime profile was not applied", it) }

@@ -336,6 +336,12 @@ Java_com_winlator_renderer_VulkanRenderer_nativeSetFrameGenerationShaders(JNIEnv
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_renderer_VulkanRenderer_nativeSetFrameGenerationPerformance(JNIEnv*, jobject, jlong handle, jboolean enabled) {
+    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
+    if (r) r->setFrameGenerationPerformance(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_renderer_VulkanRenderer_nativeSetSourceFrameCount(JNIEnv*, jobject, jlong handle, jlong count) {
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
     if (r) r->setSourceFrameCount((uint64_t)count);

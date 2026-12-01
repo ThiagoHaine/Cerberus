@@ -257,8 +257,24 @@ internal fun CerberusLibraryPane(
 
     // Assistente guiado de instalação / escolha de executável
     installerGame?.let { game ->
-        val executables = remember(game.folder, game.installState) {
-            game.folder?.let { GameInstaller.inspect(File(it)).executables }.orEmpty()
+        val folder = game.folder?.let { File(it) }
+        val fitGirl = remember(game.folder, game.installState) {
+            folder != null && (
+                app.gamenative.install.FitGirlRepackDetector.matches(folder) ||
+                    File(folder, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
+                )
+        }
+        val executables = remember(game.folder, game.installState, fitGirl) {
+            val all = folder?.let { GameInstaller.inspect(it).executables }.orEmpty()
+            if (!fitGirl) {
+                all
+            } else {
+                all.filter { app.gamenative.install.PayloadLocator.isGameExecutable(it) }
+            }.ifEmpty {
+                all.filter {
+                    !it.equals(app.gamenative.install.FitGirlExtractorTool.EXE_NAME, ignoreCase = true)
+                }
+            }
         }
         CerberusInstallerDialog(
             game = game,
@@ -268,6 +284,7 @@ internal fun CerberusLibraryPane(
             onConfirmExecutable = { exe, workDir, args ->
                 onChooseExecutable(game, exe, workDir, args)
             },
+            fitGirlRepack = fitGirl,
         )
     }
 
