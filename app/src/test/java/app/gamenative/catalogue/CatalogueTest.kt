@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,19 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class CatalogueTest {
+    @Test
+    fun foldedPhraseMatchRequiresWholeTokens() {
+        assertTrue(CatalogueText.containsFoldedPhrase("raft [fitgirl repack]", "raft"))
+        assertTrue(CatalogueText.containsFoldedPhrase("stardew valley v1.6", "stardew valley"))
+        assertTrue(CatalogueText.containsFoldedPhrase("peak", "peak"))
+        assertFalse(CatalogueText.containsFoldedPhrase("minecraft", "raft"))
+        assertFalse(CatalogueText.containsFoldedPhrase("craft", "raft"))
+        assertFalse(CatalogueText.containsFoldedPhrase("draft", "raft"))
+        assertFalse(CatalogueText.containsFoldedPhrase("moonlight peaks", "peak"))
+        assertFalse(CatalogueText.containsFoldedPhrase("peaks of yore", "peak"))
+        assertFalse(CatalogueText.containsFoldedPhrase("grand theft auto vi", "grand theft auto v"))
+    }
+
     private val complete = """
         {"570":{"success":true,"data":{
           "type":"game","name":"Pokémon Legends","steam_appid":570,

@@ -3,8 +3,12 @@ package app.gamenative.ui.screen.cerberus
 import android.content.Context
 import android.os.StatFs
 import app.gamenative.install.DownloadInstallBridge
+import app.gamenative.install.FitGirlExtractor
+import app.gamenative.install.FitGirlExtractorTool
+import app.gamenative.install.FitGirlRepackDetector
 import app.gamenative.install.GameInstaller
 import app.gamenative.install.InstallState
+import app.gamenative.install.PayloadKind
 import app.gamenative.install.PayloadLocator
 import app.gamenative.library.LibraryGame
 import app.gamenative.library.LibraryRepository
@@ -25,6 +29,38 @@ internal object CerberusInstalls {
             inspected.executables.any { PayloadLocator.isGameExecutable(it) }
     }
 
+    /**
+     * Downloads UI: the torrent [saveDir] may still hold FitGirl bins while the playable
+     * game lives under CustomGames / a nested pack. Prefer a library READY folder that
+     * still has a game exe; otherwise inspect/finalize the save tree.
+     */
+    fun isReadyForPlay(saveDir: File, installed: LibraryGame?): Boolean {
+        installed
+            ?.takeIf { it.installState == InstallState.READY.name }
+            ?.folder
+            ?.let { path -> if (playable(File(path))) return true }
+        val candidates = linkedSetOf<File>()
+        resolvePlayableFolder(saveDir)?.let { candidates += it }
+        candidates += saveDir
+        saveDir.listFiles()
+            ?.filter { it.isDirectory && !it.name.startsWith(".") }
+            ?.forEach { child ->
+                resolvePlayableFolder(child)?.let { candidates += it }
+                candidates += child
+            }
+        for (candidate in candidates) {
+            if (playable(candidate)) return true
+            if (app.gamenative.install.FitGirlExtractor.isFitGirl(candidate) ||
+                File(candidate, app.gamenative.install.FitGirlExtractor.STAGING).isDirectory ||
+                File(candidate, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
+            ) {
+                val finalized = app.gamenative.install.FitGirlExtractor.finalizeIfNeeded(candidate)
+                if (finalized.state == InstallState.READY) return true
+            }
+        }
+        return false
+    }
+
     /** The recorded folder, or the internal copy with the same name when the original no longer has the game. */
     fun resolvePlayableFolder(folder: File?): File? {
         if (playable(folder)) return folder
@@ -32,6 +68,107 @@ internal object CerberusInstalls {
         return CustomGameScanner.scanRootPaths
             .map { File(it, name) }
             .firstOrNull { playable(it) }
+    }
+
+    /**
+     * True when Install should relaunch the FitGirl Wine session instead of re-planning the
+     * (possibly emptied) torrent saveDir. `prepareRuntime` migrates the pack to CustomGames.
+     */
+    fun canResumeFitGirlSession(game: LibraryGame?): Boolean {
+        val folder = resolveLibraryInstallFolder(game) ?: game?.folder?.let { File(it) } ?: return false
+        val pack = FitGirlRepackDetector.packRoot(folder) ?: folder
+        val toolPresent = File(pack, FitGirlExtractorTool.EXE_NAME).isFile ||
+            File(pack, FitGirlExtractorTool.BAT_NAME).isFile ||
+            File(pack, FitGirlExtractorTool.LEGACY_EXE_NAME).isFile
+        if (!FitGirlRepackDetector.matches(pack) && !toolPresent) return false
+        val state = game?.installState
+        return state == InstallState.AWAITING_SESSION.name ||
+            state == InstallState.INSTALLING.name ||
+            state == InstallState.FAILED.name ||
+            File(pack, FitGirlExtractor.STAGING).isDirectory ||
+            File(pack, ".cerberus-fg-staging").isDirectory
+    }
+
+    /** Library folder may still point at an emptied torrent saveDir after migrate. */
+    fun resolveLibraryInstallFolder(game: LibraryGame?): File? {
+        if (game == null) return null
+        game.folder?.let { path -> findPayloadRoot(File(path)) }?.let { return it }
+        val names = linkedSetOf<String>()
+        game.folder?.let { names += File(it).name }
+        game.title.takeIf { it.isNotBlank() }?.let { names += it }
+        // "Cuphead: Game & Soundtrack…" must still match "Cuphead [FitGirl Repack]".
+        val tokens = linkedSetOf<String>()
+        for (name in names) {
+            name.lowercase()
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 4 && it != "fitgirl" && it != "repack" }
+                .forEach { tokens += it }
+        }
+        for (root in CustomGameScanner.scanRootPaths) {
+            for (name in names) {
+                findPayloadRoot(File(root, name))?.let { return it }
+            }
+            File(root).listFiles()
+                ?.asSequence()
+                ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                ?.firstOrNull { candidate ->
+                    val lower = candidate.name.lowercase()
+                    names.any { name ->
+                        candidate.name.equals(name, ignoreCase = true) ||
+                            name.contains(candidate.name, ignoreCase = true) ||
+                            candidate.name.contains(name.take(24), ignoreCase = true)
+                    } || tokens.any { token -> lower.contains(token) }
+                }
+                ?.let { findPayloadRoot(it) }
+                ?.let { return it }
+        }
+        return game.folder?.let { File(it) }?.takeIf { it.isDirectory }
+    }
+
+    /**
+     * Payload folder for Install: prefer an intact FitGirl/game tree under [job.saveDir],
+     * then the library folder, then a CustomGames copy left by emulated-storage migration.
+     */
+    fun resolveInstallFolder(job: TorrentJob, libraryGame: LibraryGame?): File {
+        val saveDir = File(job.saveDir)
+        findPayloadRoot(saveDir)?.let { return it }
+        libraryGame?.folder?.let { path ->
+            findPayloadRoot(File(path))?.let { return it }
+        }
+        val names = linkedSetOf<String>()
+        job.name.takeIf { it.isNotBlank() }?.let { names += it }
+        saveDir.listFiles()?.mapTo(names) { it.name }
+        for (root in CustomGameScanner.scanRootPaths) {
+            for (name in names) {
+                findPayloadRoot(File(root, name))?.let { return it }
+            }
+            File(root).listFiles()
+                ?.asSequence()
+                ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                ?.mapNotNull { findPayloadRoot(it) }
+                ?.firstOrNull { candidate ->
+                    names.any { name ->
+                        candidate.name.equals(name, ignoreCase = true) ||
+                            candidate.path.contains(name, ignoreCase = true)
+                    }
+                }
+                ?.let { return it }
+        }
+        return saveDir
+    }
+
+    private fun findPayloadRoot(folder: File): File? {
+        if (!folder.isDirectory) return null
+        FitGirlRepackDetector.packRoot(folder)?.let { return it }
+        if (File(folder, FitGirlExtractorTool.EXE_NAME).isFile) return folder
+        if (File(folder, FitGirlExtractorTool.LEGACY_EXE_NAME).isFile) return folder
+        val located = PayloadLocator.locate(folder)
+        if (located.kind != PayloadKind.EMPTY) return folder
+        return folder.listFiles()
+            ?.asSequence()
+            ?.filter { it.isDirectory && !it.name.startsWith(".") }
+            ?.mapNotNull { child -> findPayloadRoot(child) }
+            ?.firstOrNull()
     }
 
     /**
@@ -121,9 +258,10 @@ internal object CerberusInstalls {
         context: Context,
         job: TorrentJob,
         password: String?,
+        libraryGame: LibraryGame? = null,
         onProgress: (Int) -> Unit,
     ): app.gamenative.install.InstallInspection {
-        val folder = File(job.saveDir)
+        val folder = resolveInstallFolder(job, libraryGame)
         val available = runCatching { StatFs(folder.absolutePath).availableBytes }.getOrDefault(0L)
         val already = if (password == null) GameInstaller.inspect(folder) else null
         val extracted = if (already?.state == InstallState.READY) {

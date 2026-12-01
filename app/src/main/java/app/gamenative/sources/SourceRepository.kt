@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.gamenative.catalogue.CatalogueText
 import app.gamenative.sources.db.DownloadSourceEntity
 import app.gamenative.sources.db.SourceCandidateEntity
 import app.gamenative.sources.db.SourceDatabase
@@ -160,8 +161,18 @@ class SourceRepository internal constructor(
         dao.setEnabled(sourceId, enabled)
     }
 
-    suspend fun optionsFor(identity: String, title: String = ""): List<SourceCandidate> =
-        dao.forGame(identity, app.gamenative.catalogue.CatalogueText.fold(title)).map { it.toModel() }
+    suspend fun optionsFor(identity: String, title: String = ""): List<SourceCandidate> {
+        val folded = CatalogueText.fold(title)
+        return dao.forGame(identity, folded)
+            .map { it.toModel() }
+            .filter { candidate ->
+                candidate.catalogueIdentity == identity ||
+                    (
+                        folded.length >= 3 &&
+                            CatalogueText.containsFoldedPhrase(CatalogueText.fold(candidate.title), folded)
+                    )
+            }
+    }
 
     suspend fun replace(
         sourceId: Long,

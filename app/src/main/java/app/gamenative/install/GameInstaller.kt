@@ -32,11 +32,14 @@ object GameInstaller {
         if (!folder.isDirectory) return emptyList()
         val root = folder.canonicalFile
         return root.walkTopDown()
-            .onEnter { directory -> directory == root || !directory.name.startsWith(".cerberus") }
+            .onEnter { directory ->
+                directory == root ||
+                    (!directory.name.startsWith(".cerberus") && directory.name != FitGirlExtractor.STAGING)
+            }
             .filter { file ->
                 if (!file.isFile || file.name.startsWith("unins", ignoreCase = true)) return@filter false
                 val name = file.name.lowercase()
-                name.endsWith(".exe") || name.endsWith(".msi")
+                name.endsWith(".exe") || name.endsWith(".msi") || FitGirlExtractorTool.isToolName(file.name)
             }
             .map { file ->
                 file.canonicalFile.path.removePrefix(root.path).trimStart('\\', '/').replace('\\', '/')
@@ -57,15 +60,16 @@ object GameInstaller {
         val games = executables.filter { PayloadLocator.isGameExecutable(it) }
         val installer = executables.firstOrNull { PayloadLocator.isInstaller(it) }
         val fitGirlPack = FitGirlRepackDetector.packRoot(folder)
-        val fitGirlTool = chosen?.takeIf {
-            it.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true)
-        } ?: FitGirlExtractorTool.EXE_NAME.takeIf { name ->
-            executables.any { it.equals(name, ignoreCase = true) } && fitGirlPack != null
-        }
+        val fitGirlTool = chosen?.takeIf { FitGirlExtractorTool.isToolName(it) }
+            ?: FitGirlExtractorTool.BAT_NAME.takeIf { name ->
+                executables.any { it.equals(name, ignoreCase = true) } && fitGirlPack != null
+            }
+            ?: FitGirlExtractorTool.EXE_NAME.takeIf { name ->
+                executables.any { it.equals(name, ignoreCase = true) } && fitGirlPack != null
+            }
         // FitGirl volumes still present means the game was not unpacked yet — never READY
         // on redist leftovers from a bare Inno extract of setup.exe.
         if (fitGirlPack != null && games.isEmpty()) {
-            val staging = File(fitGirlPack, FitGirlExtractor.STAGING)
             return inspection(
                 InstallState.AWAITING_SESSION,
                 folder,
@@ -73,7 +77,7 @@ object GameInstaller {
                 fitGirlTool ?: installer,
                 FitGirlExtractor.MESSAGE,
                 saved?.workingDirectory.orEmpty(),
-                saved?.launchArgs?.takeIf { it.isNotBlank() } ?: FitGirlExtractor.guestArgs(staging),
+                fitGirlLaunchArgs(fitGirlTool, saved),
             )
         }
         return when {
@@ -86,13 +90,19 @@ object GameInstaller {
                 fitGirlTool,
                 FitGirlExtractor.MESSAGE,
                 saved?.workingDirectory.orEmpty(),
-                saved?.launchArgs?.takeIf { it.isNotBlank() } ?: FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING)),
+                fitGirlLaunchArgs(fitGirlTool, saved),
             )
             games.isEmpty() && installer != null -> inspection(InstallState.AWAITING_SESSION, folder, executables, installer, "Run the Windows installer")
             games.size == 1 -> inspection(InstallState.READY, folder, executables, games.single(), "Ready")
             games.size > 1 -> inspection(InstallState.PENDING, folder, executables, null, "Choose the executable")
             else -> inspection(InstallState.PENDING, folder, executables, null, "Choose the executable")
         }
+    }
+
+    private fun fitGirlLaunchArgs(tool: String?, saved: SavedLaunch?): String {
+        if (tool != null && tool.equals(FitGirlExtractorTool.BAT_NAME, ignoreCase = true)) return ""
+        return saved?.launchArgs?.takeIf { it.isNotBlank() }
+            ?: FitGirlExtractor.guestArgs(File(".", FitGirlExtractor.STAGING))
     }
 
     fun choose(
@@ -142,27 +152,27 @@ object GameInstaller {
         val folder = File(folderPath)
         val saved = readMarker(folder)
         val savedGame = saved?.executable?.takeIf { PayloadLocator.isGameExecutable(it) }
-        val savedFitGirl = saved?.executable?.takeIf {
-            it.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true)
-        }
+        val savedFitGirl = saved?.executable?.takeIf { FitGirlExtractorTool.isToolName(it) }
         val preferred = savedGame
             ?: savedFitGirl
             ?: inspect(folder).executable?.takeIf {
-                PayloadLocator.isGameExecutable(it) ||
-                    it.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true)
+                PayloadLocator.isGameExecutable(it) || FitGirlExtractorTool.isToolName(it)
             }
         if (preferred != null && File(folder, preferred.replace('/', File.separatorChar)).isFile) {
             container.executablePath = preferred.replace('/', '\\')
             container.execArgs = when {
                 savedGame != null || savedFitGirl != null -> saved?.launchArgs.orEmpty()
-                preferred.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true) ->
-                    FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING))
+                FitGirlExtractorTool.isToolName(preferred) ->
+                    if (preferred.equals(FitGirlExtractorTool.BAT_NAME, ignoreCase = true)) {
+                        ""
+                    } else {
+                        FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING))
+                    }
                 else -> ""
             }
             container.saveData()
         }
-        val launchingFitGirlTool = preferred?.equals(FitGirlExtractorTool.EXE_NAME, ignoreCase = true) == true
-        if (launchingFitGirlTool) {
+        if (FitGirlExtractorTool.isToolName(preferred)) {
             FitGirlExtractor.applyInstallRuntime(context, container)
         } else {
             FitGirlExtractor.restoreGameRuntime(container)

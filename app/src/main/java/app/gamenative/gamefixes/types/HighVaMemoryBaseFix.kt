@@ -1,6 +1,7 @@
 package app.gamenative.gamefixes
 
 import android.content.Context
+import app.gamenative.install.FitGirlExtractorTool
 import com.winlator.container.Container
 import java.io.File
 import java.io.RandomAccessFile
@@ -33,6 +34,11 @@ class HighVaMemoryBaseFix(
             .replace('\\', '/')
             .substringAfterLast('/')
         if (exeName.isEmpty() || !exeName.endsWith(".exe", ignoreCase = true)) return false
+        // Install helpers (arc-unpack) are not game PEs — false-positive movabs matches corrupt them.
+        if (FitGirlExtractorTool.isToolName(exeName)) {
+            Timber.tag(TAG).i("Skipping high-VA patch for install tool %s (%s)", exeName, gameId)
+            return false
+        }
         val target = File(installPath, exeName)
         if (!target.isFile) return false
         return try {

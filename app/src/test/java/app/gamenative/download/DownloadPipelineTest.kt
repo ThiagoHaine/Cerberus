@@ -74,6 +74,25 @@ class DownloadPipelineTest {
         assertTrue(fitGirl.evidence.contains("fitgirl-repack"))
         assertTrue(fitGirl.warnings.contains(DownloadMetadataAnalyzer.WARNING_ARCHIVE))
         assertFalse(fitGirl.warnings.contains(DownloadMetadataAnalyzer.WARNING_WINDOWS))
+        assertEquals("FitGirl", fitGirl.formatLabel)
+
+        // Redist .exe/.dll noise must not steal FitGirl into UNKNOWN/DIRECT.
+        val fitGirlNoisy = DownloadMetadataAnalyzer.analyze(
+            listOf(
+                file(0, "Game [FitGirl Repack]/setup.exe", 20),
+                file(1, "Game [FitGirl Repack]/fg-01.bin", 200),
+                file(2, "Game [FitGirl Repack]/_CommonRedist/VC_redist.x64.exe", 10),
+                file(3, "Game [FitGirl Repack]/_CommonRedist/d3dcompiler_47.dll", 10),
+                file(4, "Game [FitGirl Repack]/optional/extra.zip", 80),
+            ),
+        )
+        assertEquals(InstallationStrategy.NATIVE_INSTALLER, fitGirlNoisy.strategy)
+        assertTrue(fitGirlNoisy.evidence.contains("fitgirl-repack"))
+
+        val fitGirlNoHyphen = DownloadMetadataAnalyzer.analyze(
+            listOf(file(0, "setup.exe", 20), file(1, "fg01.bin", 200)),
+        )
+        assertEquals(InstallationStrategy.NATIVE_INSTALLER, fitGirlNoHyphen.strategy)
 
         val iso = DownloadMetadataAnalyzer.analyze(listOf(file(0, "Game.iso", 100)))
         assertEquals(InstallationStrategy.DISK_IMAGE, iso.strategy)

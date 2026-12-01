@@ -200,15 +200,43 @@ fun CerberusShell(
                 }
                 LibraryAction.LOCATE -> importFolder.launch(null)
                 LibraryAction.RETRY -> {
-                    val folder = game.folder?.let { File(it) }
-                    val inspected = withContext(Dispatchers.IO) {
-                        folder?.let { GameInstaller.inspect(it) }
+                    val resolved = withContext(Dispatchers.IO) {
+                        CerberusInstalls.resolveLibraryInstallFolder(game)
                     }
-                    if (inspected != null && inspected.state == app.gamenative.install.InstallState.READY) {
-                        val saved = repository.adoptReadyFolder(game.id, inspected) ?: game
-                        launchGame(context, repository, saved, onClickPlay) { notice = it }
-                    } else {
-                        notice = context.getString(R.string.cerberus_install_failed)
+                    if (resolved != null && resolved.path != game.folder) {
+                        repository.moveFolder(game.id, resolved.absolutePath)
+                    }
+                    val latest = game.copy(folder = resolved?.absolutePath ?: game.folder)
+                    val inspected = withContext(Dispatchers.IO) {
+                        resolved?.let { GameInstaller.inspect(it) }
+                    }
+                    when {
+                        inspected?.state == app.gamenative.install.InstallState.READY -> {
+                            val saved = repository.adoptReadyFolder(latest.id, inspected) ?: latest
+                            launchGame(context, repository, saved, onClickPlay) { notice = it }
+                        }
+                        CerberusInstalls.canResumeFitGirlSession(latest) ||
+                            inspected?.state == app.gamenative.install.InstallState.AWAITING_SESSION -> {
+                            // FAILED FitGirl still has bins under CustomGames — relaunch unpack.
+                            if (inspected != null) {
+                                repository.recordInstall(
+                                    latest.title,
+                                    latest.catalogueIdentity,
+                                    inspected.copy(
+                                        state = app.gamenative.install.InstallState.AWAITING_SESSION,
+                                        folder = resolved?.absolutePath ?: inspected.folder,
+                                    ),
+                                    latest.coverUrl,
+                                )
+                            }
+                            launchGame(
+                                context,
+                                repository,
+                                latest.copy(installState = "AWAITING_SESSION"),
+                                onClickPlay,
+                            ) { notice = it }
+                        }
+                        else -> notice = context.getString(R.string.cerberus_install_failed)
                     }
                 }
                 LibraryAction.WAIT -> notice = context.getString(R.string.cerberus_not_ready)

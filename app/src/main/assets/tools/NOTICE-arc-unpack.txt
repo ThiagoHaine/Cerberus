@@ -1,0 +1,16 @@
+arc-unpack (arc-unpacker) v1.0.14
+https://github.com/JoeyKhd/arc-unpacker
+
+Copyright (c) the arc-unpacker authors.
+Licensed under either of:
+  - MIT License (LICENSE-MIT)
+  - Apache License, Version 2.0 (LICENSE-APACHE)
+at the user's option. See the upstream repository for the full texts.
+
+Cerberus redistributes the prebuilt Windows PE (arc-unpack.exe) to install
+FitGirl-style Inno+FreeArc repacks under Wine without running setup.exe
+interactively. The tool runs the repack's own install script and post-install
+steps, then exits so the Wine guest can terminate.
+
+SHA-256 (arc-unpack.exe):
+a7c5ba06d2a852473559cfac3f614ae28d7ea3ebec0cbc3c1e869d14a4555f7b

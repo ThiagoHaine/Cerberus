@@ -692,31 +692,13 @@ class MainViewModel @Inject constructor(
     }
 
     private suspend fun maybeOfferAiDebugRun(context: Context, appId: String, sessionLengthMs: Long): Boolean {
-        val trigger = when {
-            !gameWindowSeen -> "no_window"
-            sessionLengthMs in 1 until SHORT_SESSION_MS -> "short_session"
-            else -> return false
-        }
-        return offerAiDebugRun(context, appId, trigger)
+        // Cerberus does not ship GameNative's "AI debug / ask for help" exit prompts.
+        // FitGirl unpack and other Wine guest sessions often exit without a game window and
+        // would falsely look like a failed launch.
+        return false
     }
 
-    private suspend fun offerAiDebugRun(context: Context, appId: String, trigger: String): Boolean {
-        if (PrefManager.hideAiFeatures) return false
-        return try {
-            val container = ContainerUtils.getContainer(context, appId)
-            val now = System.currentTimeMillis()
-            val lastShownForGame = container.getExtra("ai_debug_offer_last_shown", "0").toLongOrNull() ?: 0L
-            if (now - lastShownForGame < AI_DEBUG_OFFER_INTERVAL_MS) return false
-
-            container.putExtra("ai_debug_offer_last_shown", now.toString())
-            container.saveData()
-            _uiEvent.send(MainUiEvent.ShowAiDebugOffer(appId, trigger))
-            true
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to evaluate AI debug offer for $appId")
-            false
-        }
-    }
+    private suspend fun offerAiDebugRun(context: Context, appId: String, trigger: String): Boolean = false
 
     private suspend fun handleExitCloudSync(context: Context, appId: String, gameId: Int) {
     }

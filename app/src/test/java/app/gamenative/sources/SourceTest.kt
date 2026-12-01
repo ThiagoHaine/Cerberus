@@ -229,6 +229,30 @@ class SourceTest {
     }
 
     @Test
+    fun shortGameNamesDoNotMatchSubstringTitles() = runBlocking {
+        val repository = repository()
+        val document = """
+            {"name":"FitGirl","downloads":[
+              {"title":"Raft","fileSize":"1 GB","uploadDate":"2026-01-01",
+               "uris":["magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},
+              {"title":"Minecraft","fileSize":"1 GB","uploadDate":"2026-01-02",
+               "uris":["magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]},
+              {"title":"Craft","fileSize":"1 GB","uploadDate":"2026-01-03",
+               "uris":["magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"]},
+              {"title":"Peak","fileSize":"1 GB","uploadDate":"2026-01-04",
+               "uris":["magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd"]},
+              {"title":"Moonlight Peaks","fileSize":"1 GB","uploadDate":"2026-01-05",
+               "uris":["magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]},
+              {"title":"Peaks of Yore","fileSize":"1 GB","uploadDate":"2026-01-06",
+               "uris":["magnet:?xt=urn:btih:ffffffffffffffffffffffffffffffffffffffff"]}
+            ]}
+        """.trimIndent()
+        repository.add("", document = document)
+        assertEquals(listOf("Raft"), repository.optionsFor("steam:648800", "Raft").map { it.title })
+        assertEquals(listOf("Peak"), repository.optionsFor("steam:123456", "Peak").map { it.title })
+    }
+
+    @Test
     fun installLinksAcceptBothSchemesAndTheJsonArrayForm() {
         val encoded = URLEncoder.encode(
             "[\"https://example.test/a.json\",\"https://example.test/b.json\"]",

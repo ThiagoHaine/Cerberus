@@ -83,11 +83,13 @@ object DownloadMetadataAnalyzer {
             )
         val fitGirl = app.gamenative.install.FitGirlRepackDetector.matchesPaths(paths)
         if (fitGirl) evidence += "fitgirl-repack"
+        // FitGirl wins first: packs often ship redist .exe/.dll that look like a "game tree"
+        // and would otherwise fall through to UNKNOWN / DIRECT before NATIVE_INSTALLER.
         val strategy = when {
+            fitGirl -> InstallationStrategy.NATIVE_INSTALLER
             hasGameTree && archiveDominant -> InstallationStrategy.UNKNOWN
             hasGameTree && disks.isNotEmpty() -> InstallationStrategy.UNKNOWN
             hasGameTree -> InstallationStrategy.DIRECT
-            fitGirl && gameExecutables.isEmpty() -> InstallationStrategy.NATIVE_INSTALLER
             rootInstallers.isNotEmpty() && gameExecutables.isEmpty() -> InstallationStrategy.WINDOWS_INSTALLER
             disks.isNotEmpty() && archives.isEmpty() -> InstallationStrategy.DISK_IMAGE
             archives.isNotEmpty() && disks.isEmpty() && gameExecutables.isEmpty() -> InstallationStrategy.NATIVE_ARCHIVE
@@ -160,8 +162,14 @@ object DownloadMetadataAnalyzer {
         if (!normalized.endsWith(".exe", ignoreCase = true)) return false
         if (redist.containsMatchIn(normalized)) return false
         if (installerFile.containsMatchIn(normalized)) return false
+        // Keep torrent classification aligned with install-time payload rules.
+        if (app.gamenative.install.PayloadLocator.isAuxiliary(normalized)) return false
+        if (app.gamenative.install.PayloadLocator.isInstaller(normalized)) return false
         val name = normalized.substringAfterLast('/').lowercase()
-        val blocked = listOf("unins", "uninstall", "crash", "updater", "update", "vcredist", "dxsetup", "dotnet")
+        val blocked = listOf(
+            "unins", "uninstall", "crash", "updater", "update", "vcredist", "vc_redist",
+            "dxsetup", "dxwebsetup", "dotnet", "oalinst", "physx", "fitgirl-extractor", "arc-unpack",
+        )
         return blocked.none { name.contains(it) }
     }
 
@@ -210,14 +218,19 @@ object DownloadMetadataAnalyzer {
     }
 
     private fun formatLabel(strategy: InstallationStrategy, names: List<String>, groups: List<VolumeGroup>): String {
-        if (groups.isNotEmpty()) return groups.joinToString(", ") { it.format }.uppercase()
+        if (strategy == InstallationStrategy.NATIVE_INSTALLER && names.any { it.startsWith("fg") && it.endsWith(".bin") }) {
+            return "FitGirl"
+        }
+        if (groups.isNotEmpty() && strategy != InstallationStrategy.NATIVE_INSTALLER) {
+            return groups.joinToString(", ") { it.format }.uppercase()
+        }
         val archive = names.firstNotNullOfOrNull { archiveFormat(it) }
         if (archive != null && strategy == InstallationStrategy.NATIVE_ARCHIVE) return archive.uppercase()
         return when (strategy) {
             InstallationStrategy.DIRECT -> "Windows"
             InstallationStrategy.WINDOWS_INSTALLER -> "Windows installer"
             InstallationStrategy.DISK_IMAGE -> "Disk image"
-            InstallationStrategy.NATIVE_INSTALLER -> "Native installer"
+            InstallationStrategy.NATIVE_INSTALLER -> "FitGirl / FreeArc"
             InstallationStrategy.NATIVE_ARCHIVE -> archive?.uppercase() ?: "Archive"
             InstallationStrategy.UNKNOWN -> "Unknown"
         }

@@ -3889,7 +3889,7 @@
     <string name="cerberus_installer_step_ready">Ready</string>
     <string name="cerberus_installer_select_hint">Choose the main Windows executable (.exe) to launch this game:</string>
     <string name="cerberus_installer_awaiting_hint">This folder contains a Windows installer. Run it first, then choose the installed game executable.</string>
-    <string name="cerberus_fitgirl_license_note">Uses fitgirl-extractor (GPL-3.0) by pisek.</string>
+    <string name="cerberus_fitgirl_license_note">Uses arc-unpack (MIT/Apache-2.0) by JoeyKhd.</string>
     <string name="cerberus_installer_advanced">Launch options (optional)</string>
     <string name="cerberus_installer_workdir">Working directory</string>
     <string name="cerberus_installer_args">Launch arguments</string>

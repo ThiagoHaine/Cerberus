@@ -31,6 +31,8 @@ class FitGirlRepackDetectorTest {
                 listOf("setup.exe", "fg-01.bin", "MD5/fitgirl-bins.md5"),
             ),
         )
+        assertTrue(FitGirlRepackDetector.matchesPaths(listOf("pack/setup.exe", "pack/fg01.bin")))
+        assertTrue(FitGirlRepackDetector.matchesPaths(listOf("Setup.exe", "fg_02.bin")))
         assertFalse(FitGirlRepackDetector.matchesPaths(listOf("setup.exe", "data.bin")))
         assertFalse(FitGirlRepackDetector.matches(File(root, "empty").apply { mkdirs() }))
     }

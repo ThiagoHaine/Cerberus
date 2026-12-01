@@ -7,8 +7,10 @@ import java.io.File
  * Name heuristics never invent a path; only files already on disk decide.
  */
 object FitGirlRepackDetector {
-    private val volumeName = Regex("(?i)^fg-.+\\.bin$")
-    private val selectiveVolume = Regex("(?i)^fg-selective-.*\\.bin$")
+    /** `fg-01.bin`, `fg_01.bin`, `fg01.bin`, `fg-selective-ost.bin`, … */
+    private val volumeName = Regex("(?i)^fg[-_]?.*\\.bin$")
+    private val selectiveVolume = Regex("(?i)^fg[-_]?selective.*\\.bin$")
+    private val redistPath = Regex("(?i)(^|/)(_?commonredist|_?redist|prerequisites|dxredist)(/|$)")
 
     /**
      * Directory that actually holds `setup.exe` + `fg-*.bin`.
@@ -35,8 +37,11 @@ object FitGirlRepackDetector {
     fun matchesPaths(paths: Iterable<String>): Boolean {
         val normalized = paths.map { it.replace('\\', '/') }
         val hasSetup = normalized.any { path ->
+            if (redistPath.containsMatchIn(path)) return@any false
             val name = path.substringAfterLast('/')
-            name.equals("setup.exe", ignoreCase = true) && !path.contains("/redist/", ignoreCase = true)
+            name.equals("setup.exe", ignoreCase = true) ||
+                // Some mirrors rename the Inno bootstrap; still FitGirl when fg-*.bin sit beside it.
+                (name.startsWith("setup", ignoreCase = true) && name.endsWith(".exe", ignoreCase = true))
         }
         if (!hasSetup) return false
         return normalized.any { path -> volumeName.matches(path.substringAfterLast('/')) }

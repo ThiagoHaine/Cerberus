@@ -113,6 +113,11 @@ interface SourceDao {
     )
     suspend fun forIdentity(identity: String): List<SourceCandidateEntity>
 
+    /**
+     * [folded] still uses instr as a cheap prefilter; [SourceRepository.optionsFor]
+     * keeps only whole-token phrase matches so short titles like "raft"/"peak"
+     * do not hit "minecraft"/"peaks".
+     */
     @Query(
         """
         SELECT source_candidate.* FROM source_candidate

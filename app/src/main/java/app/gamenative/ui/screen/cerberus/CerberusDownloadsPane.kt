@@ -117,20 +117,16 @@ internal fun CerberusDownloadsPane(
         if (extracting) return
         val existing = gameFor(job)
         val saveDir = File(job.saveDir)
-        val saveReady = password == null &&
-            GameInstaller.inspect(CerberusInstalls.resolvePlayableFolder(saveDir) ?: saveDir).state ==
-            InstallState.READY
-        // Only Play when THIS download folder is ready. A stale library READY from an
-        // older extract (wrong folder / _Redist leftover) must not skip Install.
-        if (saveReady) {
-            val playable = existing?.takeIf {
-                it.folder != null && File(it.folder!!).path ==
-                    (CerberusInstalls.resolvePlayableFolder(saveDir) ?: saveDir).path
-            } ?: existing
-            if (playable != null) {
-                onPlay(playable)
-                return
-            }
+        // Library READY + playable folder wins (FitGirl often leaves bins in saveDir while
+        // the game lives under CustomGames). playable() rejects stale redist leftovers.
+        // After migrate, saveDir may be empty while AWAITING still lives under CustomGames —
+        // relaunch that session instead of re-planning an EMPTY torrent folder.
+        if (password == null && existing != null &&
+            (CerberusInstalls.isReadyForPlay(saveDir, existing) ||
+                CerberusInstalls.canResumeFitGirlSession(existing))
+        ) {
+            onPlay(existing)
+            return
         }
         extracting = true
         extractingJobId = job.id
@@ -140,7 +136,7 @@ internal fun CerberusDownloadsPane(
         scope.launch {
             val inspection = try {
                 withContext(Dispatchers.IO) {
-                    CerberusInstalls.run(context, job, password) { percent ->
+                    CerberusInstalls.run(context, job, password, libraryGame = existing) { percent ->
                         if (percent > lastPercent) {
                             lastPercent = percent
                             main.post {
@@ -538,12 +534,8 @@ private fun DownloadJobCard(
             ) {
                 when (job.state) {
                     TorrentState.COMPLETED -> {
-                        // Trust the download folder on disk, not a stale library READY
-                        // from an older extract (e.g. FitGirl Inno leftovers in _Redist).
                         val ready = remember(job.saveDir, installed?.folder, installed?.installState) {
-                            val root = File(job.saveDir)
-                            val resolved = CerberusInstalls.resolvePlayableFolder(root) ?: root
-                            GameInstaller.inspect(resolved).state == InstallState.READY
+                            CerberusInstalls.isReadyForPlay(File(job.saveDir), installed)
                         }
                         CerberusPrimaryButton(
                             text = stringResource(

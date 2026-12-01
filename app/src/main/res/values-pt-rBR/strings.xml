@@ -3555,7 +3555,7 @@
     <string name="cerberus_fitgirl_extract">Extrair sem instalador</string>
     <string name="cerberus_fitgirl_awaiting_hint">Esta pasta é um repack FitGirl FreeArc. Descompacte os volumes com o extrator embutido sob Wine, em vez de executar o setup.exe.</string>
     <string name="cerberus_status_awaiting_fitgirl">Extração FitGirl pendente</string>
-    <string name="cerberus_fitgirl_license_note">Usa fitgirl-extractor (GPL-3.0) de pisek.</string>
+    <string name="cerberus_fitgirl_license_note">Usa arc-unpack (MIT/Apache-2.0) de JoeyKhd.</string>
     <string name="cerberus_downloads_empty">Nenhum download</string>
     <string name="cerberus_downloads_empty_body">Seus downloads ativos e concluídos aparecerão aqui.</string>
     <string name="cerberus_downloads_error">Não foi possível carregar os downloads.</string>
