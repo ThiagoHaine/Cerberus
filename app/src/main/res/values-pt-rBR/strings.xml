@@ -3406,12 +3406,16 @@
     <string name="catalogue_search">Pesquisar</string>
     <string name="catalogue_fetch">Buscar ficha</string>
     <string name="catalogue_empty">Descubra jogos de Windows para adicionar à sua biblioteca.</string>
+    <string name="catalogue_most_played">Mais jogados</string>
+    <string name="catalogue_most_played_empty">Não foi possível carregar os jogos mais jogados agora. Verifique a conexão e tente de novo.</string>
     <string name="catalogue_no_results">Nenhum jogo encontrado.</string>
     <string name="catalogue_no_results_body">Verifique a ortografia ou tente outro título.</string>
     <string name="catalogue_more">Carregar mais</string>
     <string name="catalogue_download">Baixar</string>
     <string name="catalogue_about">Sobre o jogo</string>
     <string name="catalogue_screenshots">Capturas de tela</string>
+    <string name="catalogue_screenshot_open">Abrir captura %1$d</string>
+    <string name="catalogue_screenshot_close">Fechar captura</string>
     <string name="catalogue_requirements">Requisitos do sistema</string>
     <string name="catalogue_download_options">Opções de download</string>
     <string name="catalogue_no_sources_for_game">Nenhuma opção de download disponível nas suas fontes configuradas.</string>

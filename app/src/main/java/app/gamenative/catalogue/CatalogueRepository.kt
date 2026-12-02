@@ -20,6 +20,9 @@ class CatalogueRepository internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
     private val pageSize: Int = 20,
 ) {
+    @Volatile private var mostPlayedRanks: List<Int> = emptyList()
+    @Volatile private var mostPlayedFetchedAt: Long = 0L
+
     fun observe(appId: Int): Flow<CatalogueGame?> = dao.observe(appId).map { it?.toModel() }
 
     suspend fun details(appId: Int): CatalogueGame {
@@ -87,6 +90,58 @@ class CatalogueRepository internal constructor(
         return CataloguePage(rows, next)
     }
 
+    /**
+     * Empty Explore listing: public most-played chart, names/assets resolved in bulk via GetItems.
+     * Ranks stay in memory for [MOST_PLAYED_TTL_MS]. Chart endpoints do not use an API key.
+     */
+    suspend fun mostPlayed(cursor: String? = null): CataloguePage {
+        val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val ranks = loadMostPlayedRanks()
+        if (ranks.isEmpty()) return CataloguePage(emptyList(), null)
+        val slice = ranks.drop(offset).take(pageSize)
+        val games = resolveChartGames(slice)
+        val next = if (offset + slice.size < ranks.size) (offset + slice.size).toString() else null
+        return CataloguePage(games, next)
+    }
+
+    private suspend fun loadMostPlayedRanks(): List<Int> {
+        val now = clock()
+        val cached = mostPlayedRanks
+        if (cached.isNotEmpty() && now - mostPlayedFetchedAt in 0..MOST_PLAYED_TTL_MS) return cached
+        return try {
+            val body = client.fetchMostPlayed()
+            SteamChartsParser.parseMostPlayed(body).also { ranks ->
+                mostPlayedRanks = ranks
+                mostPlayedFetchedAt = now
+            }
+        } catch (_: Exception) {
+            cached
+        }
+    }
+
+    private suspend fun resolveChartGames(appIds: List<Int>): List<CatalogueGame> {
+        if (appIds.isEmpty()) return emptyList()
+        val cached = appIds.mapNotNull { id -> dao.get(id)?.toModel()?.takeIf { it.name.isNotBlank() } }
+            .associateBy { it.appId }
+        val missing = appIds.filter { it !in cached }
+        val fetched = if (missing.isEmpty()) {
+            emptyMap()
+        } else {
+            try {
+                val language = SteamLanguages.code()
+                val body = client.fetchStoreItems(missing, language)
+                SteamChartsParser.parseStoreItems(body, clock(), client.storeItemsUrl(missing, language))
+                    .onEach { indexHit(it) }
+                    .associateBy { it.appId }
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+        return appIds.mapNotNull { id ->
+            (fetched[id] ?: cached[id])?.takeIf { CatalogueProducts.acceptsTitle(it.name) }
+        }
+    }
+
     private suspend fun indexHit(hit: CatalogueGame) {
         val existing = dao.get(hit.appId)
         if (existing?.detailsFetched == true) {
@@ -97,6 +152,8 @@ class CatalogueRepository internal constructor(
     }
 
     companion object {
+        private const val MOST_PLAYED_TTL_MS = 60L * 60L * 1000L
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE catalogue_game ADD COLUMN detailsFetched INTEGER NOT NULL DEFAULT 0")

@@ -253,6 +253,33 @@ class SourceTest {
     }
 
     @Test
+    fun trademarkAndPunctuationStillFindDownloadSources() = runBlocking {
+        val repository = repository()
+        val document = """
+            {"name":"FitGirl","downloads":[
+              {"title":"Plants vs Zombies Garden Warfare 2","fileSize":"8 GB","uploadDate":"2026-01-01",
+               "uris":["magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},
+              {"title":"The Sims 4","fileSize":"20 GB","uploadDate":"2026-01-02",
+               "uris":["magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]},
+              {"title":"Grand Theft Auto VI","fileSize":"100 GB","uploadDate":"2026-01-03",
+               "uris":["magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"]}
+            ]}
+        """.trimIndent()
+        repository.add("", document = document)
+        assertEquals(
+            listOf("Plants vs Zombies Garden Warfare 2"),
+            repository.optionsFor("steam:1921110", "Plants vs Zombies ™ Garden Warfare 2").map { it.title },
+        )
+        assertEquals(
+            listOf("The Sims 4"),
+            repository.optionsFor("steam:1222670", "The Sims™ 4").map { it.title },
+        )
+        assertTrue(
+            repository.optionsFor("steam:271590", "Grand Theft Auto V").isEmpty(),
+        )
+    }
+
+    @Test
     fun http403MarksTheSourceAsForbiddenAndKeepsThePreviousIndex() = runBlocking {
         val server = MockWebServer()
         server.start()

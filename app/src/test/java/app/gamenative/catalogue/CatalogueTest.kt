@@ -35,6 +35,57 @@ class CatalogueTest {
         assertFalse(CatalogueText.containsFoldedPhrase("grand theft auto vi", "grand theft auto v"))
     }
 
+    @Test
+    fun foldStripsTrademarkPunctuationAndAccents() {
+        assertEquals(
+            "plants vs zombies garden warfare 2",
+            CatalogueText.fold("Plants vs Zombies ™ Garden Warfare 2"),
+        )
+        assertEquals("the sims 4", CatalogueText.fold("The Sims™ 4"))
+        assertEquals("foo bar and baz", CatalogueText.fold("Foo, Bar and Baz"))
+        assertEquals("pokemon legends", CatalogueText.fold("Pokémon Legends"))
+    }
+
+    @Test
+    fun longTitlesMatchOnThreeTokenRunsAfterNormalization() {
+        assertTrue(
+            CatalogueText.matchesGameTitle(
+                CatalogueText.fold("Plants vs Zombies Garden Warfare 2"),
+                CatalogueText.fold("Plants vs Zombies ™ Garden Warfare 2"),
+            ),
+        )
+        assertTrue(
+            CatalogueText.matchesGameTitle(
+                CatalogueText.fold("The Sims 4"),
+                CatalogueText.fold("The Sims™ 4 Get to Work"),
+            ),
+        )
+        assertTrue(
+            CatalogueText.matchesGameTitle(
+                CatalogueText.fold("Plants vs Zombies Garden Warfare 2 - FitGirl Repack"),
+                CatalogueText.fold("Plants vs. Zombies, Garden Warfare 2"),
+            ),
+        )
+        assertFalse(
+            CatalogueText.matchesGameTitle(
+                CatalogueText.fold("Grand Theft Auto VI"),
+                CatalogueText.fold("Grand Theft Auto V"),
+            ),
+        )
+        assertFalse(
+            CatalogueText.matchesGameTitle(
+                CatalogueText.fold("The Elder Scrolls IV Oblivion"),
+                CatalogueText.fold("The Elder Scrolls V Skyrim"),
+            ),
+        )
+        assertFalse(
+            CatalogueText.matchesGameTitle(
+                CatalogueText.fold("Minecraft"),
+                CatalogueText.fold("Raft"),
+            ),
+        )
+    }
+
     private val complete = """
         {"570":{"success":true,"data":{
           "type":"game","name":"Pokémon Legends","steam_appid":570,
@@ -177,6 +228,50 @@ class CatalogueTest {
         assertEquals(7, parsed.rawCount)
         assertEquals(R.string.genre_adventure, CatalogueGenres.labelRes("Adventure"))
         assertNull(CatalogueGenres.labelRes("Made Up"))
+    }
+
+    @Test
+    fun mostPlayedChartParsesRanksAndResolvesBulkNames() = runBlocking {
+        val charts = """
+            {"response":{"ranks":[
+              {"rank":1,"appid":730},
+              {"rank":2,"appid":570},
+              {"rank":3,"appid":578080}
+            ]}}
+        """.trimIndent()
+        val filenameToken = "\${FILENAME}"
+        val items = """
+            {"response":{"store_items":[
+              {"success":1,"appid":730,"name":"Counter-Strike 2",
+               "assets":{"asset_url_format":"steam/apps/730/$filenameToken",
+                 "header":"header.jpg","library_capsule":"library_600x900.jpg"},
+               "basic_info":{"short_description":"CS2"}},
+              {"success":1,"appid":570,"name":"Dota 2"},
+              {"success":1,"appid":578080,"name":"PUBG Soundtrack"}
+            ]}}
+        """.trimIndent()
+        assertEquals(listOf(730, 570, 578080), SteamChartsParser.parseMostPlayed(charts))
+        val parsedItems = SteamChartsParser.parseStoreItems(items, 10L, "https://example.test/items")
+        assertEquals(listOf(730, 570), parsedItems.map { it.appId })
+        assertTrue(parsedItems.first().headerUrl!!.endsWith("steam/apps/730/header.jpg"))
+
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(MockResponse().setBody(charts))
+        server.enqueue(MockResponse().setBody(items))
+        val root = server.url("/").toString().trimEnd('/')
+        val client = SteamStoreClient(
+            http = OkHttpClient(),
+            baseUrl = root,
+            apiBaseUrl = root,
+            minIntervalMs = 0,
+        )
+        val repository = memoryRepository(client)
+        val page = repository.mostPlayed()
+        assertEquals(listOf(730, 570), page.games.map { it.appId })
+        assertEquals("Counter-Strike 2", page.games.first().name)
+        assertNull(page.nextCursor)
+        server.shutdown()
     }
 
     private fun memoryRepository(client: SteamStoreClient): CatalogueRepository {

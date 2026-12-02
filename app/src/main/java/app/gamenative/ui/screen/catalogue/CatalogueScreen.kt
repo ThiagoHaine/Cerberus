@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,12 +35,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.InstallDesktop
@@ -72,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -79,6 +85,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.gamenative.R
 import app.gamenative.catalogue.CatalogueException
@@ -146,6 +154,7 @@ fun CatalogueScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     var hasSearched by rememberSaveable { mutableStateOf(false) }
+    var showingMostPlayed by rememberSaveable { mutableStateOf(true) }
     var games by remember { mutableStateOf<List<CatalogueGame>>(emptyList()) }
     var cursor by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<CatalogueGame?>(null) }
@@ -220,7 +229,9 @@ fun CatalogueScreen(
             errorMessage = null
             hasSearched = true
             try {
-                val page = repository.search(query)
+                val blank = query.trim().isEmpty()
+                showingMostPlayed = blank
+                val page = if (blank) repository.mostPlayed() else repository.search(query)
                 games = page.games.distinctBy { it.appId }
                 cursor = page.nextCursor
             } catch (error: Exception) {
@@ -265,13 +276,19 @@ fun CatalogueScreen(
                 loading = false
             }
         } else if (games.isEmpty() && !hasSearched) {
-            // Carrega jogos já em cache local se houver, para evitar tela em branco
-            runCatching { repository.search("") }.onSuccess { page ->
-                if (page.games.isNotEmpty()) {
+            loading = true
+            errorMessage = null
+            showingMostPlayed = true
+            runCatching { repository.mostPlayed() }
+                .onSuccess { page ->
                     games = page.games.distinctBy { it.appId }
                     cursor = page.nextCursor
+                    hasSearched = true
                 }
-            }
+                .onFailure { error ->
+                    errorMessage = error.message
+                }
+            loading = false
         }
     }
 
@@ -372,6 +389,10 @@ fun CatalogueScreen(
                 )
             }
 
+            if (showingMostPlayed && games.isNotEmpty() && !loading) {
+                CerberusSectionHeader(title = stringResource(R.string.catalogue_most_played))
+            }
+
             if (loading) {
                 ExploreSkeletonGrid(modifier = Modifier.weight(1f))
             } else if (games.isEmpty()) {
@@ -381,7 +402,7 @@ fun CatalogueScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (hasSearched) {
+                    if (hasSearched && !showingMostPlayed) {
                         CerberusEmptyState(
                             title = stringResource(R.string.catalogue_no_results),
                             body = stringResource(R.string.catalogue_no_results_body),
@@ -389,8 +410,8 @@ fun CatalogueScreen(
                         )
                     } else {
                         CerberusEmptyState(
-                            title = stringResource(R.string.catalogue_title),
-                            body = stringResource(R.string.catalogue_empty),
+                            title = stringResource(R.string.catalogue_most_played),
+                            body = stringResource(R.string.catalogue_most_played_empty),
                             icon = Icons.Rounded.Explore,
                         )
                     }
@@ -437,7 +458,11 @@ fun CatalogueScreen(
                                             scope.launch {
                                                 loadingMore = true
                                                 try {
-                                                    val page = repository.search(query, next)
+                                                    val page = if (showingMostPlayed) {
+                                                        repository.mostPlayed(next)
+                                                    } else {
+                                                        repository.search(query, next)
+                                                    }
                                                     games = (games + page.games).distinctBy { it.appId }
                                                     cursor = page.nextCursor
                                                 } catch (error: Exception) {
@@ -532,6 +557,90 @@ private fun ExploreSkeletonGrid(modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun ScreenshotLightbox(
+    urls: List<String>,
+    initialPage: Int,
+    title: String,
+    onDismiss: () -> Unit,
+) {
+    if (urls.isEmpty()) return
+    val start = initialPage.coerceIn(0, urls.lastIndex)
+    val pagerState = rememberPagerState(initialPage = start, pageCount = { urls.size })
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.94f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(CerberusTokens.spaceLg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CoilImage(
+                        imageModel = { urls[page] },
+                        imageOptions = ImageOptions(
+                            contentScale = ContentScale.Fit,
+                            contentDescription = title,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            ),
+                    )
+                }
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(CerberusTokens.spaceMd)
+                    .size(CerberusTokens.touch)
+                    .clip(CircleShape)
+                    .background(CerberusTokens.bgBase.copy(alpha = 0.72f))
+                    .cerberusFocusRing(CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.catalogue_screenshot_close),
+                    tint = CerberusTokens.textPrimary,
+                )
+            }
+            if (urls.size > 1) {
+                Text(
+                    text = "${pagerState.currentPage + 1} / ${urls.size}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CerberusTokens.textSecondary,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = CerberusTokens.spaceXl),
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CatalogueGameDetail(
@@ -556,8 +665,19 @@ private fun CatalogueGameDetail(
     var descriptionExpanded by remember(game.appId) { mutableStateOf(false) }
     var requirementsExpanded by remember(game.appId) { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<LibraryGame?>(null) }
+    var screenshotPage by remember(game.appId) { mutableStateOf<Int?>(null) }
+    val screenshots = remember(game.screenshots) { game.screenshots.take(8) }
     val bannerUrl = remember(game) {
         steamHeroBannerUrl(game.identity, game.backgroundUrl, game.headerUrl)
+    }
+
+    screenshotPage?.let { initialPage ->
+        ScreenshotLightbox(
+            urls = screenshots,
+            initialPage = initialPage,
+            title = game.name,
+            onDismiss = { screenshotPage = null },
+        )
     }
 
     LazyColumn(
@@ -939,12 +1059,15 @@ private fun CatalogueGameDetail(
                         contentPadding = PaddingValues(horizontal = CerberusTokens.spaceLg),
                         horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
                     ) {
-                        items(game.screenshots.take(8)) { shotUrl ->
+                        itemsIndexed(screenshots) { index, shotUrl ->
                             CoilImage(
                                 imageModel = { shotUrl },
                                 imageOptions = ImageOptions(
                                     contentScale = ContentScale.Crop,
-                                    contentDescription = game.name,
+                                    contentDescription = stringResource(
+                                        R.string.catalogue_screenshot_open,
+                                        index + 1,
+                                    ),
                                 ),
                                 modifier = Modifier
                                     .width(248.dp)
@@ -955,7 +1078,9 @@ private fun CatalogueGameDetail(
                                         1.dp,
                                         CerberusTokens.borderSubtle,
                                         RoundedCornerShape(CerberusTokens.radiusMd),
-                                    ),
+                                    )
+                                    .clickable { screenshotPage = index }
+                                    .cerberusFocusRing(RoundedCornerShape(CerberusTokens.radiusMd)),
                             )
                         }
                     }

@@ -114,9 +114,10 @@ interface SourceDao {
     suspend fun forIdentity(identity: String): List<SourceCandidateEntity>
 
     /**
-     * [folded] still uses instr as a cheap prefilter; [SourceRepository.optionsFor]
-     * keeps only whole-token phrase matches so short titles like "raft"/"peak"
-     * do not hit "minecraft"/"peaks".
+     * [folded] is a cheap instr prefilter (full folded title, or the first three tokens
+     * for long names). [SourceRepository.optionsFor] then applies [CatalogueText.matchesGameTitle]
+     * so short titles like "raft"/"peak" do not hit "minecraft"/"peaks", while long titles
+     * can still match after stripping ™ and similar noise.
      */
     @Query(
         """

@@ -3662,12 +3662,16 @@
     <string name="catalogue_search">Search</string>
     <string name="catalogue_fetch">Fetch sheet</string>
     <string name="catalogue_empty">Discover Windows games to add to your library.</string>
+    <string name="catalogue_most_played">Most played</string>
+    <string name="catalogue_most_played_empty">Could not load the most played games right now. Check your connection and try again.</string>
     <string name="catalogue_no_results">No games matched your search.</string>
     <string name="catalogue_no_results_body">Check the spelling or try a different title.</string>
     <string name="catalogue_more">Load more</string>
     <string name="catalogue_download">Download</string>
     <string name="catalogue_about">About</string>
     <string name="catalogue_screenshots">Screenshots</string>
+    <string name="catalogue_screenshot_open">Open screenshot %1$d</string>
+    <string name="catalogue_screenshot_close">Close screenshot</string>
     <string name="catalogue_requirements">System requirements</string>
     <string name="catalogue_download_options">Download options</string>
     <string name="catalogue_no_sources_for_game">No download options from your configured sources yet.</string>

@@ -7,6 +7,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -15,13 +20,15 @@ import okhttp3.Request
  *
  * Termos consultados em https://steamcommunity.com/dev/apiterms (Steam Web API Terms of Use):
  * a chave de API, quando existe, é pessoal e não pode ser compartilhada; o uso não pode
- * prejudicar a Valve nem os assinantes. `appdetails` não usa chave. O Cerberus guarda a
- * ficha no aparelho para a busca do próprio usuário e não republica um catálogo.
- * O intervalo mínimo entre chamadas evita rajadas. Não há chave no código.
+ * prejudicar a Valve nem os assinantes. `appdetails`, `storesearch`, charts e GetItems
+ * usados aqui não exigem chave. O Cerberus guarda a ficha no aparelho para a busca do
+ * próprio usuário e não republica um catálogo. O intervalo mínimo entre chamadas evita
+ * rajadas. Não há chave no código.
  */
 internal class SteamStoreClient(
     private val http: OkHttpClient = defaultClient(),
     private val baseUrl: String = DEFAULT_BASE,
+    private val apiBaseUrl: String = DEFAULT_API_BASE,
     private val minIntervalMs: Long = 1_000,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -36,10 +43,43 @@ internal class SteamStoreClient(
         return "$baseUrl/api/storesearch/?term=$encoded&l=$language&cc=US&start=$start"
     }
 
+    fun mostPlayedUrl(): String = "$apiBaseUrl/ISteamChartsService/GetMostPlayedGames/v1/"
+
+    fun storeItemsUrl(appIds: List<Int>, language: String = SteamLanguages.code()): String {
+        val input = buildJsonObject {
+            putJsonArray("ids") {
+                appIds.forEach { id ->
+                    add(buildJsonObject { put("appid", id) })
+                }
+            }
+            putJsonObject("context") {
+                put("language", language)
+                put("country_code", "US")
+            }
+            putJsonObject("data_request") {
+                put("include_basic_info", true)
+                put("include_assets", true)
+            }
+        }.toString()
+        return apiBaseUrl.toHttpUrl()
+            .newBuilder()
+            .addPathSegments("IStoreBrowseService/GetItems/v1/")
+            .addQueryParameter("input_json", input)
+            .build()
+            .toString()
+    }
+
     suspend fun fetchAppDetails(appId: Int, language: String = SteamLanguages.code()): String =
         get(sourceUrl(appId, language))
 
     suspend fun fetchStoreSearch(term: String, start: Int): String = get(searchUrl(term, start))
+
+    suspend fun fetchMostPlayed(): String = get(mostPlayedUrl())
+
+    suspend fun fetchStoreItems(appIds: List<Int>, language: String = SteamLanguages.code()): String {
+        if (appIds.isEmpty()) return """{"response":{"store_items":[]}}"""
+        return get(storeItemsUrl(appIds, language))
+    }
 
     private suspend fun get(url: String): String {
         gate.withLock {
@@ -71,6 +111,7 @@ internal class SteamStoreClient(
 
     companion object {
         const val DEFAULT_BASE = "https://store.steampowered.com"
+        const val DEFAULT_API_BASE = "https://api.steampowered.com"
         const val USER_AGENT = "Cerberus/0.1.0"
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
