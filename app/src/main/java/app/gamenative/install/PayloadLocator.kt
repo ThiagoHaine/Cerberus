@@ -27,6 +27,22 @@ internal object PayloadLocator {
 
     fun isInstaller(relativePath: String): Boolean = installerName.containsMatchIn(relativePath.replace('\\', '/'))
 
+    /**
+     * The game installer, not a DLC or a redistributable that happens to be named setup.
+     * Paths are sorted by the scanner, so the DLC folder would otherwise win.
+     */
+    fun primaryInstaller(paths: List<String>): String? {
+        val installers = paths.map { it.replace('\\', '/') }.filter { isInstaller(it) && !isAuxiliary(it) }
+        if (installers.isEmpty()) return null
+        val base = installers.filter { path ->
+            val lower = path.lowercase()
+            !lower.startsWith("dlc/") && !lower.contains("/dlc/")
+        }
+        return (base.ifEmpty { installers }).minWithOrNull(
+            compareBy<String> { path -> path.count { it == '/' } }.thenBy { it.length },
+        )
+    }
+
     fun isAuxiliary(relativePath: String): Boolean {
         val normalized = relativePath.replace('\\', '/')
         val name = normalized.substringAfterLast('/').lowercase()

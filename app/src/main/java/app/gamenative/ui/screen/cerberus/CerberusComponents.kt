@@ -34,11 +34,14 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -489,6 +492,61 @@ fun CerberusStatusBadge(
 }
 
 @Composable
+fun CerberusInstallStateRow(
+    installState: String,
+    canOverride: Boolean,
+    onMarkInstalled: () -> Unit,
+    onMarkAwaiting: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        CerberusStatusBadge(
+            visual = cerberusInstallStatus(installState),
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (canOverride) {
+            Box {
+                IconButton(
+                    onClick = { expanded = true },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.cerberus_install_state_menu),
+                        tint = CerberusTokens.textSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.cerberus_mark_installed)) },
+                        onClick = {
+                            expanded = false
+                            onMarkInstalled()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.cerberus_mark_awaiting)) },
+                        onClick = {
+                            expanded = false
+                            onMarkAwaiting()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun CerberusSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
@@ -748,6 +806,7 @@ fun CerberusPosterCard(
     badge: CerberusStatusVisual? = null,
     favorite: Boolean = false,
     onClick: () -> Unit,
+    underTitle: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
     footer: (@Composable () -> Unit)? = null,
 ) {
@@ -813,6 +872,7 @@ fun CerberusPosterCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (underTitle != null) underTitle()
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,

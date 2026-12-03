@@ -157,6 +157,13 @@ object FreeArcExtractor {
         val output = File(sessionOf(pack) ?: File(pack, WORK), OUTPUT)
         val log = FreeArcExtractorTool.readLog(pack)
         val volumes = FreeArcRepackDetector.volumes(pack).map { it.name }
+        if (ExtractCompletion.isMarked(pack) && output.isDirectory && contained(output).isNotEmpty() &&
+            contained(output).none { escapes(output, it) }
+        ) {
+            mergeInto(output, pack)
+            cleanup(pack)
+            return GameInstaller.inspect(pack)
+        }
         if (log == null) {
             val games = GameInstaller.scanExecutables(pack).filter { PayloadLocator.isGameExecutable(it) }
             if (games.isNotEmpty()) return GameInstaller.inspect(pack)

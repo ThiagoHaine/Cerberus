@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.util.Log;
 
@@ -14,24 +15,25 @@ import com.winlator.core.NetworkHelper;
 import com.winlator.xenvironment.EnvironmentComponent;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.List;
 
 public class NetworkInfoUpdateComponent extends EnvironmentComponent {
+    private static final String TAG = "NetworkInfoUpdateComponent";
+
     private BroadcastReceiver broadcastReceiver;
+    private WifiManager.MulticastLock multicastLock;
 
     @Override
     public void start() {
-        Log.d("NetworkInfoUpdateComponent", "Starting...");
+        Log.d(TAG, "Starting...");
         Context context = environment.getContext();
         final NetworkHelper networkHelper = new NetworkHelper(context);
-        updateIFAddrsFile(networkHelper.getIFAddresses());
-        updateEtcHostsFile(networkHelper.getIPv4Address());
-        this.broadcastReceiver = new BroadcastReceiver() { // from class: com.winlator.xenvironment.components.NetworkInfoUpdateComponent.1
-            @Override // android.content.BroadcastReceiver
+        publishNetwork(networkHelper);
+        acquireMulticastLock(context);
+        this.broadcastReceiver = new BroadcastReceiver() {
+            @Override
             public void onReceive(Context context2, Intent intent) {
-                NetworkInfoUpdateComponent.this.updateIFAddrsFile(networkHelper.getIFAddresses());
-                NetworkInfoUpdateComponent.this.updateEtcHostsFile(networkHelper.getIPv4Address());
+                publishNetwork(networkHelper);
             }
         };
         IntentFilter filter = new IntentFilter();
@@ -45,14 +47,54 @@ public class NetworkInfoUpdateComponent extends EnvironmentComponent {
 
     @Override
     public void stop() {
-        Log.d("NetworkInfoUpdateComponent", "Stopping...");
+        Log.d(TAG, "Stopping...");
+        releaseMulticastLock();
         if (broadcastReceiver != null) {
             try {
                 environment.getContext().unregisterReceiver(broadcastReceiver);
             } catch(Exception e) {
-                Log.e("NetworkInfoUpdateComponent", "Failed to unregister broadcast receiver: " + e);
+                Log.e(TAG, "Failed to unregister broadcast receiver: " + e);
             }
             broadcastReceiver = null;
+        }
+    }
+
+    private void publishNetwork(NetworkHelper networkHelper) {
+        String ipv4 = networkHelper.getIPv4Address();
+        List<String> dnsServers = networkHelper.getDnsServers();
+        updateIFAddrsFile(networkHelper.getIFAddresses());
+        updateEtcHostsFile(ipv4);
+        updateResolvConf(dnsServers);
+        Log.i(TAG, "Guest IPv4 " + ipv4 + " dns " + dnsServers);
+    }
+
+    private void acquireMulticastLock(Context context) {
+        if (multicastLock != null && multicastLock.isHeld()) return;
+        try {
+            WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) {
+                Log.w(TAG, "WifiManager unavailable; multicast discovery stays filtered");
+                return;
+            }
+            multicastLock = wifi.createMulticastLock("cerberus-guest");
+            multicastLock.setReferenceCounted(false);
+            multicastLock.acquire();
+            Log.d(TAG, "Multicast lock acquired");
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Failed to acquire multicast lock", e);
+            multicastLock = null;
+        }
+    }
+
+    private void releaseMulticastLock() {
+        WifiManager.MulticastLock lock = multicastLock;
+        multicastLock = null;
+        if (lock != null && lock.isHeld()) {
+            try {
+                lock.release();
+            } catch (RuntimeException e) {
+                Log.e(TAG, "Failed to release multicast lock", e);
+            }
         }
     }
 
@@ -79,8 +121,12 @@ public class NetworkInfoUpdateComponent extends EnvironmentComponent {
     }
 
     public void updateEtcHostsFile(String ipAddress) {
-        String ip = ipAddress != null ? ipAddress : "127.0.0.1";
         File file = new File(environment.getImageFs().getRootDir(), "etc/hosts");
-        FileUtils.writeString(file, ip + "\tlocalhost\n");
+        FileUtils.writeString(file, NetworkHelper.hostsFile(ipAddress));
+    }
+
+    public void updateResolvConf(List<String> dnsServers) {
+        File file = new File(environment.getImageFs().getRootDir(), "etc/resolv.conf");
+        FileUtils.writeString(file, NetworkHelper.resolvConf(dnsServers));
     }
 }

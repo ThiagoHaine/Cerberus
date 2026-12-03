@@ -6,6 +6,7 @@ import app.gamenative.install.DownloadInstallBridge
 import app.gamenative.install.FitGirlExtractor
 import app.gamenative.install.FitGirlExtractorTool
 import app.gamenative.install.GameInstaller
+import app.gamenative.install.InstalledFolder
 import app.gamenative.install.InstallInspection
 import app.gamenative.install.InstallState
 import java.io.File
@@ -83,15 +84,21 @@ class LibraryRepository internal constructor(
         dao.all().filter { it.folder != null }.forEach { row ->
             val folder = File(row.folder!!)
             if (!folder.isDirectory) return@forEach
-            val inspection = if (
+            val prepared = when {
+                app.gamenative.install.ExtractCompletion.readOverride(folder) ==
+                    app.gamenative.install.ExtractCompletion.AWAITING -> null
                 FitGirlExtractor.isFitGirl(folder) ||
-                File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
-                File(folder, FitGirlExtractor.STAGING).isDirectory
-            ) {
-                FitGirlExtractor.finalizeIfNeeded(folder)
-            } else {
-                GameInstaller.inspect(folder)
+                    File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
+                    File(folder, FitGirlExtractor.STAGING).isDirectory ->
+                    FitGirlExtractor.finalizeIfNeeded(folder)
+                app.gamenative.install.FreeArcExtractor.isSession(folder) ||
+                    app.gamenative.install.FreeArcRepackDetector.matches(folder) ->
+                    app.gamenative.install.FreeArcExtractor.finalizeIfNeeded(folder)
+                else -> null
             }
+            val inspection = app.gamenative.install.ExtractCompletion.apply(folder, null)
+                ?: prepared
+                ?: GameInstaller.inspect(folder)
             val current = row.toModel()
             if (current.installState == InstallState.READY.name && inspection.state == InstallState.FAILED) return@forEach
             if (inspection.state.name == current.installState && inspection.executable == current.executable) return@forEach
@@ -219,17 +226,116 @@ class LibraryRepository internal constructor(
 
     /** Promote FitGirl staging / refresh install state after the Wine guest closes. */
     suspend fun finalizeFitGirlAfterSession(id: String) {
-        val current = dao.get(id)?.toModel() ?: return
-        val folderPath = current.folder ?: return
-        val folder = File(folderPath)
-        if (!FitGirlExtractor.isFitGirl(folder) &&
-            !File(folder, FitGirlExtractorTool.EXE_NAME).isFile &&
-            !File(folder, FitGirlExtractor.STAGING).isDirectory
-        ) {
-            return
+        settleAfterGuest(null, id)
+    }
+
+    /**
+     * Re-reads the folder after the guest closes and adopts the container executable
+     * when the player already pointed the runtime at the game.
+     */
+    suspend fun settleAfterGuest(context: android.content.Context?, id: String): LibraryGame? {
+        val current = dao.get(id)?.toModel() ?: return null
+        val recorded = current.folder?.let { File(it) }?.takeIf { it.isDirectory }
+        val folder = if (context != null) {
+            InstalledFolder.resolve(context, current.title, recorded) ?: recorded
+        } else {
+            recorded
+        } ?: return null
+        if (!folder.isDirectory) return null
+        val located = if (folder.absolutePath == current.folder) {
+            current
+        } else {
+            current.copy(folder = folder.absolutePath).also { dao.upsert(it.toEntity()) }
         }
-        val finalized = FitGirlExtractor.finalizeIfNeeded(folder)
-        recordInstall(current.title, current.catalogueIdentity, finalized, current.coverUrl)
+        val official = if (context != null && app.gamenative.install.ExtractCompletion.wantsOfficialName(folder)) {
+            officialLaunchExecutable(context, located.catalogueIdentity)
+        } else {
+            null
+        }
+        val settled = if (context != null) {
+            GameInstaller.settleAfterGuest(context, folder, official)
+        } else if (
+            FitGirlExtractor.isFitGirl(folder) ||
+            File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
+            File(folder, FitGirlExtractor.STAGING).isDirectory
+        ) {
+            FitGirlExtractor.finalizeIfNeeded(folder)
+        } else {
+            GameInstaller.inspect(folder)
+        }
+        val manualAwaiting = app.gamenative.install.ExtractCompletion.readOverride(folder) ==
+            app.gamenative.install.ExtractCompletion.AWAITING
+        if (!manualAwaiting &&
+            located.installState == InstallState.READY.name &&
+            settled.state != InstallState.READY &&
+            located.executable != null &&
+            File(folder, located.executable.replace('/', File.separatorChar)).isFile
+        ) {
+            return located
+        }
+        if (settled.state.name == located.installState &&
+            settled.executable == located.executable &&
+            settled.folder == located.folder
+        ) {
+            return located
+        }
+        return recordInstall(located.title, located.catalogueIdentity, settled, located.coverUrl)
+    }
+
+    suspend fun settleOutstanding(context: android.content.Context) {
+        dao.all().map { it.toModel() }.forEach { game ->
+            if (game.installState.isBlank() || game.installState == "CATALOGUE") return@forEach
+            val folder = game.folder?.let { File(it) }?.takeIf { it.isDirectory }
+            val containerExe = folder?.let { GameInstaller.peekContainerExecutable(context, it) }
+                .orEmpty()
+                .replace('\\', '/')
+            val containerChanged = GameInstaller.isExplicitLaunchTarget(containerExe) &&
+                !containerExe.equals(game.executable, ignoreCase = true)
+            val unfinished = game.installState != InstallState.READY.name
+            val recordedMissing = !game.folder.isNullOrBlank() && folder == null
+            if (!containerChanged && !unfinished && !recordedMissing) return@forEach
+            settleAfterGuest(context, game.id)
+        }
+    }
+
+    suspend fun setManualInstallState(context: android.content.Context, id: String, installed: Boolean) {
+        val current = dao.get(id)?.toModel() ?: return
+        if (current.installState.isBlank() || current.installState == "CATALOGUE") return
+        val recorded = current.folder?.let { File(it) }?.takeIf { it.isDirectory }
+        val folder = InstalledFolder.resolve(context, current.title, recorded) ?: recorded ?: return
+        if (!folder.isDirectory) return
+        if (installed) {
+            app.gamenative.install.ExtractCompletion.writeOverride(
+                folder,
+                app.gamenative.install.ExtractCompletion.INSTALLED,
+            )
+        } else {
+            app.gamenative.install.ExtractCompletion.writeOverride(
+                folder,
+                app.gamenative.install.ExtractCompletion.AWAITING,
+            )
+        }
+        settleAfterGuest(context, id)
+    }
+
+    private suspend fun officialLaunchExecutable(context: android.content.Context, catalogueIdentity: String?): String? {
+        val appId = catalogueIdentity?.removePrefix("steam:")?.toLongOrNull() ?: return null
+        val info = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.gamenative.download.SteamAppInfoProvider.create(context).info(appId)
+            }
+        }.getOrNull()
+        return info?.primaryWindowsLaunch()?.executable
+    }
+
+    suspend fun adoptContainerSelection(context: android.content.Context, folder: File) {
+        if (!folder.isDirectory) return
+        val canonical = runCatching { folder.canonicalFile }.getOrDefault(folder)
+        val game = dao.all().map { it.toModel() }.firstOrNull { row ->
+            val path = row.folder ?: return@firstOrNull false
+            runCatching { File(path).canonicalFile }.getOrNull() == canonical
+        } ?: return
+        settleAfterGuest(context, game.id)
     }
 
     suspend fun finishOpenSessions() {
@@ -324,11 +430,12 @@ class LibraryRepository internal constructor(
 
         suspend fun endWatched(context: Context) {
             stopWatching()
-            val id = watchedId ?: return
+            val id = watchedId
             watchedId = null
             val repository = create(context)
-            runCatching { repository.finalizeFitGirlAfterSession(id) }
-            repository.endSession(id)
+            if (id != null) repository.endSession(id)
+            runCatching { repository.settleOutstanding(context) }
+                .onFailure { android.util.Log.w("Cerberus", "Install state was not refreshed", it) }
         }
 
         fun create(context: Context): LibraryRepository {

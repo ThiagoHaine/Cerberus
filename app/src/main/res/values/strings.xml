@@ -3890,6 +3890,9 @@
     <string name="cerberus_status_ready">Ready to play</string>
     <string name="cerberus_status_catalogue">Not installed</string>
     <string name="cerberus_status_pending">Choose executable</string>
+    <string name="cerberus_install_state_menu">Change install state</string>
+    <string name="cerberus_mark_installed">Mark as installed</string>
+    <string name="cerberus_mark_awaiting">Mark as waiting for install</string>
     <string name="cerberus_status_installing">Installing…</string>
     <string name="cerberus_status_awaiting_session">Installer pending</string>
     <string name="cerberus_status_missing">Folder missing</string>

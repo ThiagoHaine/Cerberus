@@ -48,7 +48,7 @@ class SaveTransferTest {
         assertEquals(LibraryAction.PLAY, libraryAction("READY"))
         assertEquals(LibraryAction.OBTAIN, libraryAction("CATALOGUE"))
         assertEquals(LibraryAction.RUN_INSTALLER, libraryAction("AWAITING_SESSION"))
-        assertEquals(LibraryAction.CONFIRM, libraryAction("PENDING"))
+        assertEquals(LibraryAction.PLAY, libraryAction("PENDING"))
         assertEquals(LibraryAction.LOCATE, libraryAction("MISSING"))
         assertEquals(LibraryAction.RETRY, libraryAction("FAILED"))
     }

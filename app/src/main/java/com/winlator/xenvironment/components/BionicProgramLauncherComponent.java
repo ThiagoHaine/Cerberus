@@ -1,11 +1,8 @@
 package com.winlator.xenvironment.components;
 
-import android.app.Service;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.Image;
-import android.net.ConnectivityManager;
-import android.net.InetAddresses;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -41,6 +38,7 @@ import com.winlator.core.envvars.EnvVars;
 import com.winlator.core.AppUtils;
 import com.winlator.core.FileUtils;
 import com.winlator.core.GPUInformation;
+import com.winlator.core.NetworkHelper;
 import com.winlator.core.ProcessHelper;
 import com.winlator.core.SharedComponents;
 import com.winlator.core.TarCompressorUtils;
@@ -60,9 +58,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.RandomAccessFile;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -373,37 +368,15 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         envVars.put("GST_PLUGIN_FEATURE_RANK", "ximagesink:3000");
         envVars.put("ALSA_CONFIG_PATH", rootDir.getPath() + "/usr/share/alsa/alsa.conf" + ":" + rootDir.getPath() + "/usr/etc/alsa/conf.d/android_aserver.conf");
         envVars.put("ALSA_PLUGIN_DIR", rootDir.getPath() + "/usr/lib/alsa-lib");
-        envVars.put("OPENSSL_CONF", rootDir.getPath() + "/usr/etc/tls/openssl.cnf");
-        envVars.put("SSL_CERT_FILE", rootDir.getPath() + "/usr/etc/tls/cert.pem");
-        envVars.put("SSL_CERT_DIR", rootDir.getPath() + "/usr/etc/tls/certs");
         // Wine's crypt32 imports this bundle into the Windows ROOT certificate store. Without it
         // the store only holds Wine's built-in Microsoft roots: Android 14+ moved the system CAs
         // to an APEX path Wine does not scan, so TLS verification fails for anything that trusts
         // via the Windows store (e.g. the EOS SDK's websockets, winhttp/wininet callers).
-        envVars.put("WINE_ADDITIONAL_CERTS_DIR", rootDir.getPath() + "/usr/etc/tls/cert.pem");
+        new NetworkHelper(context).publishResolver(envVars);
+        NetworkHelper.publishCertificateBundle(envVars, rootDir, "BionicProgramLauncherComponent");
         envVars.put("WINE_X11FORCEGLX", "1");
         envVars.put("WINE_GST_NO_GL", "1");
         envVars.put("SteamGameId", "0");
-
-        String primaryDNS = "8.8.4.4";
-        ConnectivityManager connectivityManager = (ConnectivityManager) context.getSystemService(Service.CONNECTIVITY_SERVICE);
-        if (connectivityManager.getActiveNetwork() != null) {
-            ArrayList<InetAddress> dnsServers = new ArrayList<>(connectivityManager.getLinkProperties(connectivityManager.getActiveNetwork()).getDnsServers());
-
-            // Check if the dnsServers list is not empty before getting an item
-            if (!dnsServers.isEmpty()) {
-                InetAddress selectedDNS = dnsServers.get(0);
-                for (InetAddress dnsServer : dnsServers) {
-                    if (dnsServer instanceof Inet4Address) {
-                        selectedDNS = dnsServer;
-                        break;
-                    }
-                }
-                primaryDNS = selectedDNS.getHostAddress();
-            }
-        }
-        envVars.put("ANDROID_RESOLV_DNS", primaryDNS);
-        envVars.put("WINE_NEW_NDIS", "1");
 
         String ld_preload = "";
         // Some vendor libandroid.so builds (notably Xiaomi's) depend on a system
@@ -1054,6 +1027,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         envVars.put("PREFIX", rootDir.getPath() + "/usr");
         envVars.put("WINE_DISABLE_FULLSCREEN_HACK", "1");
         envVars.put("SteamGameId", "0");
+        new NetworkHelper(context).publishResolver(envVars);
+        NetworkHelper.publishCertificateBundle(envVars, rootDir, "BionicProgramLauncherComponent");
 
         String ld_preload = "";
         String sysvPath = imageFs.getLibDir() + "/libandroid-sysvshm.so";

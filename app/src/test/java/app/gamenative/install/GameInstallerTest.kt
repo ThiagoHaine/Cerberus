@@ -24,15 +24,22 @@ class GameInstallerTest {
         assertEquals("CerberusProbe.exe", ready.executable)
 
         File(File(game, "bin").apply { mkdirs() }, "setup.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
-        val pending = GameInstaller.inspect(game)
-        assertEquals(InstallState.PENDING, pending.state)
-        assertEquals(listOf("CerberusProbe.exe", "bin/setup.exe"), pending.executables)
+        val stillReady = GameInstaller.inspect(game)
+        assertEquals(InstallState.READY, stillReady.state)
+        assertEquals("CerberusProbe.exe", stillReady.executable)
+        assertEquals(listOf("CerberusProbe.exe", "bin/setup.exe"), stillReady.executables)
 
-        val chosen = GameInstaller.choose(game, "bin/setup.exe", workingDirectory = "bin", launchArgs = "-windowed")
+        val chosen = GameInstaller.choose(game, "CerberusProbe.exe", workingDirectory = "bin", launchArgs = "-windowed")
         assertEquals(InstallState.READY, chosen.state)
-        assertEquals("bin/setup.exe", chosen.executable)
+        assertEquals("CerberusProbe.exe", chosen.executable)
         assertEquals("bin", chosen.workingDirectory)
         assertEquals("-windowed", chosen.launchArgs)
+
+        File(game, "Second.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        File(game, GameInstaller.MARKER).delete()
+        val pending = GameInstaller.inspect(game)
+        assertEquals(InstallState.PENDING, pending.state)
+        assertNull(pending.executable)
     }
 
     @Test

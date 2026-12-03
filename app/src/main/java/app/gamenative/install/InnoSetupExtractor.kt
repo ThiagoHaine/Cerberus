@@ -37,6 +37,49 @@ object InnoSetupExtractor {
     /**
      * @return null when the files were unpacked, or a short failure reason.
      */
+    /**
+     * Unpacks the base Inno installer in [folder] on the device.
+     * FitGirl and FreeArc packs stay on their own unpackers. A plain GOG setup
+     * returns the inspection after extract. Null means this folder is not that case.
+     */
+    suspend fun unpackInstaller(context: Context, folder: File): InstallInspection? {
+        if (!folder.isDirectory) return null
+        if (FitGirlRepackDetector.matches(folder) || FreeArcRepackDetector.matches(folder)) return null
+        val relative = PayloadLocator.primaryInstaller(GameInstaller.scanExecutables(folder)) ?: return null
+        val installer = File(folder, relative.replace('/', File.separatorChar))
+        if (!isInno(installer)) return null
+        val failure = extract(context, installer, folder)
+        if (failure != null) {
+            return GameInstaller.inspect(folder).copy(state = InstallState.FAILED, message = failure)
+        }
+        forgetInstallerMarker(folder)
+        val inspected = GameInstaller.inspect(folder)
+        val games = inspected.executables.filter { PayloadLocator.isGameExecutable(it) }
+        return when {
+            games.size == 1 -> GameInstaller.choose(folder, games.single(), source = "INNO", confirmed = true)
+            games.isEmpty() -> inspected.copy(
+                state = InstallState.FAILED,
+                executable = null,
+                message = "No Windows executable was found",
+            )
+            else -> inspected.copy(
+                state = InstallState.PENDING,
+                executable = null,
+                message = "Choose the executable",
+            )
+        }
+    }
+
+    private fun forgetInstallerMarker(folder: File) {
+        val marker = File(folder, GameInstaller.MARKER)
+        if (!marker.isFile) return
+        val executable = marker.readLines().firstOrNull { it.startsWith("executable=") }
+            ?.substringAfter("executable=")
+            ?.trim()
+            .orEmpty()
+        if (PayloadLocator.isInstaller(executable)) marker.delete()
+    }
+
     suspend fun extract(context: Context, installer: File, destination: File): String? {
         if (!isInno(installer)) return "Not an Inno Setup installer"
         if (!destination.mkdirs() && !destination.isDirectory) return "The destination cannot be created"
@@ -49,7 +92,10 @@ object InnoSetupExtractor {
             return failure
         }
         promote(staging, destination)
-        staging.deleteRecursively()
+        val kept = GameInstaller.scanExecutables(destination).any { path ->
+            PayloadLocator.isGameExecutable(path) && !path.contains("$STAGING/")
+        }
+        if (kept) staging.deleteRecursively()
         return null
     }
 
@@ -105,14 +151,19 @@ object InnoSetupExtractor {
 
     private fun promote(staging: File, destination: File) {
         val appDir = File(staging, "app")
-        val source = if (appDir.isDirectory && appDir.list().orEmpty().isNotEmpty()) appDir else staging
+        val rootGames = staging.listFiles().orEmpty().any { child ->
+            child.isFile && PayloadLocator.isGameExecutable(child.name)
+        }
+        // A GOG setup extracts the game next to a non-empty app/ directory.
+        // Keeping only app/ deletes the game when the staging folder is removed.
+        val source = if (!rootGames && appDir.isDirectory && appDir.list().orEmpty().isNotEmpty()) appDir else staging
         source.listFiles().orEmpty().forEach { child ->
             if (child.name == "tmp" || child.name.startsWith(".")) return@forEach
             val target = File(destination, child.name)
             if (target.absolutePath == child.absolutePath) return@forEach
             if (!child.renameTo(target)) {
                 child.copyRecursively(target, overwrite = true)
-                child.deleteRecursively()
+                if (target.exists()) child.deleteRecursively()
             }
         }
     }

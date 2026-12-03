@@ -66,8 +66,8 @@ android {
         buildConfigField("boolean", "XR_BUILD", "false")
         buildConfigField("boolean", "MODERN_XR", "false")
 
-        versionCode = 7
-        versionName = "0.4.0"
+        versionCode = 8
+        versionName = "0.4.1"
 
         buildConfigField("boolean", "GOLD", "false")
         fun secret(name: String) =
@@ -450,5 +450,49 @@ dependencies {
 
     // Samsung Performance SDK
     implementation(files("src/main/lib/perfsdk-v1.0.0.jar"))
+}
+
+// uk.co.armedpineapple.innoextract calls main() as
+//   Extractor -e <fd> -d <dir> -T none -p0 -c0
+// There is no --gog, so a GOG setup reports success after writing only the
+// wrapper (icon and webcache). -c0 is the color=0 display flag. Replacing that
+// one string with -g keeps the argument count and unpacks the game archive.
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("NativeLibs")) {
+        doLast {
+            val needle = byteArrayOf(0x2d, 0x63, 0x30, 0x00)
+            val replacement = byteArrayOf(0x2d, 0x67, 0x00, 0x00)
+            val libs = outputs.files.asFileTree.matching { include("**/libinnoextract.so") }.files
+            libs.forEach { file ->
+                val data = file.readBytes()
+                val hits = mutableListOf<Int>()
+                var index = 0
+                while (index <= data.size - needle.size) {
+                    if (data[index] == needle[0] &&
+                        data[index + 1] == needle[1] &&
+                        data[index + 2] == needle[2] &&
+                        data[index + 3] == needle[3]
+                    ) {
+                        hits += index
+                    }
+                    index++
+                }
+                if (hits.isEmpty()) {
+                    logger.lifecycle("innoextract: ${file.path} has no -c0 flag")
+                    return@forEach
+                }
+                if (hits.size != 1) {
+                    throw GradleException("innoextract: ${file.path} contains ${hits.size} -c0 strings")
+                }
+                val at = hits.single()
+                data[at] = replacement[0]
+                data[at + 1] = replacement[1]
+                data[at + 2] = replacement[2]
+                data[at + 3] = replacement[3]
+                file.writeBytes(data)
+                logger.lifecycle("innoextract: patched --gog into ${file.path} at $at")
+            }
+        }
+    }
 }
 

@@ -184,9 +184,11 @@ object FitGirlExtractor {
         val staging = File(folder, STAGING)
         var promoted = false
         if (staging.isDirectory) {
-            val stagedGames = GameInstaller.scanExecutables(staging)
-                .filter { PayloadLocator.isGameExecutable(it) }
-            if (stagedGames.isNotEmpty()) {
+            val stagedExecutables = GameInstaller.scanExecutables(staging)
+            val stagedGames = stagedExecutables.filter { PayloadLocator.isGameExecutable(it) }
+            val finishedUnpack = ExtractCompletion.isMarked(folder) &&
+                stagedExecutables.any { it.endsWith(".exe", ignoreCase = true) }
+            if (stagedGames.isNotEmpty() || finishedUnpack) {
                 promote(staging, folder)
                 promoted = true
             }
@@ -202,11 +204,16 @@ object FitGirlExtractor {
                 // Replace the arc-unpack launch marker with the real game.
                 GameInstaller.choose(folder, games.single(), confirmed = true, source = "USER")
             } else {
-                GameInstaller.inspect(folder).copy(
-                    state = InstallState.PENDING,
-                    executable = null,
-                    message = "Choose the executable",
-                )
+                val current = GameInstaller.inspect(folder)
+                if (current.state == InstallState.READY && !current.executable.isNullOrBlank()) {
+                    current
+                } else {
+                    current.copy(
+                        state = InstallState.PENDING,
+                        executable = null,
+                        message = "Choose the executable",
+                    )
+                }
             }
             writeState(folder, inspected.state.name, inspected.message)
             return inspected

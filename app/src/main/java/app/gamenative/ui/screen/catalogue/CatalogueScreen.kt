@@ -92,8 +92,10 @@ import app.gamenative.R
 import app.gamenative.catalogue.CatalogueException
 import app.gamenative.catalogue.CatalogueGame
 import app.gamenative.catalogue.CatalogueRepository
+import app.gamenative.library.LibraryAction
 import app.gamenative.library.LibraryGame
 import app.gamenative.library.LibraryRepository
+import app.gamenative.library.libraryAction
 import app.gamenative.sources.SourceCandidate
 import app.gamenative.sources.SourceCandidatePicker
 import app.gamenative.sources.SourceRepository
@@ -168,6 +170,7 @@ fun CatalogueScreen(
     var passwordJob by remember { mutableStateOf<TorrentJob?>(null) }
     var passwordRejected by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
+    var configureEntry by remember { mutableStateOf<LibraryGame?>(null) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -340,6 +343,10 @@ fun CatalogueScreen(
                 downloaded = completedJob(open.identity),
                 installing = installing,
                 onInstall = { job -> startInstall(job, null) },
+                onConfigure = { entry -> configureEntry = entry },
+                onSetInstallState = { entry, installed ->
+                    scope.launch { libraryRepository.setManualInstallState(context, entry.id, installed) }
+                },
                 onToggleFavorite = { entry ->
                     scope.launch { libraryRepository.setFavorite(entry.id, !entry.favorite) }
                 },
@@ -485,14 +492,16 @@ fun CatalogueScreen(
             val open = selected ?: return@LaunchedEffect
             val entry = libraryGames.firstOrNull { it.catalogueIdentity == open.identity || it.id == open.identity }
             if (entry?.installState == InstallState.READY.name) return@LaunchedEffect
+            if (entry != null) {
+                libraryRepository.settleAfterGuest(context, entry.id)
+                return@LaunchedEffect
+            }
             val folder = withContext(Dispatchers.IO) {
-                val own = entry?.folder?.let { CerberusInstalls.resolvePlayableFolder(File(it)) }
-                val downloaded = completedJob(open.identity)?.let { CerberusInstalls.resolvePlayableFolder(File(it.saveDir)) }
-                own ?: downloaded
+                completedJob(open.identity)?.let { CerberusInstalls.resolvePlayableFolder(File(it.saveDir)) }
             } ?: return@LaunchedEffect
-            val inspected = withContext(Dispatchers.IO) { GameInstaller.inspect(folder) }
-            if (inspected.state == InstallState.READY) {
-                libraryRepository.recordInstall(open.name, open.identity, inspected, open.headerUrl)
+            val settled = withContext(Dispatchers.IO) { GameInstaller.settleAfterGuest(context, folder) }
+            if (settled.state == InstallState.READY || settled.state == InstallState.PENDING) {
+                libraryRepository.recordInstall(open.name, open.identity, settled, open.headerUrl)
             }
         }
         pendingDownload?.let { pending ->
@@ -505,6 +514,38 @@ fun CatalogueScreen(
                     noticeMessage = context.getString(R.string.sources_download_started, pending.title)
                     pendingDownload = null
                     onOpenDownloads?.invoke()
+                },
+            )
+        }
+        configureEntry?.let { game ->
+            val folder = remember(game.folder, game.title) {
+                val recorded = game.folder?.let { File(it) }?.takeIf { it.isDirectory }
+                app.gamenative.install.InstalledFolder.resolve(context, game.title, recorded) ?: recorded
+            }
+            val executables = remember(folder, game.installState) {
+                val all = folder?.let { GameInstaller.inspect(it).executables }.orEmpty()
+                app.gamenative.install.ExtractCompletion.pickerExecutables(all).ifEmpty { all }
+            }
+            app.gamenative.ui.screen.cerberus.CerberusInstallerDialog(
+                game = game,
+                executables = executables,
+                onDismiss = { configureEntry = null },
+                onRunWindowsInstaller = {
+                    configureEntry = null
+                    onPlayLibraryGame?.invoke(game)
+                },
+                onConfirmExecutable = { exe, workDir, args ->
+                    configureEntry = null
+                    scope.launch {
+                        val recorded = game.folder?.let { File(it) }?.takeIf { it.isDirectory }
+                        val resolved = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            app.gamenative.install.InstalledFolder.resolve(context, game.title, recorded) ?: recorded
+                        }
+                        if (resolved != null && resolved.absolutePath != game.folder) {
+                            libraryRepository.moveFolder(game.id, resolved.absolutePath)
+                        }
+                        libraryRepository.chooseExecutable(game.id, exe, workDir, args)
+                    }
                 },
             )
         }
@@ -658,6 +699,8 @@ private fun CatalogueGameDetail(
     downloaded: TorrentJob? = null,
     installing: Boolean = false,
     onInstall: (TorrentJob) -> Unit = {},
+    onConfigure: (LibraryGame) -> Unit = {},
+    onSetInstallState: (LibraryGame, Boolean) -> Unit = { _, _ -> },
     onToggleFavorite: (LibraryGame) -> Unit,
     onDeleteInstall: (LibraryGame) -> Unit = {},
 ) {
@@ -780,7 +823,13 @@ private fun CatalogueGameDetail(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (libraryEntry != null) {
-                            CerberusStatusBadge(visual = cerberusInstallStatus(libraryEntry.installState))
+                            app.gamenative.ui.screen.cerberus.CerberusInstallStateRow(
+                                installState = libraryEntry.installState,
+                                canOverride = libraryEntry.installState != "CATALOGUE" &&
+                                    !libraryEntry.folder.isNullOrBlank(),
+                                onMarkInstalled = { onSetInstallState(libraryEntry, true) },
+                                onMarkAwaiting = { onSetInstallState(libraryEntry, false) },
+                            )
                         }
                         if (game.genres.isNotEmpty()) {
                             FlowRow(
@@ -812,13 +861,24 @@ private fun CatalogueGameDetail(
                     horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val installedGame = libraryEntry?.takeIf { it.installState == "READY" }
+                    val action = libraryEntry?.let { libraryAction(it.installState) }
                     when {
-                        installedGame != null -> {
+                        action == LibraryAction.PLAY && libraryEntry != null -> {
+                            val pickFirst = libraryEntry.installState == "PENDING"
                             CerberusPrimaryButton(
                                 text = stringResource(R.string.cerberus_play),
                                 icon = Icons.Rounded.PlayArrow,
-                                onClick = { onPlay(installedGame) },
+                                onClick = {
+                                    if (pickFirst) onConfigure(libraryEntry) else onPlay(libraryEntry)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        action == LibraryAction.CONFIRM && libraryEntry != null -> {
+                            CerberusPrimaryButton(
+                                text = stringResource(R.string.cerberus_choose_exe),
+                                icon = Icons.Rounded.Tune,
+                                onClick = { onConfigure(libraryEntry) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -891,9 +951,10 @@ private fun CatalogueGameDetail(
                         }
                     }
 
-                    if (installedGame != null && onOpenContainer != null) {
+                    val withFiles = libraryEntry?.takeIf { !it.folder.isNullOrBlank() }
+                    if (withFiles != null && onOpenContainer != null) {
                         IconButton(
-                            onClick = { onOpenContainer(installedGame) },
+                            onClick = { onOpenContainer(withFiles) },
                             modifier = Modifier
                                 .size(CerberusTokens.touch)
                                 .clip(RoundedCornerShape(CerberusTokens.radiusMd))
@@ -909,9 +970,9 @@ private fun CatalogueGameDetail(
                         }
                     }
 
-                    if (installedGame != null) {
+                    if (withFiles != null) {
                         IconButton(
-                            onClick = { pendingDelete = installedGame },
+                            onClick = { pendingDelete = withFiles },
                             modifier = Modifier
                                 .size(CerberusTokens.touch)
                                 .clip(RoundedCornerShape(CerberusTokens.radiusMd))

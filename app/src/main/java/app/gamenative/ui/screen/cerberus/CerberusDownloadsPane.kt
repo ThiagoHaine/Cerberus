@@ -283,6 +283,7 @@ internal fun CerberusDownloadsPane(
                     onCancel = { pendingCancel = job },
                     onInstall = { install(job, null) },
                     onPlay = { gameFor(job)?.let(onPlay) },
+                    onConfigure = { gameFor(job)?.let { installerGame = it } },
                     installed = gameFor(job),
                     extracting = extractingJobId == job.id,
                     onSelectFiles = { filesDialogJob = job },
@@ -317,19 +318,24 @@ internal fun CerberusDownloadsPane(
     }
 
     installerGame?.let { game ->
-        val folder = game.folder?.let { File(it) }
-        val fitGirl = remember(game.folder, game.installState) {
+        val folder = remember(game.folder, game.title) {
+            val recorded = game.folder?.let { File(it) }?.takeIf { it.isDirectory }
+            app.gamenative.install.InstalledFolder.resolve(context, game.title, recorded) ?: recorded
+        }
+        val fitGirl = remember(folder, game.installState) {
             folder != null && (
                 app.gamenative.install.FitGirlRepackDetector.matches(folder) ||
                     File(folder, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
                 )
         }
-        val freeArc = remember(game.folder, game.installState, fitGirl) {
+        val freeArc = remember(folder, game.installState, fitGirl) {
             !fitGirl && folder != null && app.gamenative.install.FreeArcRepackDetector.matches(folder)
         }
-        val executables = remember(game.folder, game.installState, fitGirl, freeArc) {
+        val executables = remember(folder, game.installState, fitGirl, freeArc) {
             val all = folder?.let { app.gamenative.install.GameInstaller.inspect(it).executables }.orEmpty()
-            if (!fitGirl && !freeArc) {
+            if (game.installState == "PENDING") {
+                app.gamenative.install.ExtractCompletion.pickerExecutables(all).ifEmpty { all }
+            } else if (!fitGirl && !freeArc) {
                 all
             } else {
                 all.filter {
@@ -434,6 +440,7 @@ private fun DownloadJobCard(
     onSelectFiles: () -> Unit,
     installed: LibraryGame? = null,
     onPlay: () -> Unit = {},
+    onConfigure: () -> Unit = {},
     extracting: Boolean = false,
 ) {
     val status = cerberusTorrentStatus(job.state)
@@ -548,20 +555,25 @@ private fun DownloadJobCard(
             ) {
                 when (job.state) {
                     TorrentState.COMPLETED -> {
-                        val ready = remember(job.saveDir, installed?.folder, installed?.installState) {
-                            CerberusInstalls.isReadyForPlay(File(job.saveDir), installed)
+                        val chooseExe = installed?.installState == "PENDING"
+                        val ready = remember(job.saveDir, installed?.folder, installed?.installState, chooseExe) {
+                            !chooseExe && CerberusInstalls.isReadyForPlay(File(job.saveDir), installed)
                         }
                         CerberusPrimaryButton(
                             text = stringResource(
                                 when {
                                     extracting -> R.string.cerberus_archive_extracting
-                                    ready -> R.string.cerberus_play
+                                    chooseExe || ready -> R.string.cerberus_play
                                     else -> R.string.cerberus_install
                                 },
                             ),
-                            icon = if (ready) Icons.Rounded.PlayArrow else Icons.Rounded.InstallDesktop,
+                            icon = if (chooseExe || ready) Icons.Rounded.PlayArrow else Icons.Rounded.InstallDesktop,
                             enabled = !extracting,
-                            onClick = if (ready) onPlay else onInstall,
+                            onClick = when {
+                                chooseExe -> onConfigure
+                                ready -> onPlay
+                                else -> onInstall
+                            },
                         )
                     }
                     TorrentState.DOWNLOADING, TorrentState.QUEUED -> {

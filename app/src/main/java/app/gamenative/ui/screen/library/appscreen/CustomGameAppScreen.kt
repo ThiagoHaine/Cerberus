@@ -428,6 +428,15 @@ class CustomGameAppScreen : BaseAppScreen() {
 
     override fun saveContainerConfig(context: Context, libraryItem: LibraryItem, config: ContainerData) {
         ContainerUtils.applyToContainer(context, libraryItem.appId, config)
+        val path = ContainerUtils.getADrivePath(config.drives)
+            ?: CustomGameScanner.getFolderPathFromAppId(libraryItem.appId)
+            ?: return
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                app.gamenative.library.LibraryRepository.create(context)
+                    .adoptContainerSelection(context, File(path))
+            }.onFailure { Timber.w(it, "Library was not updated after the executable change") }
+        }
     }
 
     override fun supportsContainerConfig(): Boolean = true

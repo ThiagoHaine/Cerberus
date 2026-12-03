@@ -14,7 +14,8 @@ fun libraryAction(installState: String): LibraryAction = when (installState) {
     InstallReady -> LibraryAction.PLAY
     "CATALOGUE" -> LibraryAction.OBTAIN
     "AWAITING_SESSION" -> LibraryAction.RUN_INSTALLER
-    "PENDING", "INSTALLING" -> LibraryAction.CONFIRM
+    "PENDING" -> LibraryAction.PLAY
+    "INSTALLING" -> LibraryAction.CONFIRM
     "MISSING" -> LibraryAction.LOCATE
     "FAILED" -> LibraryAction.RETRY
     else -> LibraryAction.WAIT

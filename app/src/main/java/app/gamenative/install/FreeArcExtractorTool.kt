@@ -104,6 +104,7 @@ object FreeArcExtractorTool {
             $extracts
             echo phase=finishing>> "%LOG%"
             echo exit=0>> "%LOG%"
+            echo ok> "%~dp0${ExtractCompletion.MARKER}"
             exit /b 0
             :inno_fail
             echo error=inno>> "%LOG%"

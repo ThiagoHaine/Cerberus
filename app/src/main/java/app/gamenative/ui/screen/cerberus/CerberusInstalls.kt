@@ -285,7 +285,7 @@ internal object CerberusInstalls {
         val folder = resolveInstallFolder(job, libraryGame)
         val available = runCatching { StatFs(folder.absolutePath).availableBytes }.getOrDefault(0L)
         val already = if (password == null) GameInstaller.inspect(folder) else null
-        val extracted = if (already?.state == InstallState.READY) {
+        val executed = if (already?.state == InstallState.READY) {
             already
         } else {
             onProgress(0)
@@ -296,6 +296,11 @@ internal object CerberusInstalls {
                 onProgress = onProgress,
                 context = context,
             )
+        }
+        val extracted = if (executed.state == InstallState.AWAITING_SESSION) {
+            app.gamenative.install.InnoSetupExtractor.unpackInstaller(context, File(executed.folder)) ?: executed
+        } else {
+            executed
         }
         val appId = job.catalogueIdentity?.removePrefix("steam:")?.toLongOrNull()
         val inspection = if (extracted.state == InstallState.FAILED) {

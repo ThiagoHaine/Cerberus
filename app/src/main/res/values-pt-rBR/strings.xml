@@ -3648,6 +3648,9 @@
     <string name="cerberus_status_ready">Pronto para jogar</string>
     <string name="cerberus_status_catalogue">Não instalado</string>
     <string name="cerberus_status_pending">Escolher executável</string>
+    <string name="cerberus_install_state_menu">Mudar estado da instalação</string>
+    <string name="cerberus_mark_installed">Marcar como instalado</string>
+    <string name="cerberus_mark_awaiting">Marcar como aguardando instalação</string>
     <string name="cerberus_status_installing">Instalando…</string>
     <string name="cerberus_status_awaiting_session">Instalador pendente</string>
     <string name="cerberus_status_missing">Pasta não encontrada</string>

@@ -53,13 +53,88 @@ object GameInstaller {
             .toList()
     }
 
+    /**
+     * A program the player pointed at, or that we can launch without treating it as
+     * setup, an unpacker, or an uninstaller. Auxiliary-name heuristics do not apply:
+     * those only decide the automatic guess.
+     */
+    fun isExplicitLaunchTarget(relativePath: String): Boolean {
+        val normalized = relativePath.replace('\\', '/').trim()
+        if (normalized.isEmpty()) return false
+        val name = normalized.substringAfterLast('/')
+        if (name.startsWith("unins", ignoreCase = true)) return false
+        if (PayloadLocator.isInstaller(normalized)) return false
+        if (FitGirlExtractorTool.isToolName(name) || FreeArcExtractorTool.isLauncherName(name)) return false
+        val lower = name.lowercase()
+        return lower.endsWith(".exe") || lower.endsWith(".bat")
+    }
+
+    fun isInside(folder: File, relativePath: String): Boolean {
+        val normalized = relativePath.replace('\\', '/').trim().trimStart('/')
+        if (normalized.isEmpty()) return false
+        val parts = normalized.split('/')
+        if (parts.any { it.isEmpty() || it == ".." || it == "." }) return false
+        val file = File(folder, normalized.replace('/', File.separatorChar))
+        if (!file.isFile) return false
+        return try {
+            file.canonicalFile.toPath().startsWith(folder.canonicalFile.toPath())
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Which program to launch. An executable already selected on the container wins.
+     * Otherwise a single game executable wins over a confirmed installer, so a finished
+     * setup does not keep the library on Install.
+     */
+    fun preferredExecutable(folder: File, containerExecutable: String = ""): String? {
+        val explicit = containerExecutable.replace('\\', '/')
+        if (isExplicitLaunchTarget(explicit) && isInside(folder, explicit)) return explicit
+        val saved = readMarker(folder)
+        val savedPath = saved?.executable?.replace('\\', '/')
+        val savedGame = savedPath?.takeIf {
+            isInside(folder, it) &&
+                (PayloadLocator.isGameExecutable(it) || (isUserConfirmed(folder) && isExplicitLaunchTarget(it)))
+        }
+        if (savedGame != null) return savedGame
+        val games = scanExecutables(folder).filter { PayloadLocator.isGameExecutable(it) }
+        if (games.size == 1) return games.single()
+        val savedInstaller = savedPath?.takeIf {
+            PayloadLocator.isInstaller(it) && isUserConfirmed(folder) && isInside(folder, it)
+        }
+        if (savedInstaller != null) return savedInstaller
+        val savedTool = savedPath?.takeIf {
+            isInside(folder, it) &&
+                (FitGirlExtractorTool.isToolName(it.substringAfterLast('/')) ||
+                    FreeArcExtractorTool.isLauncherName(it))
+        }
+        if (savedTool != null) return savedTool
+        return null
+    }
+
     fun inspect(folder: File): InstallInspection {
         if (!folder.isDirectory) {
             return inspection(InstallState.FAILED, folder, emptyList(), null, "The download folder is missing")
         }
-        val executables = scanExecutables(folder)
+        val scanned = scanExecutables(folder)
         val saved = readMarker(folder)
-        val chosen = saved?.executable?.takeIf { it in executables }
+        val savedPath = saved?.executable?.replace('\\', '/')?.takeIf { isInside(folder, it) }
+        val executables = if (savedPath != null && savedPath !in scanned) scanned + savedPath else scanned
+        val chosen = savedPath?.takeIf { it in executables }
+        // The player (or the container screen) confirmed a real program. Trust it even when
+        // the automatic filter would call the file an updater, crash helper, or similar.
+        if (chosen != null && isUserConfirmed(folder) && isExplicitLaunchTarget(chosen)) {
+            return inspection(
+                InstallState.READY,
+                folder,
+                executables,
+                chosen,
+                "Ready",
+                saved?.workingDirectory.orEmpty(),
+                saved?.launchArgs.orEmpty(),
+            )
+        }
         val gameChoice = chosen?.takeIf { PayloadLocator.isGameExecutable(it) }
         val games = executables.filter { PayloadLocator.isGameExecutable(it) }
         val installer = executables.firstOrNull { PayloadLocator.isInstaller(it) }
@@ -128,7 +203,9 @@ object GameInstaller {
     ): InstallInspection {
         val current = inspect(folder)
         val normalized = executable.replace('\\', '/')
-        if (normalized !in current.executables) {
+        val known = normalized in current.executables ||
+            (isInside(folder, normalized) && isExplicitLaunchTarget(normalized))
+        if (!known) {
             return current.copy(state = InstallState.FAILED, message = "That executable is not in the folder")
         }
         writeMarker(folder, normalized, workingDirectory, launchArgs, source, confirmed)
@@ -160,37 +237,83 @@ object GameInstaller {
         return inspection(InstallState.REMOVING, folder, emptyList(), null, if (deleteFiles) "Files deleted" else "Removed from the library")
     }
 
+    /**
+     * After the guest closes, or when the container executable changes, decide whether
+     * the folder is actually playable. A container path that points at a program in the
+     * folder becomes the library executable. One detected game executable does too.
+     */
+    fun settleAfterGuest(
+        context: Context,
+        folder: File,
+        officialExecutable: String? = null,
+    ): InstallInspection {
+        if (!folder.isDirectory) {
+            return inspection(InstallState.FAILED, folder, emptyList(), null, "The download folder is missing")
+        }
+        if (ExtractCompletion.readOverride(folder) == ExtractCompletion.AWAITING) {
+            return ExtractCompletion.apply(folder, null)
+                ?: inspection(InstallState.AWAITING_SESSION, folder, emptyList(), null, "Run the Windows installer")
+        }
+        val finalized = when {
+            FitGirlExtractor.isFitGirl(folder) ||
+                File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
+                File(folder, FitGirlExtractor.STAGING).isDirectory ->
+                FitGirlExtractor.finalizeIfNeeded(folder)
+            FreeArcExtractor.isSession(folder) || FreeArcRepackDetector.matches(folder) ->
+                FreeArcExtractor.finalizeIfNeeded(folder)
+            else -> inspect(folder)
+        }
+        val completed = ExtractCompletion.apply(folder, officialExecutable)
+        val containerExe = peekContainerExecutable(context, folder).orEmpty().replace('\\', '/')
+        val explicit = containerExe.takeIf { isExplicitLaunchTarget(it) && isInside(folder, it) }
+        val settled = if (explicit != null && !explicit.equals(finalized.executable, ignoreCase = true)) {
+            val chosen = choose(folder, explicit, confirmed = true, source = "USER")
+            if (chosen.state == InstallState.READY) chosen else completed ?: finalized
+        } else {
+            completed ?: finalized
+        }
+        val executable = settled.executable
+        if (settled.state == InstallState.READY && !executable.isNullOrBlank()) {
+            runCatching { pointContainerExecutable(context, folder, executable) }
+        }
+        return settled
+    }
+
+    fun peekContainerExecutable(context: Context, folder: File): String? {
+        val id = app.gamenative.utils.GameMetadataManager.getAppId(folder) ?: return null
+        val appId = "${app.gamenative.data.GameSource.CUSTOM_GAME.name}_$id"
+        if (!ContainerUtils.hasContainer(context, appId)) return null
+        return ContainerUtils.getContainer(context, appId).executablePath
+    }
+
+    private fun pointContainerExecutable(context: Context, folder: File, executable: String) {
+        val id = app.gamenative.utils.GameMetadataManager.getAppId(folder) ?: return
+        val appId = "${app.gamenative.data.GameSource.CUSTOM_GAME.name}_$id"
+        if (!ContainerUtils.hasContainer(context, appId)) return
+        val container = ContainerUtils.getContainer(context, appId)
+        val desired = executable.replace('/', '\\')
+        if (!container.executablePath.replace('\\', '/').equals(executable.replace('\\', '/'), ignoreCase = true)) {
+            container.executablePath = desired
+            container.saveData()
+        }
+        if (!FitGirlExtractorTool.isToolName(executable) && !FreeArcExtractorTool.isLauncherName(executable)) {
+            FitGirlExtractor.restoreGameRuntime(container)
+            FreeArcExtractor.restoreGameRuntime(container)
+        }
+    }
+
     fun applyLaunchPreferences(context: Context, container: Container) {
         val folderPath = ContainerUtils.getADrivePath(container.drives) ?: return
         val folder = File(folderPath)
-        val saved = readMarker(folder)
-        val savedGame = saved?.executable?.takeIf { PayloadLocator.isGameExecutable(it) }
-        val savedInstaller = saved?.executable?.takeIf {
-            PayloadLocator.isInstaller(it) && isUserConfirmed(folder)
-        }
-        val savedFitGirl = saved?.executable?.takeIf { FitGirlExtractorTool.isToolName(it) }
-        val savedFreeArc = saved?.executable?.takeIf { FreeArcExtractorTool.isLauncherName(it) }
-        val preferred = savedGame
-            ?: savedInstaller
-            ?: savedFitGirl
-            ?: savedFreeArc
-            ?: inspect(folder).executable?.takeIf {
-                PayloadLocator.isGameExecutable(it) ||
-                    FitGirlExtractorTool.isToolName(it) ||
-                    FreeArcExtractorTool.isLauncherName(it)
+        val current = container.executablePath.replace('\\', '/')
+        val preferred = preferredExecutable(folder, container.executablePath)
+        if (preferred != null && isInside(folder, preferred)) {
+            val keeping = preferred.equals(current, ignoreCase = true)
+            if (!keeping) {
+                container.executablePath = preferred.replace('/', '\\')
             }
-        if (preferred != null && File(folder, preferred.replace('/', File.separatorChar)).isFile) {
-            container.executablePath = preferred.replace('/', '\\')
-            container.execArgs = when {
-                savedGame != null || savedFitGirl != null || savedInstaller != null -> saved?.launchArgs.orEmpty()
-                FitGirlExtractorTool.isToolName(preferred) ->
-                    if (preferred.equals(FitGirlExtractorTool.BAT_NAME, ignoreCase = true)) {
-                        ""
-                    } else {
-                        FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING))
-                    }
-                FreeArcExtractorTool.isLauncherName(preferred) -> ""
-                else -> ""
+            if (!keeping || container.execArgs.isEmpty()) {
+                container.execArgs = launchArgsFor(folder, preferred)
             }
             container.saveData()
         }
@@ -204,6 +327,21 @@ object GameInstaller {
         }
         runCatching { RuntimeProfile.applyIfNeeded(container, folder) }
             .onFailure { Log.w("Cerberus", "Runtime profile was not applied", it) }
+    }
+
+    private fun launchArgsFor(folder: File, preferred: String): String {
+        val saved = readMarker(folder)
+        if (saved?.executable?.replace('\\', '/')?.equals(preferred, ignoreCase = true) == true) {
+            return saved.launchArgs
+        }
+        if (FitGirlExtractorTool.isToolName(preferred.substringAfterLast('/'))) {
+            return if (preferred.equals(FitGirlExtractorTool.BAT_NAME, ignoreCase = true)) {
+                ""
+            } else {
+                FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING))
+            }
+        }
+        return ""
     }
 
     private fun writeMarker(

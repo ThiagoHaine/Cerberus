@@ -155,6 +155,7 @@ object FitGirlExtractorTool {
             set ERR=%ERRORLEVEL%
             echo exit=%ERR%> $LOG_NAME
             if not %ERR%==0 echo arc-unpack failed with exit %ERR%>> $LOG_NAME
+            if %ERR%==0 echo ok> "%~dp0${ExtractCompletion.MARKER}"
             exit /b %ERR%
         """.trimIndent().replace("\n", "\r\n") + "\r\n"
         bat.writeText(body, Charsets.US_ASCII)

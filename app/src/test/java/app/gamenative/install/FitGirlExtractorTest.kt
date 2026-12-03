@@ -39,6 +39,7 @@ class FitGirlExtractorTest {
         // Progress stays on the Wine console; only the exit code is mirrored to the log.
         assertFalse(text.contains("${FitGirlExtractorTool.EXE_NAME} install") && text.contains("2>&1"))
         assertTrue(text.contains("echo exit=%ERR%> ${FitGirlExtractorTool.LOG_NAME}"))
+        assertTrue(text.contains("if %ERR%==0 echo ok> \"%~dp0${ExtractCompletion.MARKER}\""))
         assertFalse(text.contains("%CD%"))
         assertFalse(text.contains("pause", ignoreCase = true))
         assertTrue(FitGirlExtractorTool.isToolName(FitGirlExtractorTool.BAT_NAME))

@@ -81,6 +81,9 @@ internal fun CerberusLibraryPane(
     onAction: (LibraryGame) -> Unit,
     onRunTraditionalInstaller: (LibraryGame) -> Unit = {},
     onChooseExecutable: (LibraryGame, String, String, String) -> Unit,
+    onSetInstallState: (LibraryGame, Boolean) -> Unit = { _, _ -> },
+    configureRequestId: String? = null,
+    onConfigureRequestConsumed: () -> Unit = {},
     onResetProfile: (LibraryGame) -> Unit,
     onFavorite: (LibraryGame) -> Unit,
     onRemove: (LibraryGame, Boolean) -> Unit,
@@ -89,6 +92,12 @@ internal fun CerberusLibraryPane(
     val filter = LibraryFilter.valueOf(filterName)
     var pendingRemove by remember { mutableStateOf<LibraryGame?>(null) }
     var installerGame by remember { mutableStateOf<LibraryGame?>(null) }
+    androidx.compose.runtime.LaunchedEffect(configureRequestId, games) {
+        val id = configureRequestId ?: return@LaunchedEffect
+        val game = games.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        installerGame = game
+        onConfigureRequestConsumed()
+    }
     var saveGame by remember { mutableStateOf<LibraryGame?>(null) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
 
@@ -221,7 +230,8 @@ internal fun CerberusLibraryPane(
                         onCardClick = {
                             if (game.catalogueIdentity != null) {
                                 onOpenSheet(game.catalogueIdentity)
-                            } else if (libraryAction(game.installState) == LibraryAction.CONFIRM ||
+                            } else if (game.installState == "PENDING" ||
+                                libraryAction(game.installState) == LibraryAction.CONFIRM ||
                                 libraryAction(game.installState) == LibraryAction.RUN_INSTALLER
                             ) {
                                 installerGame = game
@@ -231,12 +241,22 @@ internal fun CerberusLibraryPane(
                         },
                         onPrimaryAction = {
                             val act = libraryAction(game.installState)
-                            if (act == LibraryAction.CONFIRM || act == LibraryAction.RUN_INSTALLER) {
+                            val folder = game.folder?.let { File(it) }
+                            val repack = folder != null && (
+                                app.gamenative.install.FitGirlRepackDetector.matches(folder) ||
+                                    app.gamenative.install.FreeArcRepackDetector.matches(folder)
+                                )
+                            if (game.installState == "PENDING" ||
+                                act == LibraryAction.CONFIRM ||
+                                (act == LibraryAction.RUN_INSTALLER && repack)
+                            ) {
                                 installerGame = game
                             } else {
                                 onAction(game)
                             }
                         },
+                        onMarkInstalled = { onSetInstallState(game, true) },
+                        onMarkAwaiting = { onSetInstallState(game, false) },
                         onOpenSheet = { game.catalogueIdentity?.let(onOpenSheet) },
                         onConfigureExecutable = { installerGame = game },
                         onFavorite = { onFavorite(game) },
@@ -258,19 +278,24 @@ internal fun CerberusLibraryPane(
 
     // Assistente guiado de instalação / escolha de executável
     installerGame?.let { game ->
-        val folder = game.folder?.let { File(it) }
-        val fitGirl = remember(game.folder, game.installState) {
+        val folder = remember(game.folder, game.title) {
+            val recorded = game.folder?.let { File(it) }?.takeIf { it.isDirectory }
+            app.gamenative.install.InstalledFolder.resolve(context, game.title, recorded) ?: recorded
+        }
+        val fitGirl = remember(folder, game.installState) {
             folder != null && (
                 app.gamenative.install.FitGirlRepackDetector.matches(folder) ||
                     File(folder, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
                 )
         }
-        val freeArc = remember(game.folder, game.installState, fitGirl) {
+        val freeArc = remember(folder, game.installState, fitGirl) {
             !fitGirl && folder != null && app.gamenative.install.FreeArcRepackDetector.matches(folder)
         }
-        val executables = remember(game.folder, game.installState, fitGirl, freeArc) {
+        val executables = remember(folder, game.installState, fitGirl, freeArc) {
             val all = folder?.let { GameInstaller.inspect(it).executables }.orEmpty()
-            if (!fitGirl && !freeArc) {
+            if (game.installState == "PENDING") {
+                app.gamenative.install.ExtractCompletion.pickerExecutables(all).ifEmpty { all }
+            } else if (!fitGirl && !freeArc) {
                 all
             } else {
                 all.filter { app.gamenative.install.PayloadLocator.isGameExecutable(it) }
@@ -380,6 +405,8 @@ private fun LibraryGameGridCard(
     onPrimaryAction: () -> Unit,
     onOpenSheet: () -> Unit,
     onConfigureExecutable: () -> Unit,
+    onMarkInstalled: () -> Unit,
+    onMarkAwaiting: () -> Unit,
     onFavorite: () -> Unit,
     onResetProfile: () -> Unit,
     onExportSaves: () -> Unit,
@@ -387,7 +414,6 @@ private fun LibraryGameGridCard(
     onRemove: () -> Unit,
 ) {
     val action = libraryAction(game.installState)
-    val status = cerberusInstallStatus(game.installState)
     var menuExpanded by remember { mutableStateOf(false) }
     val notInstalled = game.installState.isBlank() || game.installState == "CATALOGUE"
 
@@ -403,9 +429,21 @@ private fun LibraryGameGridCard(
         fallbackCoverUrl = game.coverUrl ?: steamHeaderArtwork(game.catalogueIdentity),
         extraCoverUrls = steamCoverExtras(game.catalogueIdentity, game.coverUrl),
         subtitle = subtitle,
-        badge = if (notInstalled) null else status,
+        badge = null,
         favorite = game.favorite,
         onClick = onCardClick,
+        underTitle = if (notInstalled) {
+            null
+        } else {
+            {
+                CerberusInstallStateRow(
+                    installState = game.installState,
+                    canOverride = !game.folder.isNullOrBlank(),
+                    onMarkInstalled = onMarkInstalled,
+                    onMarkAwaiting = onMarkAwaiting,
+                )
+            }
+        },
         footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),

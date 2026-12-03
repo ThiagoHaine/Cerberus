@@ -17,6 +17,7 @@ import com.winlator.core.Callback;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.FileUtils;
 import com.winlator.core.GPUInformation;
+import com.winlator.core.NetworkHelper;
 import com.winlator.core.envvars.EnvVars;
 import com.winlator.core.ProcessHelper;
 import com.winlator.core.TarCompressorUtils;
@@ -194,6 +195,8 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         envVars.put("BOX64_LD_LIBRARY_PATH", imageFs.getRootDir().getPath() + "/usr/lib/x86_64-linux-gnu");
         envVars.put("ANDROID_SYSVSHM_SERVER", imageFs.getRootDir().getPath() + UnixSocketConfig.SYSVSHM_SERVER_PATH);
         envVars.put("FONTCONFIG_PATH", imageFs.getRootDir().getPath() + "/usr/etc/fonts");
+        new NetworkHelper(context).publishResolver(envVars);
+        NetworkHelper.publishCertificateBundle(envVars, rootDir, "GlibcProgramLauncherComponent");
 
         // LD_PRELOAD targets the native (ARM) dynamic linker. Since box64 is an ARM64 binary,
         // we must preload ARM64 libs from glibc64Dir (/usr/lib). 32-bit x86 Windows programs
@@ -305,6 +308,8 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         envVars.put("BOX64_LD_LIBRARY_PATH", imageFs.getRootDir().getPath() + "/usr/lib/x86_64-linux-gnu");
         envVars.put("ANDROID_SYSVSHM_SERVER", imageFs.getRootDir().getPath() + UnixSocketConfig.SYSVSHM_SERVER_PATH);
         envVars.put("FONTCONFIG_PATH", imageFs.getRootDir().getPath() + "/usr/etc/fonts");
+        new NetworkHelper(context).publishResolver(envVars);
+        NetworkHelper.publishCertificateBundle(envVars, rootDir, "GlibcProgramLauncherComponent");
 
         // LD_PRELOAD targets the native ARM64 linker (see execGuestProgram for full explanation).
         // Only 64-bit ARM libs are relevant since box64 is the native process.
