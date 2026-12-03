@@ -1,0 +1,14 @@
+FreeArc data filters (dispack / delta)
+Copyright (c) Bulat Ziganshin
+
+The filter sources under src/DisPack and src/Delta are taken from the FreeArc
+project and are licensed under the GNU General Public License, version 2.
+Cerberus runs the compiled programs as separate processes. It does not link
+them into the application binary.
+
+The small main programs (dispack_main.cpp and delta_main.cpp) are Copyright (c)
+the Cerberus authors and are released under the GNU General Public License,
+version 2, the same terms as the filters they call.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0.html>.
