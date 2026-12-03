@@ -21,6 +21,7 @@ internal object PayloadLocator {
         "unins", "uninstall", "crash", "updater", "update", "vcredist", "dxsetup",
         "dxwebsetup", "dotnet", "quicksfv", "verify", "redist", "scriptinterpreter",
         "fitgirl-extractor", "arc-unpack", "cerberus-arc-unpack",
+        "cerberus-freearc", "dispack070", "innoextract", "cls-lolz", "xtool",
     )
     private val auxiliaryFolder = Regex("(?i)(^|/)(_?redist|_commonredist|__support|md5)(/|$)")
 

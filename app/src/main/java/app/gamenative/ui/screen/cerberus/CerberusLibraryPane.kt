@@ -79,6 +79,7 @@ internal fun CerberusLibraryPane(
     onExplore: () -> Unit,
     onOpenSheet: (String) -> Unit,
     onAction: (LibraryGame) -> Unit,
+    onRunTraditionalInstaller: (LibraryGame) -> Unit = {},
     onChooseExecutable: (LibraryGame, String, String, String) -> Unit,
     onResetProfile: (LibraryGame) -> Unit,
     onFavorite: (LibraryGame) -> Unit,
@@ -264,15 +265,19 @@ internal fun CerberusLibraryPane(
                     File(folder, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
                 )
         }
-        val executables = remember(game.folder, game.installState, fitGirl) {
+        val freeArc = remember(game.folder, game.installState, fitGirl) {
+            !fitGirl && folder != null && app.gamenative.install.FreeArcRepackDetector.matches(folder)
+        }
+        val executables = remember(game.folder, game.installState, fitGirl, freeArc) {
             val all = folder?.let { GameInstaller.inspect(it).executables }.orEmpty()
-            if (!fitGirl) {
+            if (!fitGirl && !freeArc) {
                 all
             } else {
                 all.filter { app.gamenative.install.PayloadLocator.isGameExecutable(it) }
             }.ifEmpty {
                 all.filter {
-                    !it.equals(app.gamenative.install.FitGirlExtractorTool.EXE_NAME, ignoreCase = true)
+                    !it.equals(app.gamenative.install.FitGirlExtractorTool.EXE_NAME, ignoreCase = true) &&
+                        !app.gamenative.install.FreeArcExtractorTool.isLauncherName(it)
                 }
             }
         }
@@ -281,10 +286,12 @@ internal fun CerberusLibraryPane(
             executables = executables,
             onDismiss = { installerGame = null },
             onRunWindowsInstaller = { onAction(game) },
+            onRunTraditionalInstaller = { onRunTraditionalInstaller(game) },
             onConfirmExecutable = { exe, workDir, args ->
                 onChooseExecutable(game, exe, workDir, args)
             },
             fitGirlRepack = fitGirl,
+            freeArcRepack = freeArc,
         )
     }
 

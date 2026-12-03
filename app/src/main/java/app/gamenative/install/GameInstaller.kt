@@ -34,12 +34,16 @@ object GameInstaller {
         return root.walkTopDown()
             .onEnter { directory ->
                 directory == root ||
-                    (!directory.name.startsWith(".cerberus") && directory.name != FitGirlExtractor.STAGING)
+                    (!directory.name.startsWith(".cerberus") &&
+                        directory.name != FitGirlExtractor.STAGING &&
+                        directory.name != FreeArcExtractor.WORK)
             }
             .filter { file ->
                 if (!file.isFile || file.name.startsWith("unins", ignoreCase = true)) return@filter false
                 val name = file.name.lowercase()
-                name.endsWith(".exe") || name.endsWith(".msi") || FitGirlExtractorTool.isToolName(file.name)
+                name.endsWith(".exe") || name.endsWith(".msi") ||
+                    FitGirlExtractorTool.isToolName(file.name) ||
+                    FreeArcExtractorTool.isLauncherName(file.name)
             }
             .map { file ->
                 file.canonicalFile.path.removePrefix(root.path).trimStart('\\', '/').replace('\\', '/')
@@ -60,6 +64,8 @@ object GameInstaller {
         val games = executables.filter { PayloadLocator.isGameExecutable(it) }
         val installer = executables.firstOrNull { PayloadLocator.isInstaller(it) }
         val fitGirlPack = FitGirlRepackDetector.packRoot(folder)
+        val freeArcPack = if (fitGirlPack == null) FreeArcRepackDetector.packRoot(folder) else null
+        val freeArcTool = executables.firstOrNull { FreeArcExtractorTool.isLauncherName(it) }
         val fitGirlTool = chosen?.takeIf { FitGirlExtractorTool.isToolName(it) }
             ?: FitGirlExtractorTool.BAT_NAME.takeIf { name ->
                 executables.any { it.equals(name, ignoreCase = true) } && fitGirlPack != null
@@ -91,6 +97,13 @@ object GameInstaller {
                 FitGirlExtractor.MESSAGE,
                 saved?.workingDirectory.orEmpty(),
                 fitGirlLaunchArgs(fitGirlTool, saved),
+            )
+            games.isEmpty() && freeArcPack != null -> inspection(
+                InstallState.AWAITING_SESSION,
+                folder,
+                executables,
+                freeArcTool ?: installer,
+                FreeArcExtractor.MESSAGE,
             )
             games.isEmpty() && installer != null -> inspection(InstallState.AWAITING_SESSION, folder, executables, installer, "Run the Windows installer")
             games.size == 1 -> inspection(InstallState.READY, folder, executables, games.single(), "Ready")
@@ -152,30 +165,42 @@ object GameInstaller {
         val folder = File(folderPath)
         val saved = readMarker(folder)
         val savedGame = saved?.executable?.takeIf { PayloadLocator.isGameExecutable(it) }
+        val savedInstaller = saved?.executable?.takeIf {
+            PayloadLocator.isInstaller(it) && isUserConfirmed(folder)
+        }
         val savedFitGirl = saved?.executable?.takeIf { FitGirlExtractorTool.isToolName(it) }
+        val savedFreeArc = saved?.executable?.takeIf { FreeArcExtractorTool.isLauncherName(it) }
         val preferred = savedGame
+            ?: savedInstaller
             ?: savedFitGirl
+            ?: savedFreeArc
             ?: inspect(folder).executable?.takeIf {
-                PayloadLocator.isGameExecutable(it) || FitGirlExtractorTool.isToolName(it)
+                PayloadLocator.isGameExecutable(it) ||
+                    FitGirlExtractorTool.isToolName(it) ||
+                    FreeArcExtractorTool.isLauncherName(it)
             }
         if (preferred != null && File(folder, preferred.replace('/', File.separatorChar)).isFile) {
             container.executablePath = preferred.replace('/', '\\')
             container.execArgs = when {
-                savedGame != null || savedFitGirl != null -> saved?.launchArgs.orEmpty()
+                savedGame != null || savedFitGirl != null || savedInstaller != null -> saved?.launchArgs.orEmpty()
                 FitGirlExtractorTool.isToolName(preferred) ->
                     if (preferred.equals(FitGirlExtractorTool.BAT_NAME, ignoreCase = true)) {
                         ""
                     } else {
                         FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING))
                     }
+                FreeArcExtractorTool.isLauncherName(preferred) -> ""
                 else -> ""
             }
             container.saveData()
         }
         if (FitGirlExtractorTool.isToolName(preferred)) {
             FitGirlExtractor.applyInstallRuntime(context, container)
+        } else if (FreeArcExtractorTool.isLauncherName(preferred)) {
+            FreeArcExtractor.applyInstallRuntime(context, container)
         } else {
             FitGirlExtractor.restoreGameRuntime(container)
+            FreeArcExtractor.restoreGameRuntime(container)
         }
         runCatching { RuntimeProfile.applyIfNeeded(container, folder) }
             .onFailure { Log.w("Cerberus", "Runtime profile was not applied", it) }

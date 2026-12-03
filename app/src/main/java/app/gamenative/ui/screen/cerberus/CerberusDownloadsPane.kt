@@ -85,6 +85,7 @@ internal fun CerberusDownloadsPane(
     games: List<LibraryGame> = emptyList(),
     onPlay: (LibraryGame) -> Unit = {},
     onRunInstaller: (LibraryGame) -> Unit = {},
+    onRunTraditionalInstaller: (LibraryGame) -> Unit = {},
     onChooseExecutable: (LibraryGame, String, String, String) -> Unit = { _, _, _, _ -> },
 ) {
     val context = LocalContext.current
@@ -323,15 +324,23 @@ internal fun CerberusDownloadsPane(
                     File(folder, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
                 )
         }
-        val executables = remember(game.folder, game.installState, fitGirl) {
+        val freeArc = remember(game.folder, game.installState, fitGirl) {
+            !fitGirl && folder != null && app.gamenative.install.FreeArcRepackDetector.matches(folder)
+        }
+        val executables = remember(game.folder, game.installState, fitGirl, freeArc) {
             val all = folder?.let { app.gamenative.install.GameInstaller.inspect(it).executables }.orEmpty()
-            if (!fitGirl) {
+            if (!fitGirl && !freeArc) {
                 all
             } else {
                 all.filter {
                     app.gamenative.install.PayloadLocator.isGameExecutable(it)
                 }
-            }.ifEmpty { all.filter { !it.equals(app.gamenative.install.FitGirlExtractorTool.EXE_NAME, true) } }
+            }.ifEmpty {
+                all.filter {
+                    !it.equals(app.gamenative.install.FitGirlExtractorTool.EXE_NAME, true) &&
+                        !app.gamenative.install.FreeArcExtractorTool.isLauncherName(it)
+                }
+            }
         }
         CerberusInstallerDialog(
             game = game,
@@ -341,11 +350,16 @@ internal fun CerberusDownloadsPane(
                 installerGame = null
                 onRunInstaller(game)
             },
+            onRunTraditionalInstaller = {
+                installerGame = null
+                onRunTraditionalInstaller(game)
+            },
             onConfirmExecutable = { exe, workDir, args ->
                 installerGame = null
                 onChooseExecutable(game, exe, workDir, args)
             },
             fitGirlRepack = fitGirl,
+            freeArcRepack = freeArc,
         )
     }
 

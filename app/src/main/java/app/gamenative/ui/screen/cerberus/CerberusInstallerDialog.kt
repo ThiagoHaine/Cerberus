@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
@@ -57,17 +62,22 @@ internal fun CerberusInstallerDialog(
     executables: List<String>,
     onDismiss: () -> Unit,
     onRunWindowsInstaller: () -> Unit,
+    onRunTraditionalInstaller: () -> Unit = {},
     onConfirmExecutable: (executable: String, workingDir: String, launchArgs: String) -> Unit,
     fitGirlRepack: Boolean = false,
+    freeArcRepack: Boolean = false,
 ) {
     var selectedExe by remember(game.id, executables) {
         mutableStateOf(game.executable?.takeIf { it in executables } ?: executables.firstOrNull())
     }
     var showAdvanced by remember { mutableStateOf(false) }
+    var showTraditionalConfirm by remember { mutableStateOf(false) }
     var workingDir by remember(game.id) { mutableStateOf(game.workingDirectory) }
     var launchArgs by remember(game.id) { mutableStateOf(game.launchArgs) }
 
     val awaitingInstaller = game.installState == "AWAITING_SESSION"
+    val fitGirlAwaiting = fitGirlRepack && awaitingInstaller
+    val freeArcAwaiting = freeArcRepack && awaitingInstaller && !fitGirlAwaiting
     val isReady = game.installState == "READY"
     val statusVisual = cerberusInstallStatus(game.installState)
 
@@ -111,6 +121,7 @@ internal fun CerberusInstallerDialog(
                 InstallerStepIndicator(
                     currentStep = when {
                         isReady -> 2
+                        fitGirlAwaiting || freeArcAwaiting -> 0
                         executables.isNotEmpty() -> 1
                         else -> 0
                     },
@@ -132,6 +143,8 @@ internal fun CerberusInstallerDialog(
                                 text = stringResource(
                                     if (fitGirlRepack) {
                                         R.string.cerberus_fitgirl_awaiting_hint
+                                    } else if (freeArcRepack) {
+                                        R.string.cerberus_freearc_hint
                                     } else {
                                         R.string.cerberus_installer_awaiting_hint
                                     },
@@ -146,10 +159,19 @@ internal fun CerberusInstallerDialog(
                                     color = CerberusTokens.onWarningContainer.copy(alpha = 0.8f),
                                 )
                             }
+                            if (freeArcAwaiting) {
+                                Text(
+                                    text = stringResource(R.string.cerberus_freearc_license_note),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CerberusTokens.onWarningContainer.copy(alpha = 0.8f),
+                                )
+                            }
                             CerberusPrimaryButton(
                                 text = stringResource(
                                     if (fitGirlRepack) {
-                                        R.string.cerberus_fitgirl_extract
+                                        R.string.cerberus_fitgirl_install_cerberus
+                                    } else if (freeArcRepack) {
+                                        R.string.cerberus_freearc_install
                                     } else {
                                         R.string.cerberus_run_installer
                                     },
@@ -165,11 +187,15 @@ internal fun CerberusInstallerDialog(
                     }
                 }
 
-                if (executables.isEmpty()) {
+                if (fitGirlAwaiting) {
+                    TraditionalInstallLink(onClick = { showTraditionalConfirm = true })
+                }
+
+                if (!fitGirlAwaiting && !freeArcAwaiting && executables.isEmpty()) {
                     CerberusErrorState(
                         message = stringResource(R.string.cerberus_installer_no_exe),
                     )
-                } else {
+                } else if (!fitGirlAwaiting && !freeArcAwaiting) {
                     Text(
                         text = stringResource(R.string.cerberus_installer_select_hint),
                         style = MaterialTheme.typography.bodyMedium,
@@ -288,7 +314,7 @@ internal fun CerberusInstallerDialog(
             }
         },
         confirmButton = {
-            if (selectedExe != null) {
+            if (!fitGirlAwaiting && !freeArcAwaiting && selectedExe != null) {
                 CerberusPrimaryButton(
                     text = stringResource(R.string.cerberus_installer_confirm),
                     onClick = {
@@ -310,6 +336,77 @@ internal fun CerberusInstallerDialog(
             }
         },
     )
+
+    if (showTraditionalConfirm) {
+        AlertDialog(
+            onDismissRequest = { showTraditionalConfirm = false },
+            containerColor = CerberusTokens.bgSurfaceElevated,
+            titleContentColor = CerberusTokens.textPrimary,
+            textContentColor = CerberusTokens.textSecondary,
+            shape = RoundedCornerShape(CerberusTokens.radiusXl),
+            title = {
+                Text(
+                    text = stringResource(R.string.cerberus_fitgirl_traditional_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = CerberusTokens.textPrimary,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.cerberus_fitgirl_traditional_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CerberusTokens.textSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showTraditionalConfirm = false
+                        onRunTraditionalInstaller()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CerberusTokens.danger,
+                        contentColor = CerberusTokens.onAccent,
+                    ),
+                    modifier = Modifier.heightIn(min = CerberusTokens.touch),
+                ) {
+                    Text(stringResource(R.string.cerberus_fitgirl_traditional_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showTraditionalConfirm = false },
+                    modifier = Modifier.heightIn(min = CerberusTokens.touch),
+                ) {
+                    Text(
+                        text = stringResource(R.string.cancel),
+                        color = CerberusTokens.textSecondary,
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TraditionalInstallLink(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = CerberusTokens.touch)
+            .clip(RoundedCornerShape(CerberusTokens.radiusSm))
+            .clickable(role = Role.Button, onClick = onClick)
+            .cerberusFocusRing(RoundedCornerShape(CerberusTokens.radiusSm)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.cerberus_fitgirl_traditional),
+            style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+            color = CerberusTokens.textSecondary,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable

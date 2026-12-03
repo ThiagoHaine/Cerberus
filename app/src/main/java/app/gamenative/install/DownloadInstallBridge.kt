@@ -37,6 +37,7 @@ object DownloadInstallBridge {
             located.kind == PayloadKind.ARCHIVE -> located.archives.sumOf { uncompressed(it) }
             located.kind == PayloadKind.EMPTY -> 0L
             FitGirlRepackDetector.matches(root) -> FitGirlExtractor.requiredBytes(root)
+            FreeArcRepackDetector.matches(root) -> FreeArcExtractor.requiredBytes(root)
             else -> folderSize(root)
         }
         Timber.tag("CerberusInstall").i(
@@ -76,8 +77,11 @@ object DownloadInstallBridge {
             PayloadKind.WINDOWS_INSTALLER -> {
                 val root = planRoot(plan)
                 val fitGirl = FitGirlRepackDetector.packRoot(root)
+                val freeArc = if (fitGirl == null) FreeArcRepackDetector.packRoot(root) else null
                 if (context != null && fitGirl != null) {
                     FitGirlExtractor.prepareSession(context, fitGirl, plan.availableBytes)
+                } else if (context != null && freeArc != null) {
+                    FreeArcExtractor.prepareSession(context, freeArc, plan.availableBytes)
                 } else {
                     awaiting(plan)
                 }
@@ -112,6 +116,31 @@ object DownloadInstallBridge {
         if (FitGirlRepackDetector.matches(folder) || File(folder, FitGirlExtractorTool.EXE_NAME).isFile) {
             return FitGirlExtractor.beginInteractive(folder)
         }
+        if (FreeArcRepackDetector.matches(folder) || FreeArcExtractor.isSession(folder)) {
+            return FreeArcExtractor.beginInteractive(folder)
+        }
+        return markWindowsInstallerRunning(folder)
+    }
+
+    /**
+     * Opens the repack's own `setup.exe` under Wine. FitGirl normally unpacks
+     * without that installer; this is the explicit fallback after the user confirms.
+     */
+    fun beginWindowsInstaller(folder: File): InstallInspection {
+        val inspection = GameInstaller.inspect(folder)
+        val installer = inspection.executables.firstOrNull { PayloadLocator.isInstaller(it) }
+            ?: return inspection.copy(state = InstallState.FAILED, message = "No Windows installer was found")
+        GameInstaller.choose(folder, installer, source = "USER", confirmed = true)
+        writeState(folder, InstallState.INSTALLING.name, "Running the Windows installer")
+        return inspection.copy(
+            state = InstallState.INSTALLING,
+            executable = installer,
+            launchArgs = "",
+            message = "Running the Windows installer",
+        )
+    }
+
+    private fun markWindowsInstallerRunning(folder: File): InstallInspection {
         val inspection = GameInstaller.inspect(folder)
         val installer = inspection.executable?.takeIf { PayloadLocator.isInstaller(it) }
             ?: inspection.executables.firstOrNull { PayloadLocator.isInstaller(it) }
@@ -149,6 +178,9 @@ object DownloadInstallBridge {
             File(folder, FitGirlExtractor.STAGING).isDirectory
         ) {
             return FitGirlExtractor.finalizeIfNeeded(folder)
+        }
+        if (FreeArcExtractor.isSession(folder) || FreeArcRepackDetector.matches(folder)) {
+            return FreeArcExtractor.finalizeIfNeeded(folder)
         }
         val inspected = GameInstaller.inspect(folder)
         if (inspected.state == InstallState.READY || inspected.state == InstallState.PENDING) {

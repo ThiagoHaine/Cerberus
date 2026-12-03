@@ -137,6 +137,19 @@ class DownloadInstallBridgeTest {
             WindowsGuestCommand.argument("setup_undertale_1.08_(18328).exe"),
         )
 
+        val fitGirl = File(root, "fitgirl").apply { mkdirs() }
+        val signature = "Inno Setup Setup Data".toByteArray(Charsets.US_ASCII)
+        File(fitGirl, "setup.exe").writeBytes(byteArrayOf(0x4D, 0x5A) + ByteArray(64) + signature)
+        File(fitGirl, "fg-01.bin").writeBytes(byteArrayOf(1))
+        assertTrue(FitGirlRepackDetector.matches(fitGirl))
+        val traditional = DownloadInstallBridge.beginWindowsInstaller(fitGirl)
+        assertEquals(InstallState.INSTALLING, traditional.state)
+        assertEquals("setup.exe", traditional.executable)
+        assertTrue(GameInstaller.isUserConfirmed(fitGirl))
+        val marker = File(fitGirl, GameInstaller.MARKER).readText()
+        assertTrue(marker.contains("executable=setup.exe"))
+        assertTrue(marker.contains("confirmed=true"))
+
         val parts = File(root, "parts").apply { mkdirs() }
         File(parts, "game.7z.001").writeBytes(byteArrayOf(1))
         File(parts, "game.7z.002").writeBytes(byteArrayOf(2))

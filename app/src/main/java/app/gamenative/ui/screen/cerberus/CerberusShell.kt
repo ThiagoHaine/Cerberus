@@ -35,7 +35,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.gamenative.PluviaApp
 import app.gamenative.R
 import app.gamenative.events.AndroidEvent
@@ -45,6 +48,8 @@ import app.gamenative.library.LibraryAction
 import app.gamenative.library.LibraryGame
 import app.gamenative.library.LibraryRepository
 import app.gamenative.library.libraryAction
+import app.gamenative.torrent.TorrentEngine
+import app.gamenative.torrent.TorrentService
 import app.gamenative.ui.screen.catalogue.CatalogueScreen
 import app.gamenative.ui.screen.sources.SourceScreen
 import app.gamenative.utils.CustomGameImporter
@@ -53,6 +58,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 private enum class CerberusSection { Home, Explore, Library, Downloads, Sources, Settings }
 
@@ -91,6 +97,7 @@ fun CerberusShell(
     var handledDownloads by rememberSaveable { mutableIntStateOf(0) }
     val openDownloads by CerberusNavigation.openDownloads.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     fun goBack() {
         when {
@@ -169,6 +176,19 @@ fun CerberusShell(
         repository.refreshFromDisk()
         CerberusInstalls.restoreReadyDownloads(context, repository)
         CerberusSessionSignals.setInGame(context, false)
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val pending = withContext(Dispatchers.IO) {
+                runCatching { TorrentEngine.snapshot(context) }.getOrNull().orEmpty()
+                    .any { it.shouldResumeAfterRestart() }
+            }
+            if (pending) {
+                runCatching { TorrentService.start(context) }
+                    .onFailure { Timber.tag("CerberusTorrent").w(it, "resume unfinished failed") }
+            }
+        }
     }
 
     val pendingSourceInstall by app.gamenative.sources.SourceInstallLinks.pending.collectAsStateWithLifecycle()
@@ -440,6 +460,17 @@ fun CerberusShell(
                                 onExplore = { openSection(CerberusSection.Explore) },
                                 onOpenSheet = { identity -> openGame(identity) },
                                 onAction = { game -> handleGameAction(game) },
+                                onRunTraditionalInstaller = { game ->
+                                    scope.launch {
+                                        launchGame(
+                                            context,
+                                            repository,
+                                            game,
+                                            onClickPlay,
+                                            traditionalInstaller = true,
+                                        ) { notice = it }
+                                    }
+                                },
                                 onChooseExecutable = { game, executable, workingDir, launchArgs ->
                                     scope.launch {
                                         val folder = game.folder?.let { File(it) } ?: return@launch
@@ -494,6 +525,17 @@ fun CerberusShell(
                                 onPlay = { game -> handleGameAction(game) },
                                 onExplore = { openSection(CerberusSection.Explore) },
                                 onRunInstaller = { game -> handleGameAction(game) },
+                                onRunTraditionalInstaller = { game ->
+                                    scope.launch {
+                                        launchGame(
+                                            context,
+                                            repository,
+                                            game,
+                                            onClickPlay,
+                                            traditionalInstaller = true,
+                                        ) { notice = it }
+                                    }
+                                },
                                 onChooseExecutable = { game, executable, workingDir, launchArgs ->
                                     scope.launch {
                                         val folder = game.folder?.let { File(it) } ?: return@launch
@@ -546,6 +588,7 @@ private suspend fun launchGame(
     repository: LibraryRepository,
     game: LibraryGame,
     onClickPlay: (String, Boolean) -> Unit,
+    traditionalInstaller: Boolean = false,
     onNotice: (String) -> Unit,
 ) {
     val folderPath = game.folder
@@ -554,8 +597,10 @@ private suspend fun launchGame(
         return
     }
     val folder = withContext(Dispatchers.IO) {
-        val resolved = CerberusInstalls.resolvePlayableFolder(File(folderPath)) ?: File(folderPath)
-        if (resolved.path != File(folderPath).path) {
+        val recorded = File(folderPath)
+        val resolved = CerberusInstalls.resolvePlayableFolder(recorded)
+            ?: CerberusInstalls.resolvePayloadFolder(recorded)
+        if (resolved.isDirectory && resolved.path != recorded.path) {
             val ready = GameInstaller.inspect(resolved)
             if (ready.state == app.gamenative.install.InstallState.READY) {
                 repository.adoptReadyFolder(game.id, ready)
@@ -563,23 +608,55 @@ private suspend fun launchGame(
                 repository.moveFolder(game.id, resolved.absolutePath)
             }
         }
-        CerberusInstalls.prepareRuntime(context, resolved)
+        val base = if (resolved.isDirectory) resolved else recorded
+        val prepared = CerberusInstalls.prepareRuntime(context, base)
+        if (prepared.isDirectory && prepared.path != base.path) {
+            repository.moveFolder(game.id, prepared.absolutePath)
+        }
+        prepared
+    }
+    if (!folder.isDirectory) {
+        onNotice(context.getString(R.string.cerberus_not_ready))
+        return
     }
     val finalized = withContext(Dispatchers.IO) {
-        app.gamenative.install.FitGirlExtractor.finalizeIfNeeded(folder)
+        val fitGirl = app.gamenative.install.FitGirlExtractor.finalizeIfNeeded(folder)
+        if (app.gamenative.install.FreeArcExtractor.isSession(folder) ||
+            app.gamenative.install.FreeArcRepackDetector.matches(folder)
+        ) {
+            app.gamenative.install.FreeArcExtractor.finalizeIfNeeded(folder)
+        } else {
+            fitGirl
+        }
     }
-    if (finalized.state == app.gamenative.install.InstallState.READY ||
-        finalized.state == app.gamenative.install.InstallState.PENDING ||
-        finalized.state == app.gamenative.install.InstallState.AWAITING_SESSION ||
-        finalized.state == app.gamenative.install.InstallState.FAILED
+    if (File(finalized.folder).isDirectory && (
+        finalized.state == app.gamenative.install.InstallState.READY ||
+            finalized.state == app.gamenative.install.InstallState.PENDING ||
+            finalized.state == app.gamenative.install.InstallState.AWAITING_SESSION ||
+            finalized.state == app.gamenative.install.InstallState.FAILED
+        )
     ) {
         repository.recordInstall(game.title, game.catalogueIdentity, finalized, game.coverUrl)
     }
     // Disk state after finalize wins — the pre-tap library row may still say AWAITING_SESSION
     // even when staging already has the game, which would restart the FitGirl guest forever.
     val inspected = finalized
+    if (inspected.state == app.gamenative.install.InstallState.FAILED &&
+        (app.gamenative.install.FreeArcRepackDetector.matches(folder) ||
+            app.gamenative.install.FreeArcExtractor.isSession(folder))
+    ) {
+        onNotice(inspected.message.ifBlank { context.getString(R.string.cerberus_freearc_failed) })
+        return
+    }
     val awaiting = inspected.state == app.gamenative.install.InstallState.AWAITING_SESSION
-    if (awaiting) {
+    if (awaiting && traditionalInstaller) {
+        val started = app.gamenative.install.DownloadInstallBridge.beginWindowsInstaller(folder)
+        if (started.executable == null || started.state == app.gamenative.install.InstallState.FAILED) {
+            onNotice(started.message.ifBlank { context.getString(R.string.cerberus_not_ready) })
+            return
+        }
+        repository.recordInstall(game.title, game.catalogueIdentity, started, game.coverUrl)
+    } else if (awaiting) {
         val fitGirl = app.gamenative.install.FitGirlRepackDetector.matches(folder) ||
             File(folder, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
         if (fitGirl) {
@@ -610,33 +687,49 @@ private suspend fun launchGame(
                 )
             }
             repository.recordInstall(game.title, game.catalogueIdentity, started, game.coverUrl)
+        } else if (
+            app.gamenative.install.FreeArcRepackDetector.matches(folder) ||
+            app.gamenative.install.FreeArcExtractor.isSession(folder)
+        ) {
+            onNotice(context.getString(R.string.cerberus_freearc_analyzing))
+            val available = runCatching {
+                android.os.StatFs(folder.absolutePath).availableBytes
+            }.getOrDefault(Long.MAX_VALUE)
+            val prepared = app.gamenative.install.FreeArcExtractor.prepareSession(context, folder, available)
+            if (prepared.state == app.gamenative.install.InstallState.FAILED) {
+                onNotice(prepared.message)
+                repository.recordInstall(game.title, game.catalogueIdentity, prepared, game.coverUrl)
+                return
+            }
+            onNotice(context.getString(R.string.cerberus_freearc_extracting))
+            val started = app.gamenative.install.FreeArcExtractor.beginInteractive(folder)
+            repository.recordInstall(game.title, game.catalogueIdentity, started, game.coverUrl)
         } else {
             val installer = inspected.executable?.takeIf { app.gamenative.install.PayloadLocator.isInstaller(it) }
                 ?: inspected.executables.firstOrNull { app.gamenative.install.PayloadLocator.isInstaller(it) }
             val installerFile = installer?.let { File(folder, it) }
-            if (installerFile != null && app.gamenative.install.InnoSetupExtractor.isInno(installerFile)) {
+            val extractedGame = if (installerFile != null && app.gamenative.install.InnoSetupExtractor.isInno(installerFile)) {
                 onNotice(context.getString(R.string.cerberus_inno_extracting))
                 val failure = app.gamenative.install.InnoSetupExtractor.extract(context, installerFile, folder)
                 if (failure != null) {
                     onNotice(context.getString(R.string.cerberus_inno_failed))
-                    return
+                    null
+                } else {
+                    val extracted = GameInstaller.inspect(folder)
+                    val gameExe = extracted.executable?.takeIf { app.gamenative.install.PayloadLocator.isGameExecutable(it) }
+                    if (gameExe == null) {
+                        null
+                    } else {
+                        GameInstaller.choose(folder, gameExe, confirmed = true)
+                    }
                 }
-                val extracted = GameInstaller.inspect(folder)
-                val gameExe = extracted.executable?.takeIf { app.gamenative.install.PayloadLocator.isGameExecutable(it) }
-                if (gameExe == null) {
-                    repository.recordInstall(game.title, game.catalogueIdentity, extracted, game.coverUrl)
-                    onNotice(context.getString(R.string.cerberus_not_ready))
-                    return
-                }
-                val ready = GameInstaller.choose(folder, gameExe, confirmed = true)
-                repository.recordInstall(game.title, game.catalogueIdentity, ready, game.coverUrl)
             } else {
-                val started = DownloadInstallBridge.beginInteractive(folder)
-                val selected = started.executable
-                if (selected != null) {
-                    GameInstaller.choose(folder, selected, confirmed = false)
-                }
-                repository.recordInstall(game.title, game.catalogueIdentity, started, game.coverUrl)
+                null
+            }
+            if (extractedGame != null) {
+                repository.recordInstall(game.title, game.catalogueIdentity, extractedGame, game.coverUrl)
+            } else if (!openWindowsInstaller(repository, game, folder, onNotice, context.getString(R.string.cerberus_not_ready))) {
+                return
             }
         }
     }
@@ -655,4 +748,24 @@ private suspend fun launchGame(
     } else {
         onClickPlay(item.appId, false)
     }
+}
+
+/**
+ * Extraction did not produce a game. Start the Windows installer inside the container
+ * and keep the payload folder recorded so a later Install can find it.
+ */
+private suspend fun openWindowsInstaller(
+    repository: LibraryRepository,
+    game: LibraryGame,
+    folder: File,
+    onNotice: (String) -> Unit,
+    notReady: String,
+): Boolean {
+    val started = DownloadInstallBridge.beginWindowsInstaller(folder)
+    if (started.executable == null || started.state == app.gamenative.install.InstallState.FAILED) {
+        onNotice(started.message.ifBlank { notReady })
+        return false
+    }
+    repository.recordInstall(game.title, game.catalogueIdentity, started, game.coverUrl)
+    return true
 }
