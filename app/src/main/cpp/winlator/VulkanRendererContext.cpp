@@ -1068,10 +1068,17 @@ void VulkanRendererContext::renderLoop() {
     while (isRunning) {
         { std::unique_lock<std::mutex> lk(dirtyMutex);
           dirtyCV.wait(lk,[this]{
-              return !isRunning||(!surfaceDetached.load()&&(needsRender.load()||fbResized.load()))||cursorMoved.load(); }); }
+              return !isRunning||(!surfaceDetached.load()&&(needsRender.load()||fbResized.load()||pendingGenDrain.load()))||cursorMoved.load(); }); }
         if (!isRunning) break;
 
         if (swapchain == VK_NULL_HANDLE || cmdBufs.empty()) continue;
+        const bool guestDirty = needsRender.load(std::memory_order_relaxed)
+            || fbResized.load(std::memory_order_relaxed)
+            || cursorMoved.load(std::memory_order_relaxed);
+        if (!guestDirty && pendingGenDrain.load(std::memory_order_acquire)) {
+            try { presentNextPendingGen(); } catch (...) {}
+            continue;
+        }
         try { renderFrame(); } catch(...) {}
     }
 }
@@ -1116,6 +1123,7 @@ void VulkanRendererContext::renderFrame() {
     if (surfaceWidth==0||surfaceHeight==0) return;
 
     if (fbResized.load()) {
+        dropPendingGens("swapchain resize");
         for (auto& f:inFlightFences) {
             if (f != VK_NULL_HANDLE) vk_.WaitForFences(device,1,&f,VK_TRUE,UINT64_MAX);
         }
@@ -1159,7 +1167,15 @@ ok=true;}catch(...){}
     const bool framegen_runtime = lsfg != nullptr || bloodframe != nullptr;
 
     uint32_t framegen_capacity = 0;
-    if (via_composite && framegen_runtime && swapchainImages.size() > 2) {
+    if (via_composite && bloodframe) {
+        // Gens are offscreen composites, presented one swapchain image at a time.
+        uint32_t generations = framegenMultiplier > 1 ? framegenMultiplier - 1 : 0;
+        if (generations > VKR_LSFG_MAX_GENERATIONS) generations = VKR_LSFG_MAX_GENERATIONS;
+        if (MAX_FRAMES_IN_FLIGHT + generations > VK_MAX_COMPOSITE_TARGETS) {
+            generations = VK_MAX_COMPOSITE_TARGETS - MAX_FRAMES_IN_FLIGHT;
+        }
+        framegen_capacity = generations;
+    } else if (via_composite && framegen_runtime && swapchainImages.size() > 2) {
         framegen_capacity = (uint32_t)swapchainImages.size() - 2;
         if (framegen_capacity > VKR_LSFG_MAX_GENERATIONS) {
             framegen_capacity = VKR_LSFG_MAX_GENERATIONS;
@@ -1171,23 +1187,36 @@ ok=true;}catch(...){}
 
     if (via_composite) {
         uint32_t composite_needed = MAX_FRAMES_IN_FLIGHT + framegen_capacity;
+        // Adreno rejects GPU_DATA_BUFFER AHBs unless width is 64-aligned and height
+        // is 16-aligned. 1920x1080 fails; 1920x1088 allocates. The present crops back.
+        VkExtent2D fgExtent = swapchainExt;
+        if (bloodframe) {
+            if (fgExtent.width & 63u) fgExtent.width = (fgExtent.width + 63u) & ~63u;
+            if (fgExtent.height & 15u) fgExtent.height = (fgExtent.height + 15u) & ~15u;
+        }
         bool composite_stale = !compositeBuilt
             || compositeCount != composite_needed
-            || composite[0].width != swapchainExt.width
-            || composite[0].height != swapchainExt.height;
+            || composite[0].width != fgExtent.width
+            || composite[0].height != fgExtent.height;
         bool chain_stale = lsfg
             && vkr_lsfg_needs_rebuild(lsfg, swapchainExt.width, swapchainExt.height, swapchainFmt);
         if (composite_stale || chain_stale) {
             for (auto& f : inFlightFences) {
                 if (f != VK_NULL_HANDLE) vk_.WaitForFences(device, 1, &f, VK_TRUE, UINT64_MAX);
             }
-            if (!createCompositeTargets(swapchainExt.width, swapchainExt.height, composite_needed)) {
+            if (!createCompositeTargets(fgExtent.width, fgExtent.height, composite_needed)) {
                 RLOG_E("Composite targets unavailable; frame generation path disabled");
                 framegenSupported = false;
                 via_composite = false;
                 framegen_capacity = 0;
             } else if (bloodframe) {
-                if (!vkr_bf_prepare(bloodframe, swapchainExt.width, swapchainExt.height)) {
+                if (fgExtent.width != swapchainExt.width || fgExtent.height != swapchainExt.height) {
+                    __android_log_print(ANDROID_LOG_INFO, WLOG_TAG,
+                                        "BloodFrame extent aligned %ux%u -> %ux%u",
+                                        swapchainExt.width, swapchainExt.height,
+                                        fgExtent.width, fgExtent.height);
+                }
+                if (!vkr_bf_prepare(bloodframe, fgExtent.width, fgExtent.height)) {
                     framegen_capacity = 0;
                 }
             } else if (lsfg) {
@@ -1222,10 +1251,12 @@ ok=true;}catch(...){}
     }
 
     VkCompositeTarget* compositeTarget = via_composite ? &composite[currentFrame] : nullptr;
+    const bool bloodframeSerial =
+        via_composite && bloodframe != nullptr && framegen_capacity > 0 && compositeTarget != nullptr && !toXr;
 
     uint32_t imgIdx = 0;
     VkResult res = VK_SUCCESS;
-    if (!toXr) {
+    if (!toXr && !bloodframeSerial) {
         res=vk_.AcquireNextImageKHR(device,swapchain,UINT64_MAX,imgAvailSems[currentFrame],VK_NULL_HANDLE,&imgIdx);
         if (res==VK_ERROR_OUT_OF_DATE_KHR||res==VK_ERROR_SURFACE_LOST_KHR){fbResized.store(true);return;}
         if (res!=VK_SUCCESS&&res!=VK_SUBOPTIMAL_KHR) return;
@@ -1255,7 +1286,7 @@ ok=true;}catch(...){}
 
     uint32_t gen_count = 0;
     uint32_t gen_image_index[VKR_LSFG_MAX_GENERATIONS]{};
-    for (uint32_t g = 0; g < framegen_planned; g++) {
+    if (!bloodframeSerial) for (uint32_t g = 0; g < framegen_planned; g++) {
         uint32_t idx = 0;
         VkResult ga = vk_.AcquireNextImageKHR(device, swapchain, gen_acquire_timeout,
                                              imgAvailGenSems[currentFrame][g], VK_NULL_HANDLE, &idx);
@@ -1345,60 +1376,75 @@ ok=true;}catch(...){}
     bool bloodframeSplitSubmit = false;
     if (compositeTarget) {
         if (bloodframe && framegen_capacity > 0) {
-            // Composite is recorded in this cmd buffer; submit/wait (consume imgAvail), then MAKO.
-            blitCompositeToSwapchain(cmdBufs[currentFrame], *compositeTarget, swapchainImages[imgIdx]);
+            // Offscreen composite only. Swapchain acquires happen one image at a time
+            // after this submit, so BLAST never holds a real and a gen image together.
             VkResult endPre = vk_.EndCommandBuffer(cmdBufs[currentFrame]);
             if (endPre != VK_SUCCESS) {
                 RLOG_E("BloodFrame EndCommandBuffer failed status=%d", (int)endPre);
                 return;
             }
-            VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                                             VK_PIPELINE_STAGE_TRANSFER_BIT;
             VkSubmitInfo submitInfo{};
             submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-            submitInfo.waitSemaphoreCount = toXr ? 0 : 1;
-            submitInfo.pWaitSemaphores = toXr ? nullptr : &imgAvailSems[currentFrame];
-            submitInfo.pWaitDstStageMask = &waitStage;
             submitInfo.commandBufferCount = 1;
             submitInfo.pCommandBuffers = &cmdBufs[currentFrame];
-            // Signal render-finished for the real image so present can wait on it after gen blits.
-            VkSemaphore realDone = gen_count > 0 ? swapchainRenderFinished[imgIdx]
-                                                 : renderDoneSems[currentFrame];
-            if (!toXr) {
-                submitInfo.signalSemaphoreCount = 1;
-                submitInfo.pSignalSemaphores = &realDone;
-            }
             vk_.ResetFences(device, 1, &inFlightFences[currentFrame]);
             if (vk_.QueueSubmit(graphicsQueue, 1, &submitInfo, inFlightFences[currentFrame]) != VK_SUCCESS) {
-                RLOG_E("BloodFrame pre-submit failed");
+                RLOG_E("BloodFrame composite submit failed");
+                if (inFlightFences[currentFrame] != VK_NULL_HANDLE) {
+                    vk_.DestroyFence(device, inFlightFences[currentFrame], nullptr);
+                    inFlightFences[currentFrame] = VK_NULL_HANDLE;
+                }
+                VkFenceCreateInfo fi{};
+                fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+                fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+                vk_.CreateFence(device, &fi, nullptr, &inFlightFences[currentFrame]);
                 return;
             }
             vk_.WaitForFences(device, 1, &inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
 
-            uint32_t made = 0;
-            if (gen_count > 0) {
+            while (pendingGenCount > 0) {
+                const uint32_t before = pendingGenCount;
+                presentNextPendingGenLocked();
+                if (pendingGenCount == before) break;
+            }
+            if (pendingGenCount > 0) dropPendingGens("newer real frame");
+
+            if (!presentOneComposite(*compositeTarget, false, UINT64_MAX)) return;
+            framegenRealFrames++;
+            if (framegenRealFrames % 120 == 1) {
+                __android_log_print(ANDROID_LOG_INFO, WLOG_TAG,
+                                    "BloodFrame serial present real=%llu generated=%llu swapchainImages=%zu",
+                                    (unsigned long long)framegenRealFrames,
+                                    (unsigned long long)framegenMadeFrames,
+                                    swapchainImages.size());
+            }
+
+            if (framegen_planned > 0) {
                 VkImage outImgs[VKR_BF_MAX_GENERATIONS]{};
-                for (uint32_t g = 0; g < gen_count; g++) {
+                uint32_t want = framegen_planned;
+                if (want > VKR_BF_MAX_GENERATIONS) want = VKR_BF_MAX_GENERATIONS;
+                for (uint32_t g = 0; g < want; g++) {
                     outImgs[g] = composite[MAX_FRAMES_IN_FLIGHT + g].image;
                 }
-                made = vkr_bf_generate(bloodframe, graphicsQueue, graphicsQueueFamilyIndex, cmdPool,
-                                       compositeTarget->image, swapchainExt.width, swapchainExt.height,
-                                       gen_count, outImgs);
+                const uint32_t made = vkr_bf_generate(bloodframe, graphicsQueue, graphicsQueueFamilyIndex, cmdPool,
+                                                      compositeTarget->image, compositeTarget->width, compositeTarget->height,
+                                                      want, outImgs);
+                pendingGenCount = 0;
+                for (uint32_t g = 0; g < made && pendingGenCount < VKR_LSFG_MAX_GENERATIONS; g++) {
+                    pendingGenSlots[pendingGenCount++] = MAX_FRAMES_IN_FLIGHT + g;
+                }
+                if (pendingGenCount > 0) {
+                    pendingGenDrain.store(true, std::memory_order_release);
+                    presentNextPendingGenLocked();
+                }
             }
-            vk_.ResetCommandBuffer(cmdBufs[currentFrame], 0);
-            VkCommandBufferBeginInfo beginInfo{};
-            beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-            beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-            vk_.BeginCommandBuffer(cmdBufs[currentFrame], &beginInfo);
-            for (uint32_t g = 0; g < made; g++) {
-                const uint32_t idx = gen_image_index[g];
-                blitCompositeToSwapchain(cmdBufs[currentFrame], composite[MAX_FRAMES_IN_FLIGHT + g],
-                                         swapchainImages[idx]);
+            if (pendingGenCount > 0) {
+                pendingGenDrain.store(true, std::memory_order_release);
+                dirtyCV.notify_one();
+            } else {
+                pendingGenDrain.store(false, std::memory_order_release);
             }
-            framegenRealFrames++;
-            framegenMadeFrames += made;
-            gen_count = made;
-            bloodframeSplitSubmit = true;
+            return;
         } else if (lsfg && framegen_capacity > 0) {
             uint32_t guestW = containerWidth > 0 ? (uint32_t)containerWidth : swapchainExt.width;
             uint32_t guestH = containerHeight > 0 ? (uint32_t)containerHeight : swapchainExt.height;

@@ -396,6 +396,10 @@ private:
     uint64_t              framegenMadeFrames = 0;
     uint64_t              framegenAcquireMisses = 0;
     uint64_t              framegenPresentFailures = 0;
+    // Generated frames waiting for a free BufferQueue slot. Not swapchain images.
+    uint32_t              pendingGenSlots[VKR_LSFG_MAX_GENERATIONS]{};
+    uint32_t              pendingGenCount = 0;
+    std::atomic<bool>     pendingGenDrain{false};
 
     VkSemaphore              imgAvailGenSems[MAX_FRAMES_IN_FLIGHT][VKR_LSFG_MAX_GENERATIONS]{};
     std::vector<VkSemaphore> swapchainRenderFinished;
@@ -448,6 +452,11 @@ private:
     void createLsfg();
     void destroyLsfg();
     uint32_t framegenExtraImages() const;
+    uint64_t framegenAcquireTimeoutNs() const;
+    void dropPendingGens(const char* reason);
+    bool presentOneComposite(const VkCompositeTarget& src, bool generated, uint64_t acquireTimeoutNs);
+    void presentNextPendingGen();
+    void presentNextPendingGenLocked();
     void blitCompositeToSwapchain(VkCommandBuffer cmd, const VkCompositeTarget& src, VkImage dst);
 
     void recordCmdBuf(VkCommandBuffer cb, VkFramebuffer targetFb, VkRenderPass targetRp,

@@ -110,9 +110,25 @@ object FitGirlExtractorTool {
     }
 
     /**
+     * Character size for the Wine console so it fills the virtual desktop.
+     * Wine's default Courier cell is about 8×12, and the title bar sits inside the desktop.
+     * [writeLauncherBat] retries a smaller size when `mode` rejects this one.
+     */
+    fun consoleFit(screenWidth: Int, screenHeight: Int): ConsoleFit {
+        val cols = ((screenWidth - 24) / 8).coerceAtLeast(80)
+        val lines = ((screenHeight - 56) / 12).coerceAtLeast(25)
+        return ConsoleFit(cols, lines)
+    }
+
+    data class ConsoleFit(val cols: Int, val lines: Int)
+
+    /**
      * Batch wrapper: cwd on the pack. Stdout/stderr stay on the Wine console so arc-unpack's
      * live percent UI is visible (redirecting to [LOG_NAME] left a blank cmd window). Exit
      * code is still written to [LOG_NAME] for [readLogTail] / failure messages.
+     *
+     * When [CERBERUS_CON_COLS] / [CERBERUS_CON_LINES] are set, the console is resized to the
+     * virtual desktop before arc-unpack. A rejected `mode` leaves the default window.
      */
     fun writeLauncherBat(folder: File, stagingName: String = FitGirlExtractor.STAGING): File {
         val bat = File(folder, BAT_NAME)
@@ -121,6 +137,18 @@ object FitGirlExtractorTool {
         // path has spaces/brackets, which dropped <TARGET> and made clap exit immediately.
         val body = """
             @echo off
+            if not defined CERBERUS_CON_COLS goto cerberus_unpack
+            if not defined CERBERUS_CON_LINES goto cerberus_unpack
+            mode con cols=%CERBERUS_CON_COLS% lines=%CERBERUS_CON_LINES% >nul
+            if not errorlevel 1 goto cerberus_unpack
+            set /a CERBERUS_CON_COLS=%CERBERUS_CON_COLS% * 3 / 4
+            set /a CERBERUS_CON_LINES=%CERBERUS_CON_LINES% * 3 / 4
+            mode con cols=%CERBERUS_CON_COLS% lines=%CERBERUS_CON_LINES% >nul
+            if not errorlevel 1 goto cerberus_unpack
+            set /a CERBERUS_CON_COLS=%CERBERUS_CON_COLS% * 3 / 4
+            set /a CERBERUS_CON_LINES=%CERBERUS_CON_LINES% * 3 / 4
+            mode con cols=%CERBERUS_CON_COLS% lines=%CERBERUS_CON_LINES% >nul
+            :cerberus_unpack
             cd /d "%~dp0"
             if not exist "$stagingName" mkdir "$stagingName"
             $EXE_NAME $command

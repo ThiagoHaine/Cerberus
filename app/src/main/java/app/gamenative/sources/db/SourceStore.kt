@@ -114,10 +114,11 @@ interface SourceDao {
     suspend fun forIdentity(identity: String): List<SourceCandidateEntity>
 
     /**
-     * [folded] is a cheap instr prefilter (full folded title, or the first three tokens
-     * for long names). [SourceRepository.optionsFor] then applies [CatalogueText.matchesGameTitle]
-     * so short titles like "raft"/"peak" do not hit "minecraft"/"peaks", while long titles
-     * can still match after stripping ™ and similar noise.
+     * [compact] is fold(title) with spaces removed (e.g. "dontstarve"). Compared against
+     * both titleFold and raw title after stripping ASCII/Unicode apostrophes and spaces,
+     * so "Don't"/"Dont"/"don t" all pass the prefilter. [SourceRepository.optionsFor] then
+     * applies [CatalogueText.matchesGameTitle] (same fold on game + source) so short titles
+     * like "raft"/"peak" do not keep "minecraft"/"peaks".
      */
     @Query(
         """
@@ -127,14 +128,23 @@ interface SourceDao {
         AND (
             source_candidate.catalogueIdentity = :identity
             OR (
-                :folded != '' AND length(:folded) >= 3
-                AND instr(source_candidate.titleFold, :folded) > 0
+                :compact != '' AND length(:compact) >= 3
+                AND (
+                    instr(
+                        replace(replace(replace(ifnull(source_candidate.titleFold, ''), char(39), ''), char(8217), ''), ' ', ''),
+                        :compact
+                    ) > 0
+                    OR instr(
+                        replace(replace(replace(lower(ifnull(source_candidate.title, '')), char(39), ''), char(8217), ''), ' ', ''),
+                        :compact
+                    ) > 0
+                )
             )
         )
         ORDER BY source_candidate.title COLLATE NOCASE
         """,
     )
-    suspend fun forGame(identity: String, folded: String): List<SourceCandidateEntity>
+    suspend fun forGame(identity: String, compact: String): List<SourceCandidateEntity>
 
     @Query("DELETE FROM download_source WHERE id = :id")
     suspend fun deleteSource(id: Long)

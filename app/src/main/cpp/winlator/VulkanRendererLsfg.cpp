@@ -1,6 +1,7 @@
 #include "VulkanRendererContext.h"
 #include "../lsfg/vk_dispatch.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <sys/stat.h>
@@ -61,6 +62,7 @@ void VulkanRendererContext::destroyOneComposite(VkCompositeTarget& c) {
 }
 
 void VulkanRendererContext::destroyCompositeTargets() {
+    dropPendingGens("composite targets destroyed");
     for (uint32_t i = 0; i < VK_MAX_COMPOSITE_TARGETS; i++) {
         destroyOneComposite(composite[i]);
     }
@@ -212,6 +214,9 @@ void VulkanRendererContext::createLsfg() {
 
 uint32_t VulkanRendererContext::framegenExtraImages() const {
     if (!framegenRequested) return 0;
+    // BloodFrame presents one swapchain image at a time. Extra images do not
+    // raise the Android BufferQueue dequeue limit and only make Acquire time out.
+    if (bloodframe != nullptr || !makoModelPath.empty()) return 0;
     if (framegenTargetRate != 0) return VKR_LSFG_MAX_GENERATIONS;
 
     uint32_t generations = framegenMultiplier > 1 ? framegenMultiplier - 1 : 1;
@@ -241,13 +246,22 @@ void VulkanRendererContext::blitCompositeToSwapchain(VkCommandBuffer cmd, const 
     VkImageBlit blit{};
     blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     blit.srcSubresource.layerCount = 1;
-    blit.srcOffsets[1].x = (int32_t)src.width;
-    blit.srcOffsets[1].y = (int32_t)src.height;
-    blit.srcOffsets[1].z = 1;
     blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     blit.dstSubresource.layerCount = 1;
-    blit.dstOffsets[1].x = (int32_t)swapchainExt.width;
-    blit.dstOffsets[1].y = (int32_t)swapchainExt.height;
+    // Padded FG targets are taller than the swapchain (Adreno storage alignment).
+    // Copy the top-left 1:1 instead of squashing the padding into the display.
+    if (src.width > swapchainExt.width || src.height > swapchainExt.height) {
+        blit.srcOffsets[1].x = (int32_t)std::min(src.width, swapchainExt.width);
+        blit.srcOffsets[1].y = (int32_t)std::min(src.height, swapchainExt.height);
+        blit.dstOffsets[1].x = blit.srcOffsets[1].x;
+        blit.dstOffsets[1].y = blit.srcOffsets[1].y;
+    } else {
+        blit.srcOffsets[1].x = (int32_t)src.width;
+        blit.srcOffsets[1].y = (int32_t)src.height;
+        blit.dstOffsets[1].x = (int32_t)swapchainExt.width;
+        blit.dstOffsets[1].y = (int32_t)swapchainExt.height;
+    }
+    blit.srcOffsets[1].z = 1;
     blit.dstOffsets[1].z = 1;
     vk_.CmdBlitImage(cmd, src.image, VK_IMAGE_LAYOUT_GENERAL,
                      dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
@@ -256,6 +270,206 @@ void VulkanRendererContext::blitCompositeToSwapchain(VkCommandBuffer cmd, const 
                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                VK_ACCESS_TRANSFER_WRITE_BIT, 0,
                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+}
+
+uint64_t VulkanRendererContext::framegenAcquireTimeoutNs() const {
+    float hz = framegenRefreshRate > 1.0f ? framegenRefreshRate : 60.0f;
+    uint64_t timeout = (uint64_t)(1000000000.0f / hz);
+    if (timeout < 8000000ULL) timeout = 8000000ULL;
+    if (timeout > 33000000ULL) timeout = 33000000ULL;
+    return timeout;
+}
+
+void VulkanRendererContext::dropPendingGens(const char* reason) {
+    if (pendingGenCount == 0) {
+        pendingGenDrain.store(false, std::memory_order_release);
+        return;
+    }
+    const uint32_t dropped = pendingGenCount;
+    pendingGenCount = 0;
+    pendingGenDrain.store(false, std::memory_order_release);
+    framegenAcquireMisses += dropped;
+    static uint32_t logs = 0;
+    if (logs++ % 120 == 0) {
+        __android_log_print(ANDROID_LOG_INFO, WLOG_TAG,
+                            "Dropped %u pending generated frame(s): %s", dropped, reason ? reason : "");
+    }
+}
+
+bool VulkanRendererContext::presentOneComposite(const VkCompositeTarget& src, bool generated, uint64_t acquireTimeoutNs) {
+    if (swapchain == VK_NULL_HANDLE || src.image == VK_NULL_HANDLE) return false;
+    if (currentFrame >= cmdBufs.size() || cmdBufs[currentFrame] == VK_NULL_HANDLE) return false;
+    if (currentFrame >= imgAvailSems.size() || currentFrame >= inFlightFences.size()) return false;
+
+    VkFence fence = inFlightFences[currentFrame];
+    if (fence != VK_NULL_HANDLE &&
+        (!vk_.GetFenceStatus || vk_.GetFenceStatus(device, fence) == VK_NOT_READY)) {
+        vk_.WaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
+    }
+
+    uint32_t imgIdx = 0;
+    VkSemaphore acquireSem = imgAvailSems[currentFrame];
+    VkResult acq = vk_.AcquireNextImageKHR(device, swapchain, acquireTimeoutNs, acquireSem, VK_NULL_HANDLE, &imgIdx);
+    if (acq == VK_TIMEOUT || acq == VK_NOT_READY) {
+        if (generated) {
+            const uint64_t n = ++framegenAcquireMisses;
+            if (n % 120 == 1) {
+                __android_log_print(ANDROID_LOG_INFO, WLOG_TAG,
+                                    "Generated frame acquire deferred: returned %d (swapchain images=%zu pending=%u)",
+                                    (int)acq, swapchainImages.size(), pendingGenCount);
+            }
+        }
+        return false;
+    }
+    if (acq == VK_ERROR_OUT_OF_DATE_KHR || acq == VK_ERROR_SURFACE_LOST_KHR) {
+        fbResized.store(true);
+        dirtyCV.notify_one();
+        return false;
+    }
+    if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) {
+        if (generated) {
+            const uint64_t n = ++framegenAcquireMisses;
+            if (n % 120 == 1) {
+                __android_log_print(ANDROID_LOG_INFO, WLOG_TAG,
+                                    "Generated frame acquire failed: returned %d", (int)acq);
+            }
+        }
+        return false;
+    }
+    if (imgIdx >= swapchainImages.size()) {
+        RLOG_E("presentOneComposite: invalid image index=%u", imgIdx);
+        return false;
+    }
+
+    if (imgInFlight.size() != swapchainImages.size()) imgInFlight.assign(swapchainImages.size(), VK_NULL_HANDLE);
+    if (imgInFlight[imgIdx] != VK_NULL_HANDLE && imgInFlight[imgIdx] != fence) {
+        if (!vk_.GetFenceStatus || vk_.GetFenceStatus(device, imgInFlight[imgIdx]) == VK_NOT_READY) {
+            vk_.WaitForFences(device, 1, &imgInFlight[imgIdx], VK_TRUE, UINT64_MAX);
+        }
+    }
+    imgInFlight[imgIdx] = fence;
+
+    auto restoreSignaledFence = [&]() {
+        if (inFlightFences[currentFrame] != VK_NULL_HANDLE) {
+            vk_.DestroyFence(device, inFlightFences[currentFrame], nullptr);
+            inFlightFences[currentFrame] = VK_NULL_HANDLE;
+        }
+        VkFenceCreateInfo fi{};
+        fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        vk_.CreateFence(device, &fi, nullptr, &inFlightFences[currentFrame]);
+    };
+    auto releaseAcquiredImage = [&]() {
+        VkPresentInfoKHR release{};
+        release.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        release.waitSemaphoreCount = 1;
+        release.pWaitSemaphores = &acquireSem;
+        release.swapchainCount = 1;
+        release.pSwapchains = &swapchain;
+        release.pImageIndices = &imgIdx;
+        vk_.QueuePresentKHR(graphicsQueue, &release);
+        currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
+    };
+
+    vk_.ResetCommandBuffer(cmdBufs[currentFrame], 0);
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (vk_.BeginCommandBuffer(cmdBufs[currentFrame], &beginInfo) != VK_SUCCESS) {
+        releaseAcquiredImage();
+        return false;
+    }
+    blitCompositeToSwapchain(cmdBufs[currentFrame], src, swapchainImages[imgIdx]);
+    if (vk_.EndCommandBuffer(cmdBufs[currentFrame]) != VK_SUCCESS) {
+        releaseAcquiredImage();
+        return false;
+    }
+
+    VkSemaphore signalSem = renderDoneSems[currentFrame];
+    if (imgIdx < swapchainRenderFinished.size() && swapchainRenderFinished[imgIdx] != VK_NULL_HANDLE) {
+        signalSem = swapchainRenderFinished[imgIdx];
+    }
+    VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo submitInfo{};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.waitSemaphoreCount = 1;
+    submitInfo.pWaitSemaphores = &acquireSem;
+    submitInfo.pWaitDstStageMask = &waitStage;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &cmdBufs[currentFrame];
+    submitInfo.signalSemaphoreCount = 1;
+    submitInfo.pSignalSemaphores = &signalSem;
+
+    vk_.ResetFences(device, 1, &inFlightFences[currentFrame]);
+    if (vk_.QueueSubmit(graphicsQueue, 1, &submitInfo, inFlightFences[currentFrame]) != VK_SUCCESS) {
+        RLOG_E("presentOneComposite: submit failed");
+        restoreSignaledFence();
+        VkPresentInfoKHR release{};
+        release.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        release.waitSemaphoreCount = 1;
+        release.pWaitSemaphores = &acquireSem;
+        release.swapchainCount = 1;
+        release.pSwapchains = &swapchain;
+        release.pImageIndices = &imgIdx;
+        vk_.QueuePresentKHR(graphicsQueue, &release);
+        currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
+        return false;
+    }
+    // The BufferQueue stays dequeued until the GPU signals and the WSI queues the
+    // buffer. Waiting here lets QueuePresent return the slot before the next acquire.
+    vk_.WaitForFences(device, 1, &inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
+
+    VkPresentInfoKHR present{};
+    present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+    present.waitSemaphoreCount = 1;
+    present.pWaitSemaphores = &signalSem;
+    present.swapchainCount = 1;
+    present.pSwapchains = &swapchain;
+    present.pImageIndices = &imgIdx;
+    VkResult presented = vk_.QueuePresentKHR(graphicsQueue, &present);
+    currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
+    if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_ERROR_SURFACE_LOST_KHR) {
+        fbResized.store(true);
+        dirtyCV.notify_one();
+        return false;
+    }
+    if (presented != VK_SUCCESS && presented != VK_SUBOPTIMAL_KHR) {
+        if (generated && framegenPresentFailures++ % 120 == 0) {
+            __android_log_print(ANDROID_LOG_INFO, WLOG_TAG,
+                                "generated frame present failed (%d, failures=%llu)",
+                                (int)presented, (unsigned long long)framegenPresentFailures);
+        }
+        return false;
+    }
+    presentedFrames.fetch_add(1, std::memory_order_relaxed);
+    if (generated) framegenMadeFrames++;
+    return true;
+}
+
+void VulkanRendererContext::presentNextPendingGenLocked() {
+    if (surfaceDetached.load(std::memory_order_acquire) || swapchain == VK_NULL_HANDLE) return;
+    if (pendingGenCount == 0) {
+        pendingGenDrain.store(false, std::memory_order_release);
+        return;
+    }
+    const uint32_t slot = pendingGenSlots[0];
+    if (slot >= VK_MAX_COMPOSITE_TARGETS || composite[slot].image == VK_NULL_HANDLE) {
+        dropPendingGens("generated composite missing");
+        return;
+    }
+    if (!presentOneComposite(composite[slot], true, framegenAcquireTimeoutNs())) {
+        if (fbResized.load()) dropPendingGens("swapchain out of date");
+        return;
+    }
+    for (uint32_t i = 1; i < pendingGenCount; i++) pendingGenSlots[i - 1] = pendingGenSlots[i];
+    pendingGenCount--;
+    if (pendingGenCount == 0) pendingGenDrain.store(false, std::memory_order_release);
+    else pendingGenDrain.store(true, std::memory_order_release);
+}
+
+void VulkanRendererContext::presentNextPendingGen() {
+    std::shared_lock<std::shared_mutex> frameLock(frameMutex);
+    presentNextPendingGenLocked();
 }
 
 void VulkanRendererContext::setFrameGenerationEnabled(bool enabled) {

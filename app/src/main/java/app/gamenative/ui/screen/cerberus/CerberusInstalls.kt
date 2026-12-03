@@ -126,17 +126,38 @@ internal object CerberusInstalls {
     }
 
     /**
-     * Payload folder for Install: prefer an intact FitGirl/game tree under [job.saveDir],
-     * then the library folder, then a CustomGames copy left by emulated-storage migration.
+     * Recorded path when it still has a payload. Otherwise the same folder name under
+     * another install root — [prepareRuntime] moves an emulated download out from under
+     * the torrent saveDir, and an installer-only tree is not "playable".
+     */
+    internal fun resolvePayloadFolder(recorded: File, roots: List<File>): File {
+        findPayloadRoot(recorded)?.let { return it }
+        val name = recorded.name.takeIf { it.isNotBlank() } ?: return recorded
+        for (root in roots) {
+            val candidate = File(root, name)
+            if (candidate.absolutePath == recorded.absolutePath) continue
+            findPayloadRoot(candidate)?.let { return it }
+        }
+        return recorded
+    }
+
+    fun resolvePayloadFolder(recorded: File): File =
+        resolvePayloadFolder(recorded, CustomGameScanner.scanRootPaths.map { File(it) })
+
+    /**
+     * Payload folder for Install: prefer an intact tree under [job.saveDir],
+     * then the library folder, then the same folder name on another install root.
      */
     fun resolveInstallFolder(job: TorrentJob, libraryGame: LibraryGame?): File {
         val saveDir = File(job.saveDir)
-        findPayloadRoot(saveDir)?.let { return it }
+        resolvePayloadFolder(saveDir).takeIf { findPayloadRoot(it) != null }?.let { return it }
         libraryGame?.folder?.let { path ->
-            findPayloadRoot(File(path))?.let { return it }
+            resolvePayloadFolder(File(path))?.takeIf { findPayloadRoot(it) != null }?.let { return it }
         }
         val names = linkedSetOf<String>()
         job.name.takeIf { it.isNotBlank() }?.let { names += it }
+        saveDir.name.takeIf { it.isNotBlank() }?.let { names += it }
+        libraryGame?.folder?.let { names += File(it).name }
         saveDir.listFiles()?.mapTo(names) { it.name }
         for (root in CustomGameScanner.scanRootPaths) {
             for (name in names) {

@@ -47,41 +47,59 @@ class CatalogueTest {
     }
 
     @Test
+    fun foldCollapsesApostropheVariantsLikeDontStarve() {
+        assertEquals("dont starve", CatalogueText.fold("Don't Starve"))
+        assertEquals("dont starve", CatalogueText.fold("Dont Starve"))
+        assertEquals("dont starve", CatalogueText.fold("don't starve"))
+        assertEquals("dont starve", CatalogueText.fold("don t starve"))
+        assertEquals("dont starve", CatalogueText.fold("Don’t Starve")) // curly apostrophe
+        assertEquals("baldurs gate 3", CatalogueText.fold("Baldur's Gate 3"))
+        assertEquals("grand theft auto v", CatalogueText.fold("Grand Theft Auto V"))
+        assertEquals("dontstarve", CatalogueText.matchProbe(CatalogueText.fold("Don't Starve")))
+        assertTrue(CatalogueText.matchesGameTitle("Don't Starve", "Don't Starve"))
+        assertTrue(CatalogueText.matchesGameTitle("Dont Starve", "Don't Starve"))
+        assertTrue(CatalogueText.matchesGameTitle("don t starve", "Don't Starve"))
+        assertTrue(CatalogueText.matchesGameTitle("don't starve", "Dont Starve"))
+        assertTrue(CatalogueText.matchesGameTitle("don t starve together", "Don't Starve"))
+        assertTrue(CatalogueText.matchesGameTitle("Don't Starve Together", "dont starve"))
+    }
+
+    @Test
     fun longTitlesMatchOnThreeTokenRunsAfterNormalization() {
         assertTrue(
             CatalogueText.matchesGameTitle(
-                CatalogueText.fold("Plants vs Zombies Garden Warfare 2"),
-                CatalogueText.fold("Plants vs Zombies ™ Garden Warfare 2"),
+                "Plants vs Zombies Garden Warfare 2",
+                "Plants vs Zombies ™ Garden Warfare 2",
             ),
         )
         assertTrue(
             CatalogueText.matchesGameTitle(
-                CatalogueText.fold("The Sims 4"),
-                CatalogueText.fold("The Sims™ 4 Get to Work"),
+                "The Sims 4",
+                "The Sims™ 4 Get to Work",
             ),
         )
         assertTrue(
             CatalogueText.matchesGameTitle(
-                CatalogueText.fold("Plants vs Zombies Garden Warfare 2 - FitGirl Repack"),
-                CatalogueText.fold("Plants vs. Zombies, Garden Warfare 2"),
+                "Plants vs Zombies Garden Warfare 2 - FitGirl Repack",
+                "Plants vs. Zombies, Garden Warfare 2",
             ),
         )
         assertFalse(
             CatalogueText.matchesGameTitle(
-                CatalogueText.fold("Grand Theft Auto VI"),
-                CatalogueText.fold("Grand Theft Auto V"),
+                "Grand Theft Auto VI",
+                "Grand Theft Auto V",
             ),
         )
         assertFalse(
             CatalogueText.matchesGameTitle(
-                CatalogueText.fold("The Elder Scrolls IV Oblivion"),
-                CatalogueText.fold("The Elder Scrolls V Skyrim"),
+                "The Elder Scrolls IV Oblivion",
+                "The Elder Scrolls V Skyrim",
             ),
         )
         assertFalse(
             CatalogueText.matchesGameTitle(
-                CatalogueText.fold("Minecraft"),
-                CatalogueText.fold("Raft"),
+                "Minecraft",
+                "Raft",
             ),
         )
     }

@@ -15,7 +15,9 @@ import com.winlator.core.envvars.EnvVars
 import com.winlator.renderer.VulkanRenderer
 import java.lang.ref.WeakReference
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
+import org.json.JSONObject
 import timber.log.Timber
 import kotlin.jvm.JvmStatic
 
@@ -155,19 +157,69 @@ object LsfgVkManager {
     @JvmStatic
     fun isMakoModelAvailable(context: Context?): Boolean = makoModelDir(context) != null
 
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** True when every file listed in bloodframe-model.json matches its SHA-256. */
+    private fun verifyMakoPayload(root: File): Boolean {
+        val manifest = File(root, "bloodframe-model.json")
+        if (!manifest.isFile) {
+            Timber.tag(TAG).e("MAKO manifest missing at %s", manifest.absolutePath)
+            return false
+        }
+        return try {
+            val files = JSONObject(manifest.readText()).getJSONObject("files")
+            val keys = files.keys()
+            var ok = true
+            while (keys.hasNext()) {
+                val rel = keys.next()
+                val expected = files.getString(rel)
+                val file = File(root, rel)
+                if (!file.isFile) {
+                    Timber.tag(TAG).e("MAKO file missing: %s", file.absolutePath)
+                    ok = false
+                    break
+                }
+                val actual = sha256(file)
+                if (!actual.equals(expected, ignoreCase = true)) {
+                    Timber.tag(TAG).e("MAKO SHA mismatch %s expected=%s actual=%s", rel, expected, actual)
+                    ok = false
+                    break
+                }
+            }
+            ok
+        } catch (t: Throwable) {
+            Timber.tag(TAG).e(t, "MAKO manifest unreadable at %s", manifest.absolutePath)
+            false
+        }
+    }
+
     /**
-     * Copy bundled MAKO-FG assets into filesDir once (verified by weights.bin presence).
+     * Copy bundled MAKO-FG assets into filesDir. Refuses the model when
+     * bloodframe-model.json hashes do not match.
      * @return absolute path to the model/ directory, or null on failure
      */
     @JvmStatic
     @Synchronized
     fun ensureMakoModelInstalled(context: Context): String? {
         appContext = context.applicationContext
-        val existing = makoModelDir(context)
-        if (existing != null) return existing.absolutePath
+        val root = File(context.filesDir, MAKO_ASSET_PREFIX)
+        if (verifyMakoPayload(root)) {
+            return File(root, MAKO_MODEL_SUBDIR).absolutePath
+        }
+        if (root.exists()) root.deleteRecursively()
 
         return try {
-            val root = File(context.filesDir, MAKO_ASSET_PREFIX)
             val assetManager = context.assets
             fun copyAssetDir(assetPath: String, destDir: File) {
                 val children = assetManager.list(assetPath) ?: return
@@ -185,8 +237,9 @@ object LsfgVkManager {
             }
             copyAssetDir(MAKO_ASSET_PREFIX, root)
             val model = File(root, MAKO_MODEL_SUBDIR)
-            if (!File(model, "weights.bin").isFile) {
-                Timber.tag(TAG).e("MAKO model extract missing weights.bin under %s", root)
+            if (!verifyMakoPayload(root) || !File(model, "weights.bin").isFile) {
+                Timber.tag(TAG).e("MAKO model extract failed SHA check under %s", root)
+                root.deleteRecursively()
                 null
             } else {
                 Timber.tag(TAG).i("MAKO-FG model ready at %s", model.absolutePath)
@@ -444,14 +497,19 @@ object LsfgVkManager {
         val destRoot = File(File(context.filesDir, "gamescope"), "mako-fg")
         val destModel = File(destRoot, MAKO_MODEL_SUBDIR)
         val destWeights = File(destModel, "weights.bin")
-        if (destWeights.isFile && destWeights.length() == File(src, "weights.bin").length()) {
+        val srcWeights = File(src, "weights.bin")
+        if (destWeights.isFile && srcWeights.isFile && sha256(destWeights) == sha256(srcWeights)) {
             return destModel.absolutePath
         }
         return try {
             if (destRoot.exists()) destRoot.deleteRecursively()
             destModel.mkdirs()
             src.listFiles()?.forEach { child ->
-                child.copyTo(File(destModel, child.name), overwrite = true)
+                val dest = File(destModel, child.name)
+                child.copyTo(dest, overwrite = true)
+                if (sha256(dest) != sha256(child)) {
+                    throw IllegalStateException("MAKO staging SHA mismatch for ${child.name}")
+                }
             }
             if (File(destModel, "weights.bin").isFile) {
                 Timber.tag(TAG).i("MAKO model staged for Gamescope at %s", destModel.absolutePath)

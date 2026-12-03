@@ -253,6 +253,42 @@ class SourceTest {
     }
 
     @Test
+    fun apostropheVariantsStillFindDownloadSources() = runBlocking {
+        val repository = repository()
+        val document = """
+            {"name":"FitGirl","downloads":[
+              {"title":"Don't Starve","fileSize":"1 GB","uploadDate":"2026-01-01",
+               "uris":["magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},
+              {"title":"Dont Starve","fileSize":"1 GB","uploadDate":"2026-01-02",
+               "uris":["magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]},
+              {"title":"don t starve","fileSize":"1 GB","uploadDate":"2026-01-03",
+               "uris":["magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"]},
+              {"title":"don t starve together","fileSize":"2 GB","uploadDate":"2026-01-04",
+               "uris":["magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd"]}
+            ]}
+        """.trimIndent()
+        repository.add("", document = document)
+        val expectedDontStarve = setOf(
+            "Don't Starve",
+            "Dont Starve",
+            "don t starve",
+            "don t starve together",
+        )
+        assertEquals(
+            expectedDontStarve,
+            repository.optionsFor("steam:219740", "Don't Starve").map { it.title }.toSet(),
+        )
+        assertEquals(
+            expectedDontStarve,
+            repository.optionsFor("steam:219740", "Dont Starve").map { it.title }.toSet(),
+        )
+        assertEquals(
+            listOf("don t starve together"),
+            repository.optionsFor("steam:322330", "Don't Starve Together").map { it.title },
+        )
+    }
+
+    @Test
     fun trademarkAndPunctuationStillFindDownloadSources() = runBlocking {
         val repository = repository()
         val document = """

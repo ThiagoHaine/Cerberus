@@ -34,6 +34,7 @@ class FitGirlExtractorTest {
         val bat = FitGirlExtractorTool.writeLauncherBat(pack)
         val text = bat.readText()
         assertTrue(text.contains("install --no-elevate . ${FitGirlExtractor.STAGING}"))
+        assertTrue(text.contains("mode con cols=%CERBERUS_CON_COLS% lines=%CERBERUS_CON_LINES%"))
         assertFalse(text.contains("--components"))
         // Progress stays on the Wine console; only the exit code is mirrored to the log.
         assertFalse(text.contains("${FitGirlExtractorTool.EXE_NAME} install") && text.contains("2>&1"))
@@ -88,6 +89,16 @@ class FitGirlExtractorTest {
     fun installWineTargetIsX86_64() {
         assertTrue(FitGirlExtractor.INSTALL_WINE_VERSION.contains("x86_64"))
         assertEquals("Box64", FitGirlExtractor.INSTALL_EMULATOR)
+    }
+
+    @Test
+    fun consoleFitFillsADesktopAndKeepsAMinimum() {
+        val desktop = FitGirlExtractorTool.consoleFit(1920, 1080)
+        assertTrue(desktop.cols > 80)
+        assertTrue(desktop.lines > 25)
+        val tiny = FitGirlExtractorTool.consoleFit(320, 200)
+        assertEquals(80, tiny.cols)
+        assertEquals(25, tiny.lines)
     }
 
     private fun writeInno(file: File) {

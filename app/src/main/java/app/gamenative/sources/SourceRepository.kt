@@ -163,15 +163,16 @@ class SourceRepository internal constructor(
 
     suspend fun optionsFor(identity: String, title: String = ""): List<SourceCandidate> {
         val folded = CatalogueText.fold(title)
-        val probe = CatalogueText.matchProbe(folded)
+        val compact = CatalogueText.matchProbe(folded)
         val names = dao.sources().associate { it.id to it.name }
-        return dao.forGame(identity, probe)
+        return dao.forGame(identity, compact)
             .map { it.toModel(sourceName = names[it.sourceId].orEmpty()) }
             .filter { candidate ->
                 candidate.catalogueIdentity == identity ||
                     (
-                        probe.length >= 3 &&
-                            CatalogueText.matchesGameTitle(CatalogueText.fold(candidate.title), folded)
+                        compact.length >= 3 &&
+                            // Same fold rules on source title and Steam name (don't≡dont≡don t).
+                            CatalogueText.matchesGameTitle(candidate.title, title)
                     )
             }
     }

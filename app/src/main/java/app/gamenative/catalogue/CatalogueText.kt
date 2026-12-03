@@ -4,14 +4,16 @@ import java.text.Normalizer
 
 internal object CatalogueText {
     /**
-     * Lowercase, strip accents/marks, replace every non-alphanumeric run with a single space.
-     * Keeps titleFold / searchName free of ™ ® © commas and similar noise so SQL instr and
-     * token matching stay aligned with download-source titles.
+     * Lowercase, strip accents/marks, drop quotes/apostrophes (so don't≡dont), replace every
+     * other non-alphanumeric run with a space, then glue lone letters onto the previous token
+     * (don t ≡ dont) unless that letter is a sequel/version marker (GTA V).
      */
     fun fold(value: String): String {
         val decomposed = Normalizer.normalize(value, Normalizer.Form.NFD)
         val withoutMarks = decomposed.replace(MARKS, "")
-        return withoutMarks.lowercase().replace(NON_ALNUM, " ").trim().replace(SPACES, " ")
+        val withoutQuotes = withoutMarks.lowercase().replace(QUOTES, "")
+        val spaced = withoutQuotes.replace(NON_ALNUM, " ").trim().replace(SPACES, " ")
+        return compactContractionTokens(spaced)
     }
 
     /**
@@ -27,12 +29,15 @@ internal object CatalogueText {
     }
 
     /**
-     * Game-to-source title match after [fold].
+     * Game-to-source title match. Both sides go through [fold] so source titles and Steam
+     * names share the same rules (don't≡dont≡don t, ™ stripped, etc.).
      * Short titles still need the full token phrase. Titles with more than three words also
      * match when any contiguous run of at least three needle tokens appears in order, unless
      * the tokens right after that run look like conflicting sequel/version markers (GTA V vs VI).
      */
-    fun matchesGameTitle(haystack: String, needle: String): Boolean {
+    fun matchesGameTitle(sourceTitle: String, gameTitle: String): Boolean {
+        val haystack = fold(sourceTitle)
+        val needle = fold(gameTitle)
         if (needle.isBlank()) return false
         val needleTokens = tokens(needle)
         if (needleTokens.isEmpty()) return false
@@ -49,16 +54,48 @@ internal object CatalogueText {
         return false
     }
 
-    /** Cheap SQL prefilter key: full folded title, or the first three tokens for long names. */
+    /**
+     * SQL prefilter: spaced fold with spaces removed ("dontstarve").
+     * Compared against source titles with apostrophes/spaces stripped so old titleFold
+     * rows and raw titles like "Don't"/"Dont"/"don t" all survive instr.
+     */
+    fun matchCompact(folded: String): String = folded.replace(" ", "")
+
+    /**
+     * Fallback spaced probe for long titles (first three tokens), otherwise [matchCompact].
+     */
     fun matchProbe(folded: String): String {
         val parts = tokens(folded)
         if (parts.isEmpty()) return ""
-        if (parts.size <= LONG_TITLE_MIN_TOKENS) return parts.joinToString(" ")
-        return parts.take(LONG_TITLE_MIN_TOKENS).joinToString(" ")
+        if (parts.size > LONG_TITLE_MIN_TOKENS) {
+            return matchCompact(parts.take(LONG_TITLE_MIN_TOKENS).joinToString(" "))
+        }
+        return matchCompact(folded)
     }
 
     fun tokens(folded: String): List<String> =
         folded.split(NON_ALNUM).filter { it.isNotEmpty() }
+
+    /** Join "don"+"t" → "dont"; leave version letters like "v" alone. */
+    private fun compactContractionTokens(spaced: String): String {
+        val parts = spaced.split(NON_ALNUM).filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return ""
+        val out = ArrayList<String>(parts.size)
+        for (part in parts) {
+            val previous = out.lastOrNull()
+            if (
+                previous != null &&
+                part.length == 1 &&
+                part[0].isLetter() &&
+                !isVersionToken(part)
+            ) {
+                out[out.lastIndex] = previous + part
+            } else {
+                out.add(part)
+            }
+        }
+        return out.joinToString(" ")
+    }
 
     fun stripHtml(value: String): String {
         val withBreaks = value
@@ -113,6 +150,7 @@ internal object CatalogueText {
 
     private const val LONG_TITLE_MIN_TOKENS = 3
     private val MARKS = Regex("\\p{Mn}+")
+    private val QUOTES = Regex("[\\u0027\\u0060\\u00B4\\u2018\\u2019\\u201A\\u201B\\u2032\\u2035\"]+")
     private val NON_ALNUM = Regex("[^a-z0-9]+")
     private val SPACES = Regex(" +")
     private val VERSION_ROMAN = Regex("^(?=[ivxlcdm]+$)m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$")

@@ -4669,6 +4669,17 @@ private fun setupXEnvironment(
         if (!container.isLaunchRealSteam && !container.isLaunchBionicSteam) envVars.put("PROTON_DISABLE_LSTEAMCLIENT", "1")
 
         envVars.putAll(container.envVars)
+        val guestExe = container.executablePath.replace('\\', '/').substringAfterLast('/')
+        if (guestExe.equals(app.gamenative.install.FitGirlExtractorTool.BAT_NAME, ignoreCase = true) ||
+            app.gamenative.install.FreeArcExtractorTool.isLauncherName(guestExe)
+        ) {
+            val fit = app.gamenative.install.FitGirlExtractorTool.consoleFit(
+                xServer.screenInfo.width.toInt(),
+                xServer.screenInfo.height.toInt(),
+            )
+            envVars.put("CERBERUS_CON_COLS", fit.cols.toString())
+            envVars.put("CERBERUS_CON_LINES", fit.lines.toString())
+        }
         // Keep container WINEDEBUG if set; otherwise leave PrefManager/default.
         // Portal Knights memory-debug: force +virtual when container asks for it after putAll.
         if (container.getExtra("forceWineVirtualDebug", "") == "1") {

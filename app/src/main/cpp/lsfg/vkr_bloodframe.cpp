@@ -415,17 +415,37 @@ bool vkr_bf_prepare(VkrBloodframe* bf, uint32_t width, uint32_t height) {
     // STORAGE here or Turnip rejects the external image create.
     auto allocOne = [&](AhbImage& dst, uint64_t usage, VkImageUsageFlags vkUsage,
                         const char* role) -> bool {
-        AHardwareBuffer_Desc d{};
-        d.width = width;
-        d.height = height;
-        d.layers = 1;
-        d.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
-        d.usage = usage;
+        auto allocateAhb = [](uint32_t w, uint32_t h, uint64_t u, AHardwareBuffer** out) {
+            AHardwareBuffer_Desc d{};
+            d.width = w;
+            d.height = h;
+            d.layers = 1;
+            d.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+            d.usage = u;
+            return AHardwareBuffer_allocate(&d, out);
+        };
         AHardwareBuffer* ahb = nullptr;
-        const int allocRc = AHardwareBuffer_allocate(&d, &ahb);
-        if (allocRc != 0 || !ahb) {
+        uint64_t used = usage;
+        int allocRc = allocateAhb(width, height, used, &ahb);
+        if ((allocRc != 0 || !ahb) && (usage & AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER) != 0) {
             BF_LOGE("%s AHB allocate failed rc=%d usage=0x%llx %ux%u", role, allocRc,
                     (unsigned long long)usage, width, height);
+            if (ahb) {
+                AHardwareBuffer_release(ahb);
+                ahb = nullptr;
+            }
+            used = usage & ~static_cast<uint64_t>(AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER);
+            allocRc = allocateAhb(width, height, used, &ahb);
+            BF_LOGE("%s AHB retry without DATA_BUFFER rc=%d usage=0x%llx", role, allocRc,
+                    (unsigned long long)used);
+        }
+        if (allocRc != 0 || !ahb) {
+            BF_LOGE("%s AHB allocate failed rc=%d usage=0x%llx %ux%u", role, allocRc,
+                    (unsigned long long)used, width, height);
+            AHardwareBuffer* probe = nullptr;
+            const int probeRc = allocateAhb(1280, 720, usage, &probe);
+            BF_LOGE("%s AHB probe 1280x720 full usage rc=%d", role, probeRc);
+            if (probe) AHardwareBuffer_release(probe);
             return false;
         }
         if (!importAhb(bf->device, bf->physical, ahb, dst, vkUsage)) {

@@ -34,6 +34,16 @@ data class TorrentJob(
             if (downloadRate <= 0 || remaining <= 0 || totalBytes <= 0) return null
             return remaining / downloadRate
         }
+
+    /**
+     * Download que o usuário não pausou e que ainda tem algo para receber.
+     * Fechar o app mata o serviço; na próxima abertura esses jobs voltam sozinhos.
+     * Pausado, completo, falho ou cancelado fica como o usuário deixou.
+     */
+    fun shouldResumeAfterRestart(): Boolean {
+        if (state != TorrentState.DOWNLOADING && state != TorrentState.QUEUED) return false
+        return totalBytes <= 0L || downloadedBytes < totalBytes
+    }
 }
 
 sealed class TorrentException(message: String) : Exception(message) {
