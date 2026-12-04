@@ -373,6 +373,7 @@ dependencies {
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation(libs.okhttp.dnsoverhttps)
+    implementation(libs.jsoup)
 
     // Split Modules
     implementation(libs.bundles.google)

@@ -24,7 +24,26 @@ data class DownloadSourceEntity(
     val syncState: String = "IDLE",
 )
 
-@Entity(tableName = "source_candidate")
+data class SourceSteamLink(
+    val catalogueIdentity: String,
+    val sourceId: Long,
+    val title: String,
+    val fileSize: String?,
+    val uploadDate: String?,
+)
+
+data class SourceSteamCount(
+    val sourceId: Long,
+    val games: Int,
+)
+
+@Entity(
+    tableName = "source_candidate",
+    indices = [
+        Index("sourceId"),
+        Index("catalogueIdentity"),
+    ],
+)
 data class SourceCandidateEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val sourceId: Long,
@@ -226,6 +245,38 @@ interface SourceDao {
 
     @Query("SELECT COUNT(*) FROM source_candidate WHERE sourceId = :sourceId")
     suspend fun candidateCount(sourceId: Long): Int
+
+    @Query("SELECT * FROM download_source ORDER BY name COLLATE NOCASE")
+    fun observeSources(): kotlinx.coroutines.flow.Flow<List<DownloadSourceEntity>>
+
+    @Query(
+        """
+        SELECT source_candidate.catalogueIdentity AS catalogueIdentity,
+               source_candidate.sourceId AS sourceId,
+               source_candidate.title AS title,
+               source_candidate.fileSize AS fileSize,
+               source_candidate.uploadDate AS uploadDate
+        FROM source_candidate
+        INNER JOIN download_source ON download_source.id = source_candidate.sourceId
+        WHERE download_source.enabled = 1
+          AND source_candidate.ambiguous = 0
+          AND source_candidate.catalogueIdentity LIKE 'steam:%'
+          AND source_candidate.sourceId IN (:sourceIds)
+        """,
+    )
+    suspend fun steamLinks(sourceIds: List<Long>): List<SourceSteamLink>
+
+    @Query(
+        """
+        SELECT source_candidate.sourceId AS sourceId,
+               COUNT(DISTINCT source_candidate.catalogueIdentity) AS games
+        FROM source_candidate
+        WHERE source_candidate.ambiguous = 0
+          AND source_candidate.catalogueIdentity LIKE 'steam:%'
+        GROUP BY source_candidate.sourceId
+        """,
+    )
+    suspend fun steamLinkCounts(): List<SourceSteamCount>
 }
 
 @Database(
@@ -235,7 +286,7 @@ interface SourceDao {
         SourceImportEntity::class,
         SourceSelectionEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class SourceDatabase : RoomDatabase() {

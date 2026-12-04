@@ -152,20 +152,12 @@ fun CatalogueScreen(
     val libraryRepository = remember { LibraryRepository.create(context) }
     val libraryGames by libraryRepository.observe().collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
 
-    var query by rememberSaveable { mutableStateOf("") }
-    var hasSearched by rememberSaveable { mutableStateOf(false) }
-    var showingMostPlayed by rememberSaveable { mutableStateOf(true) }
-    var games by remember { mutableStateOf<List<CatalogueGame>>(emptyList()) }
-    var cursor by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<CatalogueGame?>(null) }
     var options by remember { mutableStateOf<List<SourceCandidate>>(emptyList()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var noticeMessage by remember { mutableStateOf<String?>(null) }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var loadingMore by remember { mutableStateOf(false) }
     var jobs by remember { mutableStateOf<List<TorrentJob>>(emptyList()) }
     var passwordJob by remember { mutableStateOf<TorrentJob?>(null) }
     var passwordRejected by remember { mutableStateOf(false) }
@@ -225,29 +217,8 @@ fun CatalogueScreen(
         }
     }
 
-    fun performSearch() {
-        keyboard?.hide()
-        scope.launch {
-            loading = true
-            errorMessage = null
-            hasSearched = true
-            try {
-                val blank = query.trim().isEmpty()
-                showingMostPlayed = blank
-                val page = if (blank) repository.mostPlayed() else repository.search(query)
-                games = page.games.distinctBy { it.appId }
-                cursor = page.nextCursor
-            } catch (error: Exception) {
-                errorMessage = error.message
-            } finally {
-                loading = false
-            }
-        }
-    }
-
     fun openDetails(game: CatalogueGame) {
         scope.launch {
-            loading = true
             errorMessage = null
             noticeMessage = null
             try {
@@ -258,40 +229,19 @@ fun CatalogueScreen(
                 errorMessage = error.message
                 selected = game
                 options = runCatching { sources.optionsFor(game.identity, game.name) }.getOrDefault(emptyList())
-            } finally {
-                loading = false
             }
         }
     }
 
     LaunchedEffect(initialIdentity) {
-        val appId = initialIdentity?.removePrefix("steam:")?.toIntOrNull()
-        if (appId != null) {
-            loading = true
-            errorMessage = null
-            try {
-                val sheet = repository.details(appId)
-                selected = sheet
-                options = sources.optionsFor(sheet.identity, sheet.name)
-            } catch (error: CatalogueException) {
-                errorMessage = error.message
-            } finally {
-                loading = false
-            }
-        } else if (games.isEmpty() && !hasSearched) {
-            loading = true
-            errorMessage = null
-            showingMostPlayed = true
-            runCatching { repository.mostPlayed() }
-                .onSuccess { page ->
-                    games = page.games.distinctBy { it.appId }
-                    cursor = page.nextCursor
-                    hasSearched = true
-                }
-                .onFailure { error ->
-                    errorMessage = error.message
-                }
-            loading = false
+        val appId = initialIdentity?.removePrefix("steam:")?.toIntOrNull() ?: return@LaunchedEffect
+        errorMessage = null
+        try {
+            val sheet = repository.details(appId)
+            selected = sheet
+            options = sources.optionsFor(sheet.identity, sheet.name)
+        } catch (error: CatalogueException) {
+            errorMessage = error.message
         }
     }
 
@@ -303,6 +253,12 @@ fun CatalogueScreen(
     }
 
     CerberusTheme {
+        ExplorePane(
+            visible = selected == null,
+            libraryGames = libraryGames,
+            onOpenGame = { openDetails(it) },
+            modifier = Modifier.fillMaxSize().background(CerberusTokens.bgBase),
+        )
         val open = selected
         if (open != null) {
             val libraryEntry = remember(libraryGames, open.identity) {
@@ -359,134 +315,6 @@ fun CatalogueScreen(
                     }
                 },
             )
-        } else {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(CerberusTokens.bgBase)
-                .padding(horizontal = CerberusTokens.spaceLg),
-            verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
-        ) {
-            Spacer(Modifier.height(CerberusTokens.spaceXs))
-
-            // Barra de pesquisa refinada + botão compacto de busca
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm),
-            ) {
-                CerberusSearchField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = stringResource(R.string.catalogue_search_hint),
-                    onSearch = { performSearch() },
-                    modifier = Modifier.weight(1f),
-                )
-                CerberusPrimaryButton(
-                    text = stringResource(R.string.catalogue_search),
-                    icon = Icons.Rounded.Search,
-                    onClick = { performSearch() },
-                )
-            }
-
-            errorMessage?.let { msg ->
-                CerberusErrorState(
-                    message = msg,
-                    onRetry = { performSearch() },
-                )
-            }
-
-            if (showingMostPlayed && games.isNotEmpty() && !loading) {
-                CerberusSectionHeader(title = stringResource(R.string.catalogue_most_played))
-            }
-
-            if (loading) {
-                ExploreSkeletonGrid(modifier = Modifier.weight(1f))
-            } else if (games.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (hasSearched && !showingMostPlayed) {
-                        CerberusEmptyState(
-                            title = stringResource(R.string.catalogue_no_results),
-                            body = stringResource(R.string.catalogue_no_results_body),
-                            icon = Icons.Rounded.Search,
-                        )
-                    } else {
-                        CerberusEmptyState(
-                            title = stringResource(R.string.catalogue_most_played),
-                            body = stringResource(R.string.catalogue_most_played_empty),
-                            icon = Icons.Rounded.Explore,
-                        )
-                    }
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 114.dp),
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = CerberusTokens.spaceXl),
-                    horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
-                    verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
-                ) {
-                    items(games, key = { it.appId }) { game ->
-                        val inLibrary = libraryGames.any { it.catalogueIdentity == game.identity }
-                        CerberusPosterCard(
-                            title = game.name,
-                            primaryCoverUrl = steamPortraitCoverUrl(game.identity, game.headerUrl),
-                            fallbackCoverUrl = game.headerUrl ?: steamHeaderArtwork(game.identity),
-                            extraCoverUrls = steamCoverExtras(game.identity, game.capsuleUrl, steamHeaderArtwork(game.identity)),
-                            subtitle = if (inLibrary) stringResource(R.string.catalogue_in_library)
-                            else game.genres.firstOrNull()?.let { localizedGenre(it) },
-                            onClick = { openDetails(game) },
-                        )
-                    }
-
-                    if (cursor != null) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = CerberusTokens.spaceMd),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (loadingMore) {
-                                    CircularProgressIndicator(
-                                        color = CerberusTokens.accentBright,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                } else {
-                                    CerberusSecondaryButton(
-                                        text = stringResource(R.string.catalogue_more),
-                                        onClick = {
-                                            val next = cursor ?: return@CerberusSecondaryButton
-                                            scope.launch {
-                                                loadingMore = true
-                                                try {
-                                                    val page = if (showingMostPlayed) {
-                                                        repository.mostPlayed(next)
-                                                    } else {
-                                                        repository.search(query, next)
-                                                    }
-                                                    games = (games + page.games).distinctBy { it.appId }
-                                                    cursor = page.nextCursor
-                                                } catch (error: Exception) {
-                                                    errorMessage = error.message
-                                                } finally {
-                                                    loadingMore = false
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
         }
         LaunchedEffect(selected?.identity, jobs, libraryGames) {
             val open = selected ?: return@LaunchedEffect

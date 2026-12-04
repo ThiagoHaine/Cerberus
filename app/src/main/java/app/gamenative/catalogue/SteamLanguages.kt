@@ -7,6 +7,9 @@ import java.util.Locale
  * Idioma desconhecido cai em inglês.
  */
 internal object SteamLanguages {
+    fun country(locale: Locale = Locale.getDefault()): String =
+        if (code(locale) == "brazilian") "BR" else "US"
+
     fun code(locale: Locale = Locale.getDefault()): String {
         val language = locale.language.lowercase(Locale.ROOT)
         val country = locale.country.lowercase(Locale.ROOT)

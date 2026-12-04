@@ -22,9 +22,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import app.gamenative.sources.db.SourceSteamLink
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -325,6 +328,16 @@ class SourceRepository internal constructor(
 
     suspend fun sources(): List<DownloadSource> = dao.sources().map { it.toModel() }
 
+    fun observe(): Flow<List<DownloadSource>> = dao.observeSources().map { rows -> rows.map { it.toModel() } }
+
+    /** Entradas com AppID da Steam, sem associação ambígua, só de fontes ativas. */
+    suspend fun steamLinks(sourceIds: Set<Long>): List<SourceSteamLink> {
+        if (sourceIds.isEmpty()) return emptyList()
+        return dao.steamLinks(sourceIds.toList())
+    }
+
+    suspend fun steamLinkCounts(): Map<Long, Int> = dao.steamLinkCounts().associate { it.sourceId to it.games }
+
     suspend fun candidates(sourceId: Long): List<SourceCandidate> {
         val name = dao.source(sourceId)?.name.orEmpty()
         return dao.candidates(sourceId).map { it.toModel(sourceName = name) }
@@ -422,6 +435,15 @@ class SourceRepository internal constructor(
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_source_candidate_sourceId ON source_candidate(sourceId)")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_source_candidate_catalogueIdentity ON source_candidate(catalogueIdentity)",
+                )
+            }
+        }
+
         private val OPEN_CALLBACK = object : RoomDatabase.Callback() {
             override fun onOpen(db: SupportSQLiteDatabase) {
                 db.execSQL("DELETE FROM source_import")
@@ -446,7 +468,7 @@ class SourceRepository internal constructor(
 
         private fun build(context: Context): SourceRepository {
             val database = Room.databaseBuilder(context, SourceDatabase::class.java, "cerberus-sources.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(OPEN_CALLBACK)
                 .build()
             val cacheDir = File(context.cacheDir, "cerberus-sources")

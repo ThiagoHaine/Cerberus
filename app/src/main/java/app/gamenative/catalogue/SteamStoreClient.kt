@@ -81,6 +81,9 @@ internal class SteamStoreClient(
         return get(storeItemsUrl(appIds, language))
     }
 
+    /** Documento público já montado pelo Explorar. O intervalo mínimo continua valendo. */
+    internal suspend fun fetch(url: String): String = get(url)
+
     private suspend fun get(url: String): String {
         gate.withLock {
             val wait = minIntervalMs - (clock() - lastRequestAt)
@@ -96,7 +99,7 @@ internal class SteamStoreClient(
             try {
                 http.newCall(request).execute().use { response ->
                     when (response.code) {
-                        429 -> throw CatalogueException.RateLimited()
+                        429 -> throw CatalogueException.RateLimited(retryAfterMillis(response.header("Retry-After")))
                         in 200..299 -> response.body?.string().orEmpty()
                         else -> throw CatalogueException.Http(response.code)
                     }
@@ -107,6 +110,11 @@ internal class SteamStoreClient(
                 throw io
             }
         }
+    }
+
+    private fun retryAfterMillis(header: String?): Long? {
+        val seconds = header?.trim()?.toLongOrNull() ?: return null
+        return seconds.coerceAtLeast(0) * 1_000
     }
 
     companion object {

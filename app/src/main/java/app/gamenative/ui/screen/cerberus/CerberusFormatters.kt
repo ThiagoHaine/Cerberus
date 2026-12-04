@@ -17,6 +17,13 @@ data class CerberusStatusVisual(
     val containerColor: Color,
 )
 
+fun cerberusSourceAvailable(): CerberusStatusVisual = CerberusStatusVisual(
+    labelRes = R.string.explore_on_source,
+    dotColor = CerberusTokens.info,
+    contentColor = CerberusTokens.onInfoContainer,
+    containerColor = CerberusTokens.infoContainer,
+)
+
 fun cerberusInstallStatus(installState: String): CerberusStatusVisual = when (installState) {
     "READY" -> CerberusStatusVisual(
         labelRes = R.string.cerberus_status_ready,

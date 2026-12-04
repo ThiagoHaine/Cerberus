@@ -2,6 +2,7 @@ package app.gamenative.catalogue
 
 import android.content.Context
 import androidx.room.Room
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.gamenative.catalogue.db.CatalogueDatabase
@@ -24,6 +25,21 @@ class CatalogueRepository internal constructor(
     @Volatile private var mostPlayedFetchedAt: Long = 0L
 
     fun observe(appId: Int): Flow<CatalogueGame?> = dao.observe(appId).map { it?.toModel() }
+
+    /** Ficha já gravada, sem rede. */
+    suspend fun peek(appId: Int): CatalogueGame? = dao.get(appId)?.toModel()
+
+    /**
+     * Lê um documento público da Steam pelo mesmo cliente da ficha.
+     * Só loja e API públicas; o intervalo mínimo entre chamadas permanece.
+     */
+    internal suspend fun fetchStoreDocument(url: String): String {
+        val host = url.toHttpUrl().host
+        if (host != "store.steampowered.com" && host != "api.steampowered.com") {
+            throw CatalogueException.Http(400)
+        }
+        return client.fetch(url)
+    }
 
     suspend fun details(appId: Int): CatalogueGame {
         val cached = dao.get(appId)?.toModel()

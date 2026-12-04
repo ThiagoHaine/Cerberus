@@ -33,6 +33,6 @@ sealed class CatalogueException(message: String) : Exception(message) {
     class Unknown(val appId: Int) : CatalogueException("Steam has no public sheet for $appId")
     class Incomplete(val appId: Int) : CatalogueException("Steam sheet for $appId has no name")
     class Offline : CatalogueException("Catalogue is offline and this sheet is not cached")
-    class RateLimited : CatalogueException("Steam asked the catalogue to slow down")
+    class RateLimited(val retryAfterMs: Long? = null) : CatalogueException("Steam asked the catalogue to slow down")
     class Http(val code: Int) : CatalogueException("Steam store returned HTTP $code")
 }
