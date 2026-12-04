@@ -157,6 +157,25 @@ class DownloadInstallBridgeTest {
         val multipart = DownloadInstallBridge.plan(parts, parts, availableBytes = 10_000)
         assertEquals(PayloadKind.ARCHIVE, multipart.kind)
         assertEquals(listOf("game.7z.001"), multipart.archives.map { it.name })
+
+        val gog = File(root, "gog").apply { mkdirs() }
+        File(gog, "setup_brotato.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        File(File(gog, "DLC").apply { mkdirs() }, "setup_brotato_dlc.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        zip(File(gog, "Bonus").apply { mkdirs() }, "Soundtrack.zip", "Soundtrack/" to ByteArray(0), "Soundtrack/Theme.mp3" to byteArrayOf(1, 2, 3))
+        val besideInstaller = DownloadInstallBridge.plan(gog, gog, availableBytes = 10_000)
+        assertEquals(PayloadKind.WINDOWS_INSTALLER, besideInstaller.kind)
+        assertTrue(besideInstaller.archives.isEmpty())
+        val waitingForSetup = DownloadInstallBridge.execute(besideInstaller)
+        assertEquals(InstallState.AWAITING_SESSION, waitingForSetup.state)
+        assertTrue(File(gog, "Bonus/Soundtrack.zip").isFile)
+        assertFalse(File(gog, "Soundtrack/Theme.mp3").exists())
+
+        val packedWithSetup = File(root, "zip-and-setup").apply { mkdirs() }
+        File(packedWithSetup, "setup.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        zip(packedWithSetup, "game.zip", "bin/Game.exe" to byteArrayOf(0x4D, 0x5A))
+        val stillArchive = DownloadInstallBridge.plan(packedWithSetup, packedWithSetup, availableBytes = 10_000)
+        assertEquals(PayloadKind.ARCHIVE, stillArchive.kind)
+        assertEquals(listOf("game.zip"), stillArchive.archives.map { it.name })
     }
 
     private fun zip(root: File, name: String, vararg entries: Pair<String, ByteArray>): File {

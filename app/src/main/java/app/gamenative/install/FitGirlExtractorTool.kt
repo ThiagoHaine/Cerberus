@@ -1,6 +1,7 @@
 package app.gamenative.install
 
 import android.content.Context
+import com.winlator.core.WineRegistryEditor
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
@@ -22,6 +23,13 @@ object FitGirlExtractorTool {
     const val EXE_NAME = "arc-unpack.exe"
     const val BAT_NAME = "cerberus-arc-unpack.bat"
     const val LOG_NAME = "cerberus-arc-unpack.log"
+    const val OUT_NAME = "cerberus-arc-unpack.out"
+    const val EXIT_NAME = "cerberus-arc-unpack.exit"
+    /** Shares the console and copies its text. Redirecting arc-unpack hides the percentage bar. */
+    const val CONSOLE_LOG_NAME = "cerberus-console-log.exe"
+    const val CONSOLE_LOG_STOP = "cerberus-console-log.stop"
+    const val CONSOLE_LOG_ASSET = "tools/$CONSOLE_LOG_NAME"
+    const val CONSOLE_LOG_SHA256 = "55665b0c806ed71c394c44c8b860bf6a60f67214a106b4ecd69be48d2d0f052b"
     const val ASSET_PATH = "tools/$EXE_NAME"
     const val SHA256 = "a7c5ba06d2a852473559cfac3f614ae28d7ea3ebec0cbc3c1e869d14a4555f7b"
     private const val TOOLS_DIR = "tools"
@@ -82,7 +90,29 @@ object FitGirlExtractorTool {
         }
         if (!dest.isFile) return null
         writeLauncherBat(folder)
+        placeConsoleLog(context, folder)
         return dest
+    }
+
+    /** Copies the console watcher next to the launcher. Null when the asset is missing or corrupt. */
+    fun placeConsoleLog(context: Context, folder: File): File? {
+        val dest = File(folder, CONSOLE_LOG_NAME)
+        if (dest.isFile && sha256(dest).equals(CONSOLE_LOG_SHA256, ignoreCase = true)) return dest
+        return try {
+            context.assets.open(CONSOLE_LOG_ASSET).use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (!sha256(dest).equals(CONSOLE_LOG_SHA256, ignoreCase = true)) {
+                dest.delete()
+                null
+            } else {
+                dest
+            }
+        } catch (error: Exception) {
+            Timber.tag("CerberusInstall").e(error, "console log helper missing")
+            dest.delete()
+            null
+        }
     }
 
     /** True when the repack folder already has FitGirl's `inner.fgpack` (or `.fgpack.x5`). */
@@ -95,10 +125,11 @@ object FitGirlExtractorTool {
      * Guest argv for `arc-unpack.exe`.
      *
      * Packs with `*.fgpack` use the full install script (FreeArc + post-install).
-     * Some selective torrents (Cuphead) never ship `inner.fgpack`; the script path
-     * then fails preflight even for `--components text`. Fall back to `--no-script`
-     * with a RAM cap: unrestricted magic2/lolz under Box64 can hold 5GB+ and the
-     * Wine parent exits while codec children orphan.
+     * Some selective torrents never ship `inner.fgpack`; the script path then fails
+     * preflight even for `--components text`. Fall back to `--no-script` with a RAM
+     * cap: unrestricted magic2/lolz under Box64 can hold 5GB+ and the Wine parent
+     * exits while codec children orphan. A pack that does not fit on disk fails
+     * here on purpose; the launcher keeps arc-unpack's own text for the user.
      */
     fun installCommand(stagingName: String, hasFgpack: Boolean): String {
         val dest = stagingName.replace(" ", "\\ ")
@@ -111,24 +142,44 @@ object FitGirlExtractorTool {
 
     /**
      * Character size for the Wine console so it fills the virtual desktop.
-     * Wine's default Courier cell is about 8×12, and the title bar sits inside the desktop.
-     * [writeLauncherBat] retries a smaller size when `mode` rejects this one.
+     * The prefix default face is Courier New 8×16 (`FontSize` dword `00100008`).
+     * Proton's `cmd` has no `mode` command, so the size is written to `HKCU\Console`
+     * before the session starts.
      */
     fun consoleFit(screenWidth: Int, screenHeight: Int): ConsoleFit {
         val cols = ((screenWidth - 24) / 8).coerceAtLeast(80)
-        val lines = ((screenHeight - 56) / 12).coerceAtLeast(25)
+        val lines = ((screenHeight - 56) / 16).coerceAtLeast(25)
         return ConsoleFit(cols, lines)
+    }
+
+    /** `HKCU\Console` `WindowSize`: low word columns, high word rows. */
+    fun consoleWindowDword(cols: Int, lines: Int): Int = (lines shl 16) or cols
+
+    /**
+     * Makes the next console fill the virtual desktop. No-op when the prefix
+     * hive is not there yet; the default 80×25 window is what shows otherwise.
+     */
+    fun applyConsoleSize(userReg: File, screenWidth: Int, screenHeight: Int) {
+        if (!userReg.isFile || screenWidth <= 0 || screenHeight <= 0) return
+        val fit = consoleFit(screenWidth, screenHeight)
+        val window = consoleWindowDword(fit.cols, fit.lines)
+        val buffer = consoleWindowDword(fit.cols, fit.lines.coerceAtLeast(300))
+        WineRegistryEditor(userReg).use { editor ->
+            editor.setDwordValue("Console", "WindowSize", window)
+            editor.setDwordValue("Console", "ScreenBufferSize", buffer)
+        }
     }
 
     data class ConsoleFit(val cols: Int, val lines: Int)
 
     /**
-     * Batch wrapper: cwd on the pack. Stdout/stderr stay on the Wine console so arc-unpack's
-     * live percent UI is visible (redirecting to [LOG_NAME] left a blank cmd window). Exit
-     * code is still written to [LOG_NAME] for [readLogTail] / failure messages.
+     * Batch wrapper: cwd on the pack. arc-unpack stays attached to the console so its
+     * percentage bar is drawn. [CONSOLE_LOG_NAME] copies that screen into [LOG_NAME]
+     * for the notice shown after the window closes. A pipe is not used: it is not a
+     * console, so the bar never appears, and Wine's cmd turns `echo(` into parentheses.
      *
-     * When [CERBERUS_CON_COLS] / [CERBERUS_CON_LINES] are set, the console is resized to the
-     * virtual desktop before arc-unpack. A rejected `mode` leaves the default window.
+     * `echo exit=1>` is a handle redirect and drops the digit, so the exit line is written
+     * with the redirection first. Proton cmd has no `mode`; the console size is HKCU\Console.
      */
     fun writeLauncherBat(folder: File, stagingName: String = FitGirlExtractor.STAGING): File {
         val bat = File(folder, BAT_NAME)
@@ -137,25 +188,18 @@ object FitGirlExtractorTool {
         // path has spaces/brackets, which dropped <TARGET> and made clap exit immediately.
         val body = """
             @echo off
-            if not defined CERBERUS_CON_COLS goto cerberus_unpack
-            if not defined CERBERUS_CON_LINES goto cerberus_unpack
-            mode con cols=%CERBERUS_CON_COLS% lines=%CERBERUS_CON_LINES% >nul
-            if not errorlevel 1 goto cerberus_unpack
-            set /a CERBERUS_CON_COLS=%CERBERUS_CON_COLS% * 3 / 4
-            set /a CERBERUS_CON_LINES=%CERBERUS_CON_LINES% * 3 / 4
-            mode con cols=%CERBERUS_CON_COLS% lines=%CERBERUS_CON_LINES% >nul
-            if not errorlevel 1 goto cerberus_unpack
-            set /a CERBERUS_CON_COLS=%CERBERUS_CON_COLS% * 3 / 4
-            set /a CERBERUS_CON_LINES=%CERBERUS_CON_LINES% * 3 / 4
-            mode con cols=%CERBERUS_CON_COLS% lines=%CERBERUS_CON_LINES% >nul
-            :cerberus_unpack
             cd /d "%~dp0"
             if not exist "$stagingName" mkdir "$stagingName"
+            del /q $LOG_NAME $CONSOLE_LOG_STOP 2>nul
+            if exist $CONSOLE_LOG_NAME start /b $CONSOLE_LOG_NAME $LOG_NAME $CONSOLE_LOG_STOP
             $EXE_NAME $command
             set ERR=%ERRORLEVEL%
-            echo exit=%ERR%> $LOG_NAME
-            if not %ERR%==0 echo arc-unpack failed with exit %ERR%>> $LOG_NAME
-            if %ERR%==0 echo ok> "%~dp0${ExtractCompletion.MARKER}"
+            >$CONSOLE_LOG_STOP echo stop
+            ping -n 3 127.0.0.1 >nul
+            >>$LOG_NAME echo exit=%ERR%
+            if not %ERR%==0 >>$LOG_NAME echo arc-unpack failed with exit %ERR%
+            if %ERR%==0 >"%~dp0${ExtractCompletion.MARKER}" echo ok
+            del /q $CONSOLE_LOG_STOP 2>nul
             exit /b %ERR%
         """.trimIndent().replace("\n", "\r\n") + "\r\n"
         bat.writeText(body, Charsets.US_ASCII)
@@ -168,7 +212,10 @@ object FitGirlExtractorTool {
         val text = runCatching { log.readText(Charsets.UTF_8) }.getOrNull()
             ?: runCatching { log.readText(Charsets.ISO_8859_1) }.getOrNull()
             ?: return null
-        val trimmed = text.trim()
+        val trimmed = text.lineSequence()
+            .filterNot { line -> line.trimStart().startsWith("evshim:") }
+            .joinToString("\n")
+            .trim()
         if (trimmed.isEmpty()) return null
         return if (trimmed.length <= maxChars) trimmed else trimmed.takeLast(maxChars)
     }

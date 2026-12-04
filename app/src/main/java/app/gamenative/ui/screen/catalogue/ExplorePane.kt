@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -25,8 +27,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -69,7 +76,7 @@ import app.gamenative.ui.screen.cerberus.CerberusSearchField
 import app.gamenative.ui.screen.cerberus.CerberusSecondaryButton
 import app.gamenative.ui.screen.cerberus.CerberusSectionHeader
 import app.gamenative.ui.screen.cerberus.CerberusTokens
-import app.gamenative.ui.screen.cerberus.CerberusTonalButton
+import app.gamenative.ui.screen.cerberus.cerberusFocusRing
 import app.gamenative.ui.screen.cerberus.cerberusSourceAvailable
 import app.gamenative.ui.screen.cerberus.steamCoverExtras
 import app.gamenative.ui.screen.cerberus.steamHeaderArtwork
@@ -293,18 +300,32 @@ fun ExplorePane(
                 onSearch = { ask(immediate = true) },
                 modifier = Modifier.weight(1f),
             )
-            CerberusTonalButton(
-                text = if (filters.activeCount() > 0) {
-                    stringResource(R.string.explore_filters_count, filters.activeCount())
-                } else {
-                    stringResource(R.string.explore_filters)
+            val activeFilters = filters.activeCount()
+            BadgedBox(
+                badge = {
+                    if (activeFilters > 0) {
+                        Badge(
+                            containerColor = CerberusTokens.accent,
+                            contentColor = CerberusTokens.onAccent,
+                        ) {
+                            Text(activeFilters.toString())
+                        }
+                    }
                 },
-                icon = Icons.Rounded.Tune,
-                onClick = { sheet = true },
-            )
-            CerberusTonalButton(
-                text = stringResource(R.string.catalogue_search),
+            ) {
+                ExploreIconButton(
+                    icon = Icons.Rounded.Tune,
+                    description = if (activeFilters > 0) {
+                        stringResource(R.string.explore_filters_count, activeFilters)
+                    } else {
+                        stringResource(R.string.explore_filters)
+                    },
+                    onClick = { sheet = true },
+                )
+            }
+            ExploreIconButton(
                 icon = Icons.Rounded.Search,
+                description = stringResource(R.string.catalogue_search),
                 onClick = { ask(immediate = true) },
             )
         }
@@ -590,6 +611,28 @@ private fun laneTitle(lane: DiscoveryLane): String = stringResource(
         DiscoveryLane.TOP_RATED -> R.string.explore_top_rated
     },
 )
+
+@Composable
+private fun ExploreIconButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(CerberusTokens.radiusMd)
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(52.dp)
+            .cerberusFocusRing(shape),
+        shape = shape,
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = CerberusTokens.bgSurfaceHigh,
+            contentColor = CerberusTokens.textPrimary,
+        ),
+    ) {
+        Icon(icon, contentDescription = description)
+    }
+}
 
 private val filtersSaver = androidx.compose.runtime.saveable.Saver<ExploreFilters, String>(
     save = { it.encode() },

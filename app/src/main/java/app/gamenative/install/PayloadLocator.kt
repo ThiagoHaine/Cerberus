@@ -1,6 +1,7 @@
 package app.gamenative.install
 
 import java.io.File
+import java.util.zip.ZipFile
 import timber.log.Timber
 
 /**
@@ -20,7 +21,7 @@ internal object PayloadLocator {
     private val auxiliaryName = listOf(
         "unins", "uninstall", "crash", "updater", "update", "vcredist", "dxsetup",
         "dxwebsetup", "dotnet", "quicksfv", "verify", "redist", "scriptinterpreter",
-        "fitgirl-extractor", "arc-unpack", "cerberus-arc-unpack",
+        "fitgirl-extractor", "arc-unpack", "cerberus-arc-unpack", "cerberus-console-log",
         "cerberus-freearc", "dispack070", "innoextract", "cls-lolz", "xtool",
     )
     private val auxiliaryFolder = Regex("(?i)(^|/)(_?redist|_commonredist|__support|md5)(/|$)")
@@ -79,8 +80,15 @@ internal object PayloadLocator {
             .filter { relative -> File(download, relative).let { !isEngineFile(it) } }
         val gameExecutables = executables.filter { isGameExecutable(it) }
         val installers = executables.filter { isInstaller(it) }
+        // A soundtrack or manual zip next to setup.exe is not the game. Extracting
+        // it first fails the install and never reaches the Windows installer.
+        val payloadArchives = if (installers.isNotEmpty()) {
+            archives.filter { archive -> !isArchiveWithoutProgram(archive) }
+        } else {
+            archives
+        }
         val kind = when {
-            archives.isNotEmpty() && gameExecutables.isEmpty() -> PayloadKind.ARCHIVE
+            payloadArchives.isNotEmpty() && gameExecutables.isEmpty() -> PayloadKind.ARCHIVE
             installers.isNotEmpty() && gameExecutables.isEmpty() -> PayloadKind.WINDOWS_INSTALLER
             executables.isEmpty() && archives.isEmpty() -> PayloadKind.EMPTY
             else -> PayloadKind.PORTABLE
@@ -93,7 +101,7 @@ internal object PayloadLocator {
         val located = Located(
             root = download,
             kind = kind,
-            archives = archives.sortedByDescending { it.length() },
+            archives = payloadArchives.sortedByDescending { it.length() },
             executables = executables,
             installer = installers.minByOrNull { it.length },
             failure = failure,
@@ -145,6 +153,25 @@ internal object PayloadLocator {
             sample,
             located.failure,
         )
+    }
+
+    /**
+     * True when the zip listing has no Windows program. Those files are extras
+     * (soundtrack, manual, art) and must not replace a setup.exe that sits beside them.
+     * An unreadable zip stays a payload, so a real archive is not skipped.
+     */
+    private fun isArchiveWithoutProgram(archive: File): Boolean {
+        if (!archive.name.endsWith(".zip", ignoreCase = true) || !archive.isFile) return false
+        return try {
+            ZipFile(archive).use { zip ->
+                zip.entries().asSequence().none { entry ->
+                    val name = entry.name.substringAfterLast('/').substringAfterLast('\\')
+                    name.endsWith(".exe", ignoreCase = true) || name.endsWith(".msi", ignoreCase = true)
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun isPrimaryArchive(name: String): Boolean {

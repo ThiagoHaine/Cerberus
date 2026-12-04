@@ -316,6 +316,44 @@ class SourceTest {
     }
 
     @Test
+    fun colonAndDashInALowercaseFoldStillMatchTheSteamName() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, SourceDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val repository = SourceRepository(database, download = { _, _ -> error("unused") }, clock = { 10L })
+        val skul = "Skul: The Hero Slayer \u2013 v1.08.01.1i1 + Mythology Pack DLC + Bonus OST"
+        val document = """
+            {"name":"FitGirl","downloads":[
+              {"title":"$skul","fileSize":"1.1 GB","uploadDate":"2023-11-18",
+               "uris":["magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},
+              {"title":"Skully \u2013 v1.0","fileSize":"5 GB","uploadDate":"2020-08-05",
+               "uris":["magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]},
+              {"title":"Skull Island: Rise of Kong \u2013 Colossal Edition","fileSize":"3 GB","uploadDate":"2023-11-23",
+               "uris":["magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"]},
+              {"title":"Plants vs. Zombies: Garden Warfare 2","fileSize":"8 GB","uploadDate":"2026-01-01",
+               "uris":["magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd"]},
+              {"title":"Grand Theft Auto VI","fileSize":"100 GB","uploadDate":"2026-01-03",
+               "uris":["magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]}
+            ]}
+        """.trimIndent()
+        repository.add("FitGirl", document = document)
+        database.openHelper.writableDatabase.execSQL(
+            "UPDATE source_candidate SET titleFold = lower(title)",
+        )
+        assertEquals(
+            listOf(skul),
+            repository.optionsFor("steam:1147560", "Skul: The Hero Slayer").map { it.title },
+        )
+        assertEquals(
+            listOf("Plants vs. Zombies: Garden Warfare 2"),
+            repository.optionsFor("steam:1921110", "Plants vs Zombies Garden Warfare 2").map { it.title },
+        )
+        assertTrue(repository.optionsFor("steam:271590", "Grand Theft Auto V").isEmpty())
+        database.close()
+    }
+
+    @Test
     fun http403MarksTheSourceAsForbiddenAndKeepsThePreviousIndex() = runBlocking {
         val server = MockWebServer()
         server.start()

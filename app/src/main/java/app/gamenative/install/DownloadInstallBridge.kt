@@ -112,8 +112,9 @@ object DownloadInstallBridge {
     private fun planRoot(plan: InstallPlan): File =
         if (plan.download.isDirectory) plan.download else plan.destination
 
-    fun beginInteractive(folder: File): InstallInspection {
+    fun beginInteractive(folder: File, context: Context? = null): InstallInspection {
         if (FitGirlRepackDetector.matches(folder) || File(folder, FitGirlExtractorTool.EXE_NAME).isFile) {
+            if (context != null) FitGirlExtractorTool.placeConsoleLog(context, folder)
             return FitGirlExtractor.beginInteractive(folder)
         }
         if (FreeArcRepackDetector.matches(folder) || FreeArcExtractor.isSession(folder)) {
@@ -338,6 +339,51 @@ object DownloadInstallBridge {
     private fun writeState(folder: File, state: String, message: String) {
         if (!folder.mkdirs() && !folder.isDirectory) return
         File(folder, STATE_FILE).writeText("state=$state\nmessage=$message\n")
+    }
+
+    /**
+     * Failure text written when an unpack guest stops short of a finished install.
+     * Null when the folder is ready, still waiting, or has no tool error to show.
+     * Lines that name the failure (`error:`, `exit=`, `arc-unpack failed`) come first
+     * so the reason is visible without scrolling past the scan.
+     */
+    fun guestFailureNotice(folder: File): String? {
+        val file = File(folder, STATE_FILE)
+        if (!file.isFile) return null
+        val text = runCatching { file.readText() }.getOrNull() ?: return null
+        return guestFailureNotice(text)
+    }
+
+    fun guestFailureNotice(stateFile: String): String? {
+        val text = stateFile.replace("\r\n", "\n").replace('\r', '\n')
+        val state = text.lineSequence()
+            .firstOrNull { it.startsWith("state=") }
+            ?.substringAfter("state=")
+            ?.trim()
+        if (state == InstallState.READY.name || state == InstallState.PENDING.name) return null
+        val marker = "\nmessage="
+        val at = when {
+            text.startsWith("message=") -> "message=".length
+            text.contains(marker) -> text.indexOf(marker) + marker.length
+            else -> return null
+        }
+        val message = text.substring(at).trim()
+        if (message.isBlank()) return null
+        val failure = state == InstallState.FAILED.name ||
+            message.startsWith("arc-unpack failed") ||
+            message.contains("failed", ignoreCase = true) ||
+            message.contains("error:", ignoreCase = true)
+        if (!failure) return null
+        val lines = message.lines()
+        val headline = lines.filter { line ->
+            val trimmed = line.trim()
+            trimmed.startsWith("error:", ignoreCase = true) ||
+                trimmed.startsWith("exit=") ||
+                trimmed.startsWith("arc-unpack failed")
+        }
+        if (headline.isEmpty()) return message
+        val rest = lines.filter { it !in headline }
+        return (headline + listOf("") + rest).joinToString("\n").trim()
     }
 
     private fun readState(folder: File): String? {

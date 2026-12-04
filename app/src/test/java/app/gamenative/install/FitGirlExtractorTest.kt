@@ -34,12 +34,16 @@ class FitGirlExtractorTest {
         val bat = FitGirlExtractorTool.writeLauncherBat(pack)
         val text = bat.readText()
         assertTrue(text.contains("install --no-elevate . ${FitGirlExtractor.STAGING}"))
-        assertTrue(text.contains("mode con cols=%CERBERUS_CON_COLS% lines=%CERBERUS_CON_LINES%"))
+        assertFalse(text.contains("mode con"))
+        assertFalse(text.contains("--no-script"))
         assertFalse(text.contains("--components"))
-        // Progress stays on the Wine console; only the exit code is mirrored to the log.
-        assertFalse(text.contains("${FitGirlExtractorTool.EXE_NAME} install") && text.contains("2>&1"))
-        assertTrue(text.contains("echo exit=%ERR%> ${FitGirlExtractorTool.LOG_NAME}"))
-        assertTrue(text.contains("if %ERR%==0 echo ok> \"%~dp0${ExtractCompletion.MARKER}\""))
+        assertFalse(text.contains("2>&1"))
+        assertFalse(text.contains("echo("))
+        assertTrue(text.contains("start /b ${FitGirlExtractorTool.CONSOLE_LOG_NAME} ${FitGirlExtractorTool.LOG_NAME}"))
+        assertTrue(text.contains("${FitGirlExtractorTool.EXE_NAME} install --no-elevate . ${FitGirlExtractor.STAGING}\r\n"))
+        assertFalse(text.contains("cerberus-arc-unpack-con.bat"))
+        assertTrue(text.contains("echo exit=%ERR%"))
+        assertTrue(text.contains("echo ok"))
         assertFalse(text.contains("%CD%"))
         assertFalse(text.contains("pause", ignoreCase = true))
         assertTrue(FitGirlExtractorTool.isToolName(FitGirlExtractorTool.BAT_NAME))
@@ -53,6 +57,10 @@ class FitGirlExtractorTest {
         assertTrue(
             text.contains("install --no-elevate --no-script --memory-limit 2 . ${FitGirlExtractor.STAGING}"),
         )
+        assertFalse(text.contains("cerberus-fg-held"))
+        assertFalse(text.contains("CERBERUS_WROTE"))
+        assertFalse(text.contains("2>&1"))
+        assertTrue(text.contains("start /b ${FitGirlExtractorTool.CONSOLE_LOG_NAME}"))
     }
 
     @Test
@@ -93,10 +101,35 @@ class FitGirlExtractorTest {
     }
 
     @Test
+    fun guestFailureNoticeLeadsWithTheToolError() {
+        val state = """
+            state=AWAITING_SESSION
+            message=arc-unpack failed:
+            scanning fg-01.bin
+            error: not enough space on the target drive: need 47.64 GB, 37.50 GB free
+            exit=1
+            arc-unpack failed with exit 1
+        """.trimIndent()
+        val notice = DownloadInstallBridge.guestFailureNotice(state)
+        assertTrue(notice!!.startsWith("arc-unpack failed:"))
+        assertTrue(notice.contains("error: not enough space on the target drive: need 47.64 GB, 37.50 GB free"))
+        assertTrue(notice.indexOf("error:") < notice.indexOf("scanning"))
+    }
+
+    @Test
+    fun guestFailureNoticeIgnoresAWaitingMessage() {
+        val waiting = "state=AWAITING_SESSION\nmessage=${FitGirlExtractor.MESSAGE}\n"
+        assertEquals(null, DownloadInstallBridge.guestFailureNotice(waiting))
+        val ready = "state=READY\nmessage=arc-unpack failed:\nerror: stale\n"
+        assertEquals(null, DownloadInstallBridge.guestFailureNotice(ready))
+    }
+
+    @Test
     fun consoleFitFillsADesktopAndKeepsAMinimum() {
         val desktop = FitGirlExtractorTool.consoleFit(1920, 1080)
-        assertTrue(desktop.cols > 80)
-        assertTrue(desktop.lines > 25)
+        assertEquals(237, desktop.cols)
+        assertEquals(64, desktop.lines)
+        assertEquals((64 shl 16) or 237, FitGirlExtractorTool.consoleWindowDword(desktop.cols, desktop.lines))
         val tiny = FitGirlExtractorTool.consoleFit(320, 200)
         assertEquals(80, tiny.cols)
         assertEquals(25, tiny.lines)

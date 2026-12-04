@@ -133,11 +133,12 @@ interface SourceDao {
     suspend fun forIdentity(identity: String): List<SourceCandidateEntity>
 
     /**
-     * [compact] is fold(title) with spaces removed (e.g. "dontstarve"). Compared against
-     * both titleFold and raw title after stripping ASCII/Unicode apostrophes and spaces,
-     * so "Don't"/"Dont"/"don t" all pass the prefilter. [SourceRepository.optionsFor] then
-     * applies [CatalogueText.matchesGameTitle] (same fold on game + source) so short titles
-     * like "raft"/"peak" do not keep "minecraft"/"peaks".
+     * [token0], [token1] and [token2] are the first folded tokens of the Steam name
+     * ([CatalogueText.sqlTokens]). Each must occur in titleFold or the raw title after
+     * apostrophes and spaces are removed. They are not glued together, so a colon in
+     * "Skul: The Hero Slayer" still matches tokens skul / the / hero. Empty tokens are
+     * ignored. [SourceRepository.optionsFor] then applies [CatalogueText.matchesGameTitle],
+     * so short titles like "raft"/"peak" do not keep "minecraft"/"peaks".
      */
     @Query(
         """
@@ -147,23 +148,25 @@ interface SourceDao {
         AND (
             source_candidate.catalogueIdentity = :identity
             OR (
-                :compact != '' AND length(:compact) >= 3
+                length(:token0) >= 3
                 AND (
-                    instr(
-                        replace(replace(replace(ifnull(source_candidate.titleFold, ''), char(39), ''), char(8217), ''), ' ', ''),
-                        :compact
-                    ) > 0
-                    OR instr(
-                        replace(replace(replace(lower(ifnull(source_candidate.title, '')), char(39), ''), char(8217), ''), ' ', ''),
-                        :compact
-                    ) > 0
+                    (
+                        instr(replace(replace(replace(ifnull(source_candidate.titleFold, ''), char(39), ''), char(8217), ''), ' ', ''), :token0) > 0
+                        AND (:token1 = '' OR instr(replace(replace(replace(ifnull(source_candidate.titleFold, ''), char(39), ''), char(8217), ''), ' ', ''), :token1) > 0)
+                        AND (:token2 = '' OR instr(replace(replace(replace(ifnull(source_candidate.titleFold, ''), char(39), ''), char(8217), ''), ' ', ''), :token2) > 0)
+                    )
+                    OR (
+                        instr(replace(replace(replace(lower(ifnull(source_candidate.title, '')), char(39), ''), char(8217), ''), ' ', ''), :token0) > 0
+                        AND (:token1 = '' OR instr(replace(replace(replace(lower(ifnull(source_candidate.title, '')), char(39), ''), char(8217), ''), ' ', ''), :token1) > 0)
+                        AND (:token2 = '' OR instr(replace(replace(replace(lower(ifnull(source_candidate.title, '')), char(39), ''), char(8217), ''), ' ', ''), :token2) > 0)
+                    )
                 )
             )
         )
         ORDER BY source_candidate.title COLLATE NOCASE
         """,
     )
-    suspend fun forGame(identity: String, compact: String): List<SourceCandidateEntity>
+    suspend fun forGame(identity: String, token0: String, token1: String, token2: String): List<SourceCandidateEntity>
 
     @Query("DELETE FROM download_source WHERE id = :id")
     suspend fun deleteSource(id: Long)

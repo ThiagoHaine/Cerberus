@@ -102,6 +102,32 @@ class CatalogueTest {
                 "Raft",
             ),
         )
+        assertEquals(
+            "skulthehero",
+            CatalogueText.matchProbe(CatalogueText.fold("Skul: The Hero Slayer")),
+        )
+        assertEquals(
+            listOf("skul", "the", "hero"),
+            CatalogueText.sqlTokens(CatalogueText.fold("Skul: The Hero Slayer")),
+        )
+        assertTrue(
+            CatalogueText.matchesGameTitle(
+                "Skul: The Hero Slayer – v1.08.01.1i1 + Mythology Pack DLC + Bonus OST",
+                "Skul: The Hero Slayer",
+            ),
+        )
+        assertFalse(
+            CatalogueText.matchesGameTitle(
+                "Skull Island: Rise of Kong – Colossal Edition",
+                "Skul: The Hero Slayer",
+            ),
+        )
+        assertFalse(
+            CatalogueText.matchesGameTitle(
+                "Skully – v1.0",
+                "Skul: The Hero Slayer",
+            ),
+        )
     }
 
     private val complete = """

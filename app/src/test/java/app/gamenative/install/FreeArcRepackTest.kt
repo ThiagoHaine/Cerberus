@@ -78,6 +78,8 @@ class FreeArcRepackTest {
             "Z:\\data\\user\\0\\app.cerberus\\files\\freearc\\session\\out",
         )
         assertTrue(script.contains("extract --no-tune --jobs 1"))
+        assertFalse(script.contains("2>&1"))
+        assertTrue(script.contains(FitGirlExtractorTool.CONSOLE_LOG_NAME))
         assertTrue(script.contains("innoextract.exe\" --list --silent"))
         assertTrue(script.contains("goto cancelled"))
         assertFalse(script.contains("unarc"))

@@ -56,6 +56,18 @@ class GameInstallerTest {
         assertEquals(InstallState.FAILED, blocked.state)
         assertTrue(blocked.message.contains("unsafe"))
         assertNull(ArchiveExtractor.safeChild(File(root, "blocked"), "../outside.exe"))
+
+        val withDirs = zip(
+            root,
+            "dirs.zip",
+            "Game/" to ByteArray(0),
+            "Game/Game.exe" to byteArrayOf(0x4D, 0x5A),
+        )
+        val fromDirs = ArchiveExtractor.extractZip(withDirs, File(root, "dirs-out"), availableBytes = 1024 * 1024)
+        assertEquals(InstallState.READY, fromDirs.state)
+        assertEquals("Game/Game.exe", fromDirs.executable)
+        val dir = ArchiveExtractor.safeChild(File(root, "dirs-out"), "Brotato - Soundtrack/")
+        assertEquals("Brotato - Soundtrack", dir?.name)
     }
 
     private fun zip(root: File, name: String, vararg entries: Pair<String, ByteArray>): File {

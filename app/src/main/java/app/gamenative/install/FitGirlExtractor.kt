@@ -95,7 +95,7 @@ object FitGirlExtractor {
     /**
      * Kept for tests / older markers. Live sessions launch [FitGirlExtractorTool.BAT_NAME]
      * with empty args; the bat embeds `install --no-elevate` (and `--no-script` when
-     * the pack has no `*.fgpack`).
+     * the pack has no `*.fgpack`). arc-unpack's own output is kept in the log.
      */
     fun guestArgs(staging: File, pack: File = staging.parentFile ?: staging): String =
         FitGirlExtractorTool.installCommand(staging.name, FitGirlExtractorTool.hasFgpack(pack))
@@ -254,7 +254,12 @@ object FitGirlExtractor {
         File(folder, LEGACY_STAGING).deleteRecursively()
         File(folder, FitGirlExtractorTool.EXE_NAME).delete()
         File(folder, FitGirlExtractorTool.BAT_NAME).delete()
+        File(folder, "cerberus-arc-unpack-con.bat").delete()
+        File(folder, FitGirlExtractorTool.CONSOLE_LOG_NAME).delete()
+        File(folder, FitGirlExtractorTool.CONSOLE_LOG_STOP).delete()
         File(folder, FitGirlExtractorTool.LOG_NAME).delete()
+        File(folder, FitGirlExtractorTool.OUT_NAME).delete()
+        File(folder, FitGirlExtractorTool.EXIT_NAME).delete()
         File(folder, FitGirlExtractorTool.LEGACY_EXE_NAME).delete()
         File(folder, ".fgtmp").deleteRecursively()
         File(folder, STAGING).deleteRecursively()

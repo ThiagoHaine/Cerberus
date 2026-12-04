@@ -438,6 +438,25 @@ class LibraryRepository internal constructor(
                 .onFailure { android.util.Log.w("Cerberus", "Install state was not refreshed", it) }
         }
 
+        /**
+         * Settles the install that was running in the Wine guest and returns the
+         * tool's own failure text. Null when no guest was being watched, so the
+         * shell leaves whatever notice is already on screen. An empty message
+         * means the guest returned without a tool error.
+         */
+        suspend fun consumeGuestClose(context: Context): GuestClose? {
+            val id = watchedId ?: return null
+            watchedId = null
+            stopWatching()
+            val repository = create(context)
+            runCatching { repository.endSession(id) }
+            val game = runCatching { repository.settleAfterGuest(context, id) }.getOrNull()
+            val folder = game?.folder?.let { File(it) }?.takeIf { it.isDirectory }
+                ?: return GuestClose(null)
+            if (game.installState == InstallState.READY.name) return GuestClose(null)
+            return GuestClose(DownloadInstallBridge.guestFailureNotice(folder))
+        }
+
         fun create(context: Context): LibraryRepository {
             val database = Room.databaseBuilder(context, LibraryDatabase::class.java, "cerberus-library.db")
                 .addMigrations(LibraryDatabase.MIGRATION_1_2)
@@ -446,6 +465,9 @@ class LibraryRepository internal constructor(
         }
     }
 }
+
+/** Result of a Wine guest that the shell was watching. [message] is null when it did not fail. */
+data class GuestClose(val message: String?)
 
 data class LibraryGame(
     val id: String,

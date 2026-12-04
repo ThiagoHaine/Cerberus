@@ -55,14 +55,34 @@ internal object CatalogueText {
     }
 
     /**
-     * SQL prefilter: spaced fold with spaces removed ("dontstarve").
-     * Compared against source titles with apostrophes/spaces stripped so old titleFold
-     * rows and raw titles like "Don't"/"Dont"/"don t" all survive instr.
+     * SQL prefilter key: spaced fold with spaces removed ("dontstarve").
+     * Used when a title has no token of length >= 3.
      */
     fun matchCompact(folded: String): String = folded.replace(" ", "")
 
     /**
-     * Fallback spaced probe for long titles (first three tokens), otherwise [matchCompact].
+     * Tokens the source prefilter must each find. Long titles contribute the first three,
+     * looked up separately so a colon or dash stored in an old lower(title) row
+     * ("Skul: The Hero Slayer") does not have to disappear between them.
+     * Tokens shorter than three characters are omitted when a longer one remains,
+     * so a leading "a" does not match every title.
+     */
+    fun sqlTokens(folded: String): List<String> {
+        val parts = tokens(folded)
+        if (parts.isEmpty()) return emptyList()
+        val window = if (parts.size > LONG_TITLE_MIN_TOKENS) {
+            parts.take(LONG_TITLE_MIN_TOKENS)
+        } else {
+            parts
+        }
+        val significant = window.filter { it.length >= 3 }
+        if (significant.isNotEmpty()) return significant
+        val compact = matchCompact(window.joinToString(" "))
+        return if (compact.length >= 3) listOf(compact) else emptyList()
+    }
+
+    /**
+     * Glued probe for long titles (first three tokens), otherwise [matchCompact].
      */
     fun matchProbe(folded: String): String {
         val parts = tokens(folded)

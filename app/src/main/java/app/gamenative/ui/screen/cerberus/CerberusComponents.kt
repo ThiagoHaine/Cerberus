@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1108,7 +1110,10 @@ fun CerberusNoticeBanner(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = CerberusTokens.textPrimary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(max = 240.dp)
+                .verticalScroll(rememberScrollState()),
         )
         IconButton(
             onClick = onDismiss,

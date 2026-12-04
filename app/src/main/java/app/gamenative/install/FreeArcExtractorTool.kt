@@ -45,6 +45,7 @@ object FreeArcExtractorTool {
         if (!work.mkdirs() && !work.isDirectory) return "The work directory cannot be created"
         val arc = FitGirlExtractorTool.ensure(context) ?: return "arc-unpack.exe is unavailable"
         arc.copyTo(File(work, "arc-unpack.exe"), overwrite = true)
+        FitGirlExtractorTool.placeConsoleLog(context, work)
         for ((name, digest) in pinned) {
             val dest = File(work, name)
             val copied = copyAsset(context, "$ASSET_DIR/$name", dest)
@@ -73,12 +74,9 @@ object FreeArcExtractorTool {
             echo volumes=${volumes.size}>> "%LOG%"
             echo name=$name>> "%LOG%"
             echo Extracting volume ${index + 1} of ${volumes.size}
-            "%WORK%\arc-unpack.exe" list "$name" > "%WORK%\last.txt" 2>&1
-            type "%WORK%\last.txt" >> "%LOG%"
-            "%WORK%\arc-unpack.exe" extract --no-tune --jobs 1 --config "%WORK%\codecs.toml" --out "$outputWine" "$name" > "%WORK%\last.txt" 2>&1
+            "%WORK%\arc-unpack.exe" list "$name"
+            "%WORK%\arc-unpack.exe" extract --no-tune --jobs 1 --config "%WORK%\codecs.toml" --out "$outputWine" "$name"
             set ERR=%ERRORLEVEL%
-            type "%WORK%\last.txt"
-            type "%WORK%\last.txt" >> "%LOG%"
             if not %ERR%==0 goto extract_fail
             """.trimIndent()
         }.joinToString("\r\n")
@@ -89,6 +87,8 @@ object FreeArcExtractorTool {
             set WORK=$workWine
             set LOG=%WORK%\$LOG_NAME
             echo phase=preparing> "%LOG%"
+            del /q "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_STOP}" 2>nul
+            if exist "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_NAME}" start /b "" "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_NAME}" "%LOG%" "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_STOP}"
             if exist "%WORK%\cancel" goto cancelled
             "%WORK%\innoextract.exe" --list --silent "%WORK%\setup-patched.exe"
             if errorlevel 1 goto inno_fail
@@ -103,21 +103,29 @@ object FreeArcExtractorTool {
             echo phase=checking>> "%LOG%"
             $extracts
             echo phase=finishing>> "%LOG%"
+            call :capture
             echo exit=0>> "%LOG%"
             echo ok> "%~dp0${ExtractCompletion.MARKER}"
             exit /b 0
             :inno_fail
+            call :capture
             echo error=inno>> "%LOG%"
             echo exit=1>> "%LOG%"
             exit /b 1
             :extract_fail
+            call :capture
             echo error=extract>> "%LOG%"
             echo exit=1>> "%LOG%"
             exit /b 1
             :cancelled
+            call :capture
             echo error=cancelled>> "%LOG%"
             echo exit=1>> "%LOG%"
             exit /b 1
+            :capture
+            > "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_STOP}" echo stop
+            ping -n 3 127.0.0.1 >nul
+            goto :eof
         """.trimIndent()
         return body.lineSequence().joinToString("\r\n") { it.trim() }.trim() + "\r\n"
     }

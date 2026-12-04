@@ -6,5 +6,7 @@
     <root-path name="app_private" path="data/user/0/app.cerberus/" />
     <root-path name="app_data" path="data/data/app.cerberus/" />
     <external-files-path name="debug_reports" path="debug_reports/" />
+    <!-- Downloads and GOG/Inno installers live under the app's external files dir. -->
+    <external-files-path name="external_files" path="." />
 </paths>
 

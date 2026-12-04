@@ -10,16 +10,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -92,6 +101,7 @@ fun CerberusShell(
     var showRuntime by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var sessionFailure by remember { mutableStateOf<String?>(null) }
     var sheetIdentity by remember { mutableStateOf<String?>(null) }
     var configureGameId by remember { mutableStateOf<String?>(null) }
     val trail = remember { mutableStateListOf<String>() }
@@ -178,6 +188,16 @@ fun CerberusShell(
         repository.settleOutstanding(context)
         CerberusInstalls.restoreReadyDownloads(context, repository)
         CerberusSessionSignals.setInGame(context, false)
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val closed = withContext(Dispatchers.IO) {
+                runCatching { LibraryRepository.consumeGuestClose(context) }.getOrNull()
+            } ?: return@repeatOnLifecycle
+            notice = closed.message
+            if (!closed.message.isNullOrBlank()) sessionFailure = closed.message
+        }
     }
 
     LaunchedEffect(lifecycleOwner) {
@@ -436,6 +456,37 @@ fun CerberusShell(
                                 horizontal = CerberusTokens.spaceLg,
                                 vertical = CerberusTokens.spaceSm,
                             ),
+                        )
+                    }
+                    sessionFailure?.let { message ->
+                        AlertDialog(
+                            onDismissRequest = { sessionFailure = null },
+                            containerColor = CerberusTokens.bgSurfaceElevated,
+                            titleContentColor = CerberusTokens.textPrimary,
+                            textContentColor = CerberusTokens.textSecondary,
+                            shape = RoundedCornerShape(CerberusTokens.radiusXl),
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.cerberus_install_failed),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = CerberusTokens.textPrimary,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = CerberusTokens.textSecondary,
+                                    modifier = Modifier
+                                        .heightIn(max = 360.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { sessionFailure = null }) {
+                                    Text(stringResource(R.string.cerberus_close))
+                                }
+                            },
                         )
                     }
                     Box(modifier = Modifier.weight(1f)) {
@@ -701,7 +752,7 @@ private suspend fun launchGame(
                     return
                 }
             }
-            val started = DownloadInstallBridge.beginInteractive(folder)
+            val started = DownloadInstallBridge.beginInteractive(folder, context)
             val selected = started.executable
             if (selected != null) {
                 GameInstaller.choose(

@@ -268,8 +268,10 @@ internal object ArchiveExtractor {
     fun safeChild(root: File, entryName: String): File? {
         val normalized = entryName.replace('\\', '/').trim()
         if (normalized.isEmpty() || normalized.startsWith("/") || normalized.contains(":")) return null
-        val parts = normalized.split('/')
-        if (parts.any { it.isEmpty() || it == "." || it == ".." }) return null
+        // Directory entries are stored as "folder/". An empty segment there is the
+        // trailing slash, not a traversal. ".." and "." stay rejected.
+        val parts = normalized.split('/').filter { it.isNotEmpty() }
+        if (parts.isEmpty() || parts.any { it == "." || it == ".." }) return null
         val target = parts.fold(root) { parent, part -> File(parent, part) }
         val rootPath = root.canonicalFile.path
         val targetPath = target.canonicalFile.path
