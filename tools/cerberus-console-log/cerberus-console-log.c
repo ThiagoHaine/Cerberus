@@ -3,8 +3,9 @@
  *
  * arc-unpack draws its percentage bar only when stderr is a real console.
  * Redirecting that stream hides the bar. This process shares the console,
- * watches the screen buffer, and writes the text (one updating bar line)
- * so the app can show the error after the window closes.
+ * watches the screen buffer, and rewrites the log whenever that text
+ * changes. A crash that never reaches the stop file still leaves the
+ * last screen, including the tool's error, for the close dialog.
  *
  * Linked only to kernel32 so Proton does not need the UCRT.
  * GPL-3.0-or-later, same terms as Cerberus.
@@ -71,9 +72,9 @@ static void remember(const char *line) {
     held++;
 }
 
-static void observe(char screen[][MAX_COLS + 1], int count) {
+static int observe(char screen[][MAX_COLS + 1], int count) {
     int i, k, match;
-    if (count <= 0) return;
+    if (count <= 0) return 0;
     if (held >= count) {
         match = 1;
         for (i = 0; i < count; i++) {
@@ -82,7 +83,7 @@ static void observe(char screen[][MAX_COLS + 1], int count) {
                 break;
             }
         }
-        if (match) return;
+        if (match) return 0;
     }
     /* The percentage bar rewrites its own row. Keep one copy of that row. */
     if (held >= count && count >= 1 && is_bar(screen[count - 1])) {
@@ -95,7 +96,7 @@ static void observe(char screen[][MAX_COLS + 1], int count) {
         }
         if (match) {
             copy_str(transcript[held - 1], screen[count - 1]);
-            return;
+            return 1;
         }
     }
     k = 0;
@@ -109,7 +110,9 @@ static void observe(char screen[][MAX_COLS + 1], int count) {
         }
         if (match) break;
     }
+    if (k >= count) return 0;
     for (i = k; i < count; i++) remember(screen[i]);
+    return 1;
 }
 
 static int read_screen(HANDLE con, char lines[][MAX_COLS + 1], int *count) {
@@ -183,7 +186,7 @@ static void copy_arg(char *dst, const char *s) {
 static int write_log(const char *path) {
     HANDLE file;
     int i;
-    file = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return 0;
     for (i = 0; i < held; i++) {
         DWORD written = 0;
@@ -217,7 +220,7 @@ void entry(void) {
     while (GetFileAttributesA(stop_path) == INVALID_FILE_ATTRIBUTES) {
         int count = 0;
         if (!read_screen(con, screen, &count)) break;
-        observe(screen, count);
+        if (observe(screen, count)) write_log(log_path);
         Sleep(200);
     }
     if (write_log(log_path)) code = 0;

@@ -454,7 +454,15 @@ class LibraryRepository internal constructor(
             val folder = game?.folder?.let { File(it) }?.takeIf { it.isDirectory }
                 ?: return GuestClose(null)
             if (game.installState == InstallState.READY.name) return GuestClose(null)
-            return GuestClose(DownloadInstallBridge.guestFailureNotice(folder))
+            val notice = DownloadInstallBridge.guestFailureNotice(folder)
+            return GuestClose(
+                DownloadInstallBridge.guestCloseMessage(
+                    game.installState,
+                    game.executable,
+                    notice,
+                    context.getString(app.gamenative.R.string.cerberus_unpack_stopped),
+                ),
+            )
         }
 
         fun create(context: Context): LibraryRepository {

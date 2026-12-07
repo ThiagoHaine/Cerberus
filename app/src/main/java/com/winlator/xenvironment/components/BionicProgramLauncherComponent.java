@@ -507,6 +507,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             applyGamescopeEnv(context, envVars, rootDir);
         }
 
+        prependExecPassthrough(envVars);
         Log.d("BionicProgramLauncherComponent", "env vars are " + EnvVarRedaction.redact(envVars));
 
         String emulator = container.getEmulator();
@@ -1050,7 +1051,22 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         }
         if (extraEnv != null) envVars.putAll(extraEnv);
         if (unsetEnv != null) for (String name : unsetEnv) envVars.remove(name);
+        prependExecPassthrough(envVars);
         return envVars;
+    }
+
+    /**
+     * libredirect rewrites an ELF exec so argv[1] repeats the program.
+     * Box64 reads argv[1] as the guest, and its own re-exec (`box64 wine-preloader`)
+     * would become `box64 box64 wine-preloader` and crash. This preload lets that
+     * re-exec reach the kernel unchanged. It has to stay first in LD_PRELOAD.
+     */
+    private void prependExecPassthrough(EnvVars envVars) {
+        String path = environment.getContext().getApplicationInfo().nativeLibraryDir + "/libcerberus_exec.so";
+        if (!new File(path).exists()) return;
+        String current = envVars.get("LD_PRELOAD");
+        if (current.startsWith(path)) return;
+        envVars.put("LD_PRELOAD", current.isEmpty() ? path : path + ":" + current);
     }
 
     public void restartWineServer() {

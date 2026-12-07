@@ -29,7 +29,7 @@ object FitGirlExtractorTool {
     const val CONSOLE_LOG_NAME = "cerberus-console-log.exe"
     const val CONSOLE_LOG_STOP = "cerberus-console-log.stop"
     const val CONSOLE_LOG_ASSET = "tools/$CONSOLE_LOG_NAME"
-    const val CONSOLE_LOG_SHA256 = "55665b0c806ed71c394c44c8b860bf6a60f67214a106b4ecd69be48d2d0f052b"
+    const val CONSOLE_LOG_SHA256 = "a628f305390fb8030908dd01b2d417580d6beb41177dd081f1f4f173d86aa51b"
     const val ASSET_PATH = "tools/$EXE_NAME"
     const val SHA256 = "a7c5ba06d2a852473559cfac3f614ae28d7ea3ebec0cbc3c1e869d14a4555f7b"
     private const val TOOLS_DIR = "tools"
@@ -128,15 +128,19 @@ object FitGirlExtractorTool {
      * Some selective torrents never ship `inner.fgpack`; the script path then fails
      * preflight even for `--components text`. Fall back to `--no-script` with a RAM
      * cap: unrestricted magic2/lolz under Box64 can hold 5GB+ and the Wine parent
-     * exits while codec children orphan. A pack that does not fit on disk fails
+     * exits while codec children orphan. `--memory-limit` only serializes the heavy
+     * decoders. Light jobs still each start a Box64 process, and Android 12+ kills
+     * the whole guest once those children pass the phantom-process limit
+     * (status 137, "Trimming phantom processes"). `--jobs 1` keeps one block,
+     * and so one codec process, at a time. A pack that does not fit on disk fails
      * here on purpose; the launcher keeps arc-unpack's own text for the user.
      */
     fun installCommand(stagingName: String, hasFgpack: Boolean): String {
         val dest = stagingName.replace(" ", "\\ ")
         return if (hasFgpack) {
-            "install --no-elevate . $dest"
+            "install --no-elevate --jobs 1 . $dest"
         } else {
-            "install --no-elevate --no-script --memory-limit 2 . $dest"
+            "install --no-elevate --no-script --memory-limit 2 --jobs 1 . $dest"
         }
     }
 

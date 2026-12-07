@@ -3981,6 +3981,7 @@
     <string name="cerberus_source_file_empty">That file is empty.</string>
     <string name="cerberus_reset_profile">Reset runtime profile</string>
     <string name="cerberus_install_failed">The installation did not finish. You can try again.</string>
+    <string name="cerberus_unpack_stopped">The unpacker stopped before it finished. You can try again.</string>
     <string name="cerberus_download_rates">%1$d B/s down · %2$d B/s up · %3$d peers</string>
     <string name="cerberus_settings_body">Manage download sources, runtime settings, display, and licenses.</string>
     <string name="cerberus_settings_group_content">Content &amp; Library</string>

@@ -386,6 +386,26 @@ object DownloadInstallBridge {
         return (headline + listOf("") + rest).joinToString("\n").trim()
     }
 
+    /**
+     * Message for a Wine guest that just closed. A finished game stays quiet.
+     * An unpack that died before it could record `error:` still has to say so:
+     * the state file is left on the waiting text when the console log is empty.
+     */
+    fun guestCloseMessage(
+        installState: String,
+        executable: String?,
+        notice: String?,
+        stopped: String,
+    ): String? {
+        if (installState == InstallState.READY.name) return null
+        if (!notice.isNullOrBlank()) return notice
+        val name = executable?.replace('\\', '/')?.substringAfterLast('/')
+        val unpack = name.equals(FitGirlExtractorTool.BAT_NAME, ignoreCase = true) ||
+            name.equals(FreeArcExtractorTool.BAT_NAME, ignoreCase = true)
+        if (installState == InstallState.AWAITING_SESSION.name && unpack) return stopped
+        return null
+    }
+
     private fun readState(folder: File): String? {
         val file = File(folder, STATE_FILE)
         if (!file.isFile) return null

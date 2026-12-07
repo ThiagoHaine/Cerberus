@@ -3739,6 +3739,7 @@
     <string name="cerberus_source_file_empty">Esse arquivo está vazio.</string>
     <string name="cerberus_reset_profile">Restaurar perfil de runtime</string>
     <string name="cerberus_install_failed">A instalação não terminou. Você pode tentar novamente.</string>
+    <string name="cerberus_unpack_stopped">A extração parou antes de terminar. Você pode tentar novamente.</string>
     <string name="cerberus_download_rates">%1$d B/s descida · %2$d B/s subida · %3$d peers</string>
     <string name="cerberus_settings_body">Gerencie fontes de download, runtime Windows, exibição e licenças.</string>
     <string name="cerberus_settings_group_content">Conteúdo e Biblioteca</string>
