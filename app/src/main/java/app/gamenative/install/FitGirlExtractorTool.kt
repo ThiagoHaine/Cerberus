@@ -115,33 +115,27 @@ object FitGirlExtractorTool {
         }
     }
 
-    /** True when the repack folder already has FitGirl's `inner.fgpack` (or `.fgpack.x5`). */
-    fun hasFgpack(folder: File): Boolean =
-        folder.listFiles()?.any { file ->
-            file.isFile && file.name.contains(".fgpack", ignoreCase = true)
-        } == true
-
     /**
      * Guest argv for `arc-unpack.exe`.
      *
-     * Packs with `*.fgpack` use the full install script (FreeArc + post-install).
-     * Some selective torrents never ship `inner.fgpack`; the script path then fails
-     * preflight even for `--components text`. Fall back to `--no-script` with a RAM
-     * cap: unrestricted magic2/lolz under Box64 can hold 5GB+ and the Wine parent
-     * exits while codec children orphan. `--memory-limit` only serializes the heavy
-     * decoders. Light jobs still each start a Box64 process, and Android 12+ kills
-     * the whole guest once those children pass the phantom-process limit
-     * (status 137, "Trimming phantom processes"). `--jobs 1` keeps one block,
-     * and so one codec process, at a time. A pack that does not fit on disk fails
+     * Always the repack's own install script (FreeArc plus post-install). arc-unpack
+     * reads that script from `setup.exe`; a loose `inner.fgpack` is not required.
+     * `--no-script` extracts the volumes and skips those steps, which leaves games
+     * that rebuild files or drop a crack unlaunchable.
+     *
+     * `--memory-limit` is a total RAM budget: unrestricted magic2/lolz under Box64
+     * can hold 5GB+ and the Wine parent exits while codec children orphan. A 2GB
+     * cap also forced every heavy volume to wait its turn.
+     * Light jobs each start a Box64 process, and Android 12+ kills the whole
+     * guest once those children pass the phantom-process limit (about 32,
+     * status 137, "Trimming phantom processes"). The Wine tree is already about
+     * a dozen processes. Four blocks in parallel stay under that cap and still
+     * extract several volumes together. A pack that does not fit on disk fails
      * here on purpose; the launcher keeps arc-unpack's own text for the user.
      */
-    fun installCommand(stagingName: String, hasFgpack: Boolean): String {
+    fun installCommand(stagingName: String): String {
         val dest = stagingName.replace(" ", "\\ ")
-        return if (hasFgpack) {
-            "install --no-elevate --jobs 1 . $dest"
-        } else {
-            "install --no-elevate --no-script --memory-limit 2 --jobs 1 . $dest"
-        }
+        return "install --no-elevate --memory-limit 4 --jobs 4 . $dest"
     }
 
     /**
@@ -177,33 +171,28 @@ object FitGirlExtractorTool {
     data class ConsoleFit(val cols: Int, val lines: Int)
 
     /**
-     * Batch wrapper: cwd on the pack. arc-unpack stays attached to the console so its
-     * percentage bar is drawn. [CONSOLE_LOG_NAME] copies that screen into [LOG_NAME]
-     * for the notice shown after the window closes. A pipe is not used: it is not a
-     * console, so the bar never appears, and Wine's cmd turns `echo(` into parentheses.
-     *
-     * `echo exit=1>` is a handle redirect and drops the digit, so the exit line is written
-     * with the redirection first. Proton cmd has no `mode`; the console size is HKCU\Console.
+     * Batch wrapper: cwd on the pack. stdout and stderr go to [OUT_NAME] and are copied
+     * into [LOG_NAME] when the guest exits, so a failure that never reaches the console
+     * buffer still shows up in the notice. The redirection is written before the program
+     * name: `echo exit=1>` is a handle redirect and drops the digit.
+     * Proton cmd has no `mode`; the console size is HKCU\Console.
      */
-    fun writeLauncherBat(folder: File, stagingName: String = FitGirlExtractor.STAGING): File {
+    fun writeLauncherBat(folder: File, stagingName: String = FitGirlExtractor.STAGING_GUEST): File {
         val bat = File(folder, BAT_NAME)
-        val command = installCommand(stagingName, hasFgpack(folder))
+        val command = installCommand(stagingName)
         // Use relative REPACK/TARGET after cd. Wine cmd mangles "%CD%\..." when the pack
         // path has spaces/brackets, which dropped <TARGET> and made clap exit immediately.
         val body = """
             @echo off
             cd /d "%~dp0"
             if not exist "$stagingName" mkdir "$stagingName"
-            del /q $LOG_NAME $CONSOLE_LOG_STOP 2>nul
-            if exist $CONSOLE_LOG_NAME start /b $CONSOLE_LOG_NAME $LOG_NAME $CONSOLE_LOG_STOP
-            $EXE_NAME $command
+            del /q $LOG_NAME $OUT_NAME $CONSOLE_LOG_STOP 2>nul
+            >$OUT_NAME 2>&1 $EXE_NAME $command
             set ERR=%ERRORLEVEL%
-            >$CONSOLE_LOG_STOP echo stop
-            ping -n 3 127.0.0.1 >nul
+            >$LOG_NAME type $OUT_NAME
             >>$LOG_NAME echo exit=%ERR%
             if not %ERR%==0 >>$LOG_NAME echo arc-unpack failed with exit %ERR%
             if %ERR%==0 >"%~dp0${ExtractCompletion.MARKER}" echo ok
-            del /q $CONSOLE_LOG_STOP 2>nul
             exit /b %ERR%
         """.trimIndent().replace("\n", "\r\n") + "\r\n"
         bat.writeText(body, Charsets.US_ASCII)

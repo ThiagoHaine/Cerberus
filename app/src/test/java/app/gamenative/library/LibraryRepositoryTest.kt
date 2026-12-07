@@ -83,4 +83,30 @@ class LibraryRepositoryTest {
         assertTrue(reset.favorite)
         assertTrue(File(folder, "Game.exe").isFile)
     }
+
+    @Test
+    fun becomingReadyNotifiesOnceUntilTheGameLeavesReady() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val repository = LibraryRepository(database.libraryDao())
+        val folder = File("build/library-launcher").apply { deleteRecursively(); mkdirs() }
+        File(folder, "Game.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        val hits = mutableListOf<String>()
+        LibraryRepository.onEnteredReady = { hits += it.id }
+        try {
+            val game = repository.addFolder(folder, "Probe")
+            assertEquals(listOf(game.id), hits.toList())
+            repository.setFavorite(game.id, true)
+            val inspection = GameInstaller.inspect(folder).copy(folder = game.folder!!)
+            repository.recordInstall(game.title, game.id, inspection)
+            assertEquals(listOf(game.id), hits.toList())
+            repository.recordInstall(game.title, game.id, inspection.copy(state = InstallState.INSTALLING))
+            repository.recordInstall(game.title, game.id, inspection)
+            assertEquals(listOf(game.id, game.id), hits.toList())
+        } finally {
+            LibraryRepository.onEnteredReady = null
+        }
+    }
 }

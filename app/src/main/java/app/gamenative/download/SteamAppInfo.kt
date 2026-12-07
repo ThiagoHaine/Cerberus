@@ -1,5 +1,6 @@
 package app.gamenative.download
 
+import app.gamenative.Constants
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -41,6 +42,15 @@ data class SteamAppInfo(
 }
 
 /**
+ * Ícone quadrado publicado pelo steamcmd em `common.clienticon` (ou `common.icon`).
+ * O hash é o mesmo que a CDN da Steam serve em `Constants.Library.ICON_URL`.
+ */
+data class SteamClientIcon(val appId: Long, val hash: String, val extension: String) {
+    val url: String
+        get() = Constants.Library.ICON_URL + "$appId/$hash.$extension"
+}
+
+/**
  * Lê `data.{appId}.config.launch` no formato público do steamcmd.
  * As entradas usam chaves numéricas, não um array. Windows vem primeiro.
  */
@@ -48,17 +58,7 @@ object SteamAppInfoParser {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun parse(body: String, appId: Long): SteamAppInfo? {
-        val root = try {
-            json.parseToJsonElement(body).jsonObject
-        } catch (_: Exception) {
-            return null
-        }
-        val status = root["status"]?.jsonPrimitive?.contentOrNull
-        if (status != null && !status.equals("success", ignoreCase = true)) return null
-        val data = root["data"]?.jsonObject ?: return null
-        val app = data[appId.toString()]?.jsonObject
-            ?: data.entries.firstOrNull()?.value as? JsonObject
-            ?: return null
+        val app = readApp(body, appId) ?: return null
         val common = app["common"] as? JsonObject
         val config = app["config"] as? JsonObject
         val launches = readLaunches(config?.get("launch"))
@@ -68,6 +68,30 @@ object SteamAppInfoParser {
             installDir = config.string("installdir"),
             launches = launches,
         )
+    }
+
+    /**
+     * Prefere `clienticon` (.ico), o ícone do cliente. `icon` (.jpg) só entra
+     * quando o cliente não publicou hash. Hash que não é SHA-1 é ignorado.
+     */
+    fun clientIcon(body: String, appId: Long): SteamClientIcon? {
+        val common = readApp(body, appId)?.get("common") as? JsonObject ?: return null
+        sha1(common.string("clienticon"))?.let { return SteamClientIcon(appId, it, "ico") }
+        sha1(common.string("icon"))?.let { return SteamClientIcon(appId, it, "jpg") }
+        return null
+    }
+
+    private fun readApp(body: String, appId: Long): JsonObject? {
+        val root = try {
+            json.parseToJsonElement(body).jsonObject
+        } catch (_: Exception) {
+            return null
+        }
+        val status = root["status"]?.jsonPrimitive?.contentOrNull
+        if (status != null && !status.equals("success", ignoreCase = true)) return null
+        val data = root["data"]?.jsonObject ?: return null
+        return data[appId.toString()]?.jsonObject
+            ?: data.entries.firstOrNull()?.value as? JsonObject
     }
 
     private fun readLaunches(node: kotlinx.serialization.json.JsonElement?): List<SteamLaunchConfig> {
@@ -94,4 +118,10 @@ object SteamAppInfoParser {
 
     private fun JsonObject?.string(key: String): String? =
         this?.get(key)?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { null }
+
+    private fun sha1(value: String?): String? {
+        val hash = value?.lowercase() ?: return null
+        if (hash.length != 40 || hash.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+        return hash
+    }
 }

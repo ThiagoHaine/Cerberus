@@ -176,7 +176,7 @@ object DownloadInstallBridge {
     fun reconcile(folder: File): InstallInspection {
         if (FitGirlExtractor.isFitGirl(folder) ||
             File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
-            File(folder, FitGirlExtractor.STAGING).isDirectory
+            FitGirlExtractor.hasStaging(folder)
         ) {
             return FitGirlExtractor.finalizeIfNeeded(folder)
         }

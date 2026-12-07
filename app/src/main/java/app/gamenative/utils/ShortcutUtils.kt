@@ -23,7 +23,7 @@ import java.util.Arrays
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private fun createAdaptiveIconBitmap(context: Context, src: Bitmap): Bitmap {
+internal fun createAdaptiveIconBitmap(context: Context, src: Bitmap): Bitmap {
     val density = context.resources.displayMetrics.density
     val targetSize = (108f * density).toInt().coerceAtLeast(108)
     val outBmp = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)

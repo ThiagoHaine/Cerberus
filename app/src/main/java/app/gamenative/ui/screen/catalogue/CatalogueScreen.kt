@@ -176,6 +176,15 @@ fun CatalogueScreen(
 
     fun startInstall(job: TorrentJob, password: String?) {
         if (installing) return
+        val existing = libraryGames.firstOrNull {
+            it.catalogueIdentity == job.catalogueIdentity || it.id == job.catalogueIdentity
+        }
+        // The torrent saveDir is emptied once the pack moves to CustomGames. Re-planning
+        // that empty folder marks the library failed and never resumes the unpack.
+        if (password == null && existing != null && CerberusInstalls.canResumeFitGirlSession(existing)) {
+            onPlayLibraryGame?.invoke(existing)
+            return
+        }
         installing = true
         passwordJob = null
         val main = Handler(Looper.getMainLooper())
@@ -184,7 +193,7 @@ fun CatalogueScreen(
         scope.launch {
             val inspection = try {
                 withContext(Dispatchers.IO) {
-                    CerberusInstalls.run(context, job, password) { percent ->
+                    CerberusInstalls.run(context, job, password, libraryGame = existing) { percent ->
                         if (percent > lastPercent) {
                             lastPercent = percent
                             main.post {
@@ -657,6 +666,7 @@ private fun CatalogueGameDetail(
                                     !libraryEntry.folder.isNullOrBlank(),
                                 onMarkInstalled = { onSetInstallState(libraryEntry, true) },
                                 onMarkAwaiting = { onSetInstallState(libraryEntry, false) },
+                                launcher = libraryEntry,
                             )
                         }
                         if (game.genres.isNotEmpty()) {
@@ -707,6 +717,15 @@ private fun CatalogueGameDetail(
                                 text = stringResource(R.string.cerberus_choose_exe),
                                 icon = Icons.Rounded.Tune,
                                 onClick = { onConfigure(libraryEntry) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        (action == LibraryAction.RUN_INSTALLER || action == LibraryAction.RETRY) &&
+                            libraryEntry != null -> {
+                            CerberusPrimaryButton(
+                                text = stringResource(R.string.cerberus_install),
+                                icon = Icons.Rounded.InstallDesktop,
+                                onClick = { onPlay(libraryEntry) },
                                 modifier = Modifier.weight(1f),
                             )
                         }

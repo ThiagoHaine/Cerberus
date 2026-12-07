@@ -51,7 +51,7 @@ internal object CerberusInstalls {
         for (candidate in candidates) {
             if (playable(candidate)) return true
             if (app.gamenative.install.FitGirlExtractor.isFitGirl(candidate) ||
-                File(candidate, app.gamenative.install.FitGirlExtractor.STAGING).isDirectory ||
+                app.gamenative.install.FitGirlExtractor.hasStaging(candidate) ||
                 File(candidate, app.gamenative.install.FitGirlExtractorTool.EXE_NAME).isFile
             ) {
                 val finalized = app.gamenative.install.FitGirlExtractor.finalizeIfNeeded(candidate)
@@ -85,8 +85,7 @@ internal object CerberusInstalls {
         return state == InstallState.AWAITING_SESSION.name ||
             state == InstallState.INSTALLING.name ||
             state == InstallState.FAILED.name ||
-            File(pack, FitGirlExtractor.STAGING).isDirectory ||
-            File(pack, ".cerberus-fg-staging").isDirectory
+            FitGirlExtractor.hasStaging(pack)
     }
 
     /** Library folder may still point at an emptied torrent saveDir after migrate. */
@@ -151,9 +150,11 @@ internal object CerberusInstalls {
     fun resolveInstallFolder(job: TorrentJob, libraryGame: LibraryGame?): File {
         val saveDir = File(job.saveDir)
         resolvePayloadFolder(saveDir).takeIf { findPayloadRoot(it) != null }?.let { return it }
-        libraryGame?.folder?.let { path ->
-            resolvePayloadFolder(File(path))?.takeIf { findPayloadRoot(it) != null }?.let { return it }
-        }
+        // saveDir is often empty after the pack is migrated. The library title still
+        // matches the CustomGames folder ("The Long Dark…", not the torrent hash).
+        libraryGame?.let { resolveLibraryInstallFolder(it) }
+            ?.takeIf { findPayloadRoot(it) != null }
+            ?.let { return it }
         val names = linkedSetOf<String>()
         job.name.takeIf { it.isNotBlank() }?.let { names += it }
         saveDir.name.takeIf { it.isNotBlank() }?.let { names += it }

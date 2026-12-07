@@ -67,6 +67,7 @@ import app.gamenative.enums.PathType
 import app.gamenative.enums.SaveLocation
 import app.gamenative.enums.SyncResult
 import app.gamenative.events.AndroidEvent
+import app.gamenative.library.LibraryRepository
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.optimize.OptimizeController
 import app.gamenative.service.ActiveGameRegistry
@@ -116,6 +117,7 @@ import app.gamenative.ui.screen.xserver.XServerScreen
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.LocalSnackbarHostController
 import app.gamenative.ui.util.ErrorSoundOnDialog
+import app.gamenative.ui.screen.cerberus.CerberusNavigation
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.util.UiSoundCues
 import app.gamenative.ui.util.UiSoundLifecycle
@@ -484,9 +486,37 @@ fun PluviaMain(
         resolve()
     }
 
+    val openLibraryLauncher: (String) -> Unit = { libraryId ->
+        MainActivity.wasLaunchedViaExternalIntent = true
+        val playing = LibraryRepository.playingLibraryId()
+        if (PluviaApp.xEnvironment != null && playing == libraryId) {
+            viewModel.setLoadingDialogVisible(false)
+            if (navController.currentDestination?.route != PluviaScreen.XServer.route) {
+                navController.navigate(PluviaScreen.XServer.route)
+            }
+        } else if (PluviaApp.xEnvironment != null) {
+            viewModel.setLoadingDialogVisible(false)
+            SnackbarManager.show(context.getString(R.string.cerberus_launcher_other_session))
+        } else {
+            CerberusNavigation.requestLibraryLaunch(libraryId)
+            val homeRoute = PluviaScreen.Home.route + "?offline={offline}"
+            if (navController.currentDestination?.route != homeRoute) {
+                navController.navigate(PluviaScreen.Home.route + "?offline=false") {
+                    popUpTo(navController.graph.startDestinationId) { saveState = false }
+                }
+            }
+        }
+    }
+
     // process pending launch request from cold start (event bus has no replay)
     LaunchedEffect(Unit) {
         MainActivity.consumePendingLaunchRequest()?.let { launchRequest ->
+            val libraryId = launchRequest.libraryId
+            if (!libraryId.isNullOrBlank()) {
+                Timber.i("[PluviaMain]: Processing pending library launch for $libraryId")
+                openLibraryLauncher(libraryId)
+                return@let
+            }
             Timber.i("[PluviaMain]: Processing pending launch request for app ${launchRequest.appId}")
             // defer if service isn't ready yet — will be processed on ServiceReady/OnLogonEnded
             // consume+requeue is safe: both calls are non-suspending, so no other coroutine
@@ -529,6 +559,12 @@ fun PluviaMain(
     // shared handler for deferred intent launches (Steam login, GOG/Epic/Amazon service startup)
     val processPendingLaunch: (String) -> Unit = { reason ->
         MainActivity.consumePendingLaunchRequest()?.let { launchRequest ->
+            val libraryId = launchRequest.libraryId
+            if (!libraryId.isNullOrBlank()) {
+                Timber.tag("IntentLaunch").i("Processing deferred library launch for $libraryId ($reason)")
+                openLibraryLauncher(libraryId)
+                return@let
+            }
             Timber.tag("IntentLaunch")
                 .i("Processing pending launch for ${launchRequest.appId} ($reason)")
             resolveIntentLaunch(launchRequest.appId, reason == PENDING_AFTER_SIGN_IN) { finalAppId ->
@@ -557,6 +593,12 @@ fun PluviaMain(
                 }
 
                 is MainViewModel.MainUiEvent.ExternalGameLaunch -> {
+                    val libraryId = event.libraryId
+                    if (!libraryId.isNullOrBlank()) {
+                        Timber.i("[PluviaMain]: Received library launch for $libraryId")
+                        openLibraryLauncher(libraryId)
+                        return@collect
+                    }
                     Timber.i("[PluviaMain]: Received ExternalGameLaunch UI event for app ${event.appId}")
 
                     // defer if service isn't ready yet

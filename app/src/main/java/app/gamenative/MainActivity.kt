@@ -381,7 +381,13 @@ class MainActivity : ComponentActivity() {
                         IntentLaunchManager.applyTemporaryConfigOverride(this, launchRequest.appId, config)
                     }
                     lifecycleScope.launch {
-                        PluviaApp.events.emit(AndroidEvent.ExternalGameLaunch(launchRequest.appId, launchRequest.execArgs))
+                        PluviaApp.events.emit(
+                        AndroidEvent.ExternalGameLaunch(
+                            launchRequest.appId,
+                            launchRequest.execArgs,
+                            launchRequest.libraryId,
+                        ),
+                    )
                     }
                 } else {
                     // cold start — store as pending, PluviaMain consumes when UI is ready

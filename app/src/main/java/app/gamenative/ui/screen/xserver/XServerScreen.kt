@@ -31,11 +31,14 @@ import app.gamenative.audio.GameNativeAudio
 import app.gamenative.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -241,9 +244,7 @@ import com.winlator.xenvironment.components.VirGLRendererComponent
 import com.winlator.xenvironment.components.VortekRendererComponent
 import com.winlator.xenvironment.components.WineRequestComponent
 import com.winlator.xenvironment.components.XServerComponent
-import com.winlator.xserver.Cursor
 import com.winlator.xserver.Keyboard
-import com.winlator.xserver.Pointer
 import com.winlator.xserver.Property
 import com.winlator.xserver.ScreenInfo
 import com.winlator.xserver.ShmFramePacer
@@ -2275,44 +2276,6 @@ fun XServerScreen(
                 frameLayout.addView(imeReceiver)
                 ui.imeInputReceiver = imeReceiver
 
-                // Best-effort auto IME after left click:
-                // 1) Tall/narrow (I-beam / xterm) cursor — classic Win32/X11 text fields
-                // 2) Else any visible X cursor while mouse input is enabled — covers Unity
-                //    (Raft etc.) which keep an arrow cursor over text boxes
-                // Quick Menu / gesture / SHOW_KEYBOARD remain the reliable fallback.
-                val autoKeyboardGate = longArrayOf(0L)
-                getxServer().pointer.addOnPointerMotionListener(object : Pointer.OnPointerMotionListener {
-                    override fun onPointerButtonRelease(button: Pointer.Button) {
-                        if (button != Pointer.Button.BUTTON_LEFT) return
-                        val xServerRef = getxServer()
-                        frameLayout.postDelayed({
-                            if (ui.showQuickMenu || ui.isEditMode || ui.showElementEditor ||
-                                ui.keepPausedForEditor || ui.imeTypingSession
-                            ) {
-                                return@postDelayed
-                            }
-                            val cursor = xServerRef.inputDeviceManager.pointWindow
-                                ?.attributes
-                                ?.cursor
-                            val textCursor = looksLikeTextInputCursor(cursor)
-                            val menuCursor = cursor != null && cursor.isVisible &&
-                                !container.isDisableMouseInput
-                            if (!textCursor && !menuCursor) return@postDelayed
-                            val now = SystemClock.elapsedRealtime()
-                            if (now - autoKeyboardGate[0] < 1500L) return@postDelayed
-                            autoKeyboardGate[0] = now
-                            Timber.d(
-                                "Auto-showing soft keyboard after click (textCursor=%s menuCursor=%s)",
-                                textCursor,
-                                menuCursor,
-                            )
-                            ui.imeTypingSession = true
-                            PluviaApp.touchpadView?.releasePointerCapture()
-                            ui.imeInputReceiver?.showKeyboard()
-                        }, 180)
-                    }
-                })
-
                 // Clear the typing session when the user dismisses the IME (swipe / system back).
                 AppUtils.observeSoftKeyboardVisibility(frameLayout) { visible ->
                     if (!visible && ui.imeTypingSession) {
@@ -3391,6 +3354,12 @@ fun XServerScreen(
         if (manualResumeMode && PluviaApp.isOverlayPaused && !ui.showQuickMenu && !ui.keepPausedForEditor) {
             ManualResumeOverlay(onResume = ::resumeFromManualButton, immersive = immersiveHooks != null)
         }
+
+        if (!ui.isEditMode) {
+            FloatingGameKeyboardButton(
+                onOpenKeyboard = { showSoftKeyboard(view, "floating_keyboard_button") },
+            )
+        }
     }
 
     // Element Editor Dialog
@@ -4203,15 +4172,45 @@ private fun describeControllerSources(device: InputDevice): String {
 }
 
 /**
- * Heuristic for Wine/X11 text-entry cursors (I-beam / xterm): tall and narrow.
- * Many games use a fixed 32×32 RGBA cursor for everything — those won't match.
+ * Round, see-through control pinned to the top-end of the game surface.
+ * A left click inside the game cannot tell a text field from the world, so the
+ * soft keyboard opens only from this button (or from the Quick Menu / gestures).
  */
-private fun looksLikeTextInputCursor(cursor: Cursor?): Boolean {
-    if (cursor == null || !cursor.isVisible) return false
-    val w = cursor.cursorImage.width.toInt()
-    val h = cursor.cursorImage.height.toInt()
-    if (w <= 0 || h <= 0) return false
-    return h >= w * 2 && w <= 24
+@Composable
+private fun BoxScope.FloatingGameKeyboardButton(onOpenKeyboard: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .windowInsetsPadding(
+                androidx.compose.foundation.layout.WindowInsets.statusBars.union(
+                    androidx.compose.foundation.layout.WindowInsets.displayCutout,
+                ),
+            )
+            .padding(top = 8.dp, end = 12.dp)
+            .size(48.dp)
+            .focusProperties { canFocus = false }
+            .clip(shape)
+            .border(
+                width = 1.dp,
+                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.45f),
+                shape = shape,
+            )
+            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = androidx.compose.material3.ripple(bounded = true),
+                onClick = onOpenKeyboard,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Keyboard,
+            contentDescription = stringResource(R.string.keyboard),
+            tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(26.dp),
+        )
+    }
 }
 
 /**

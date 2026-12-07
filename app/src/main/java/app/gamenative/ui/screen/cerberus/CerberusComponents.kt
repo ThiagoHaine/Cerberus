@@ -68,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -86,7 +88,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
+import app.gamenative.library.LibraryGame
+import app.gamenative.library.LibraryLaunchers
 import com.skydoves.landscapist.ImageOptions
+import kotlinx.coroutines.launch
 import com.skydoves.landscapist.coil.CoilImage
 
 enum class CerberusDestination { Home, Explore, Library, Downloads }
@@ -500,8 +505,17 @@ fun CerberusInstallStateRow(
     onMarkInstalled: () -> Unit,
     onMarkAwaiting: () -> Unit,
     modifier: Modifier = Modifier,
+    launcher: LibraryGame? = null,
 ) {
     var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var pinnedEnabled by remember(launcher?.id) { mutableStateOf<Boolean?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(expanded, launcher?.id) {
+        val game = launcher
+        if (!expanded || game == null) return@LaunchedEffect
+        pinnedEnabled = LibraryLaunchers.isEnabled(context, game.id)
+    }
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -542,6 +556,35 @@ fun CerberusInstallStateRow(
                             onMarkAwaiting()
                         },
                     )
+                    val game = launcher
+                    val enabledPin = pinnedEnabled
+                    if (game != null && enabledPin != null) {
+                        HorizontalDivider()
+                        if (enabledPin) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.cerberus_launcher_remove)) },
+                                onClick = {
+                                    expanded = false
+                                    scope.launch { LibraryLaunchers.remove(context, game.id) }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.cerberus_launcher_recreate)) },
+                                onClick = {
+                                    expanded = false
+                                    scope.launch { LibraryLaunchers.create(context, game) }
+                                },
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.cerberus_launcher_create)) },
+                                onClick = {
+                                    expanded = false
+                                    scope.launch { LibraryLaunchers.create(context, game) }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

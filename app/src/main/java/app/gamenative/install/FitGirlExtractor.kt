@@ -19,9 +19,27 @@ import timber.log.Timber
  * After extract, the game container returns to the app's default arm64 Proton.
  */
 object FitGirlExtractor {
-    /** Non-hidden sibling folder inside the pack; leading-dot dirs confuse some Wine/codec paths. */
+    /**
+     * Folder name for the extract. The guest writes it on `Z:` (imagefs), not inside the
+     * pack: drive `A:` is the pack itself, so a target under `A:` makes arc-unpack treat
+     * `inner.fgpack` (a file the script builds, then extracts) as a missing volume and stop.
+     * A leading dot in the name confuses some Wine/codec paths.
+     */
     const val STAGING = "cerberus-fg-staging"
+    /** Wine path. `Z:` is the imagefs root, so this is outside drive `A:`. */
+    const val STAGING_GUEST = "Z:\\home\\xuser\\$STAGING"
     private const val LEGACY_STAGING = ".cerberus-fg-staging"
+
+    /** Host folder matching [STAGING_GUEST]: `{app}/files/imagefs/home/xuser`. */
+    fun stagingDir(pack: File): File {
+        val appRoot = pack.parentFile?.parentFile ?: return File(pack, STAGING)
+        return File(appRoot, "files/imagefs/home/xuser/$STAGING")
+    }
+
+    fun hasStaging(pack: File): Boolean =
+        stagingDir(pack).isDirectory ||
+            File(pack, STAGING).isDirectory ||
+            File(pack, LEGACY_STAGING).isDirectory
     const val MESSAGE = "Extract FitGirl volumes without the installer"
     /** Catalog / `bionic_wine_entries` x86_64 Proton used for the unpack guest. */
     const val INSTALL_WINE_VERSION = "proton-9.0-x86_64"
@@ -59,9 +77,9 @@ object FitGirlExtractor {
         }
         val tool = FitGirlExtractorTool.placeInFolder(context, pack)
             ?: return failed(pack, "arc-unpack.exe is unavailable")
-        val staging = File(pack, STAGING)
+        val staging = stagingDir(pack)
         staging.mkdirs()
-        val bat = FitGirlExtractorTool.writeLauncherBat(pack, staging.name)
+        val bat = FitGirlExtractorTool.writeLauncherBat(pack, STAGING_GUEST)
         // Args live inside the bat (absolute %CD% paths + log). Empty launchArgs avoid the
         // "exe steals empty argv" Wine path that broke the first Skul spike.
         GameInstaller.choose(
@@ -94,11 +112,13 @@ object FitGirlExtractor {
 
     /**
      * Kept for tests / older markers. Live sessions launch [FitGirlExtractorTool.BAT_NAME]
-     * with empty args; the bat embeds `install --no-elevate` (and `--no-script` when
-     * the pack has no `*.fgpack`). arc-unpack's own output is kept in the log.
+     * with empty args; the bat embeds `install --no-elevate` so the repack script,
+     * including post-install, still runs. arc-unpack's own output is kept in the log.
      */
-    fun guestArgs(staging: File, pack: File = staging.parentFile ?: staging): String =
-        FitGirlExtractorTool.installCommand(staging.name, FitGirlExtractorTool.hasFgpack(pack))
+    fun guestArgs(
+        @Suppress("UNUSED_PARAMETER") staging: File,
+        @Suppress("UNUSED_PARAMETER") pack: File = staging.parentFile ?: staging,
+    ): String = FitGirlExtractorTool.installCommand(STAGING_GUEST)
 
     /**
      * Pin the container to Proton x86_64 + Box64 for `arc-unpack.exe`.
@@ -181,7 +201,8 @@ object FitGirlExtractor {
      * is "game .exe on disk", not "bins gone".
      */
     fun finalizeIfNeeded(folder: File): InstallInspection {
-        val staging = File(folder, STAGING)
+        val outside = stagingDir(folder)
+        val staging = if (outside.isDirectory) outside else File(folder, STAGING)
         var promoted = false
         if (staging.isDirectory) {
             val stagedExecutables = GameInstaller.scanExecutables(staging)
@@ -251,6 +272,7 @@ object FitGirlExtractor {
 
     private fun cleanupInstallArtifacts(folder: File, staging: File) {
         if (staging.isDirectory) staging.deleteRecursively()
+        stagingDir(folder).deleteRecursively()
         File(folder, LEGACY_STAGING).deleteRecursively()
         File(folder, FitGirlExtractorTool.EXE_NAME).delete()
         File(folder, FitGirlExtractorTool.BAT_NAME).delete()
@@ -266,10 +288,10 @@ object FitGirlExtractor {
     }
 
     fun beginInteractive(folder: File): InstallInspection {
-        val staging = File(folder, STAGING).apply { mkdirs() }
+        stagingDir(folder).mkdirs()
         val exe = File(folder, FitGirlExtractorTool.EXE_NAME)
         val bat = if (exe.isFile) {
-            FitGirlExtractorTool.writeLauncherBat(folder, staging.name)
+            FitGirlExtractorTool.writeLauncherBat(folder, STAGING_GUEST)
         } else {
             File(folder, FitGirlExtractorTool.BAT_NAME)
         }

@@ -257,7 +257,7 @@ object GameInstaller {
         val finalized = when {
             FitGirlExtractor.isFitGirl(folder) ||
                 File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
-                File(folder, FitGirlExtractor.STAGING).isDirectory ->
+                FitGirlExtractor.hasStaging(folder) ->
                 FitGirlExtractor.finalizeIfNeeded(folder)
             FreeArcExtractor.isSession(folder) || FreeArcRepackDetector.matches(folder) ->
                 FreeArcExtractor.finalizeIfNeeded(folder)

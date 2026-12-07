@@ -15,6 +15,7 @@ import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
 import app.gamenative.enums.Marker
 import app.gamenative.events.AndroidEvent
+import app.gamenative.install.FitGirlExtractor
 import app.gamenative.service.DownloadService
 import com.winlator.container.Container
 import com.winlator.container.ContainerManager
@@ -660,7 +661,9 @@ object CustomGameScanner {
         val folders = LinkedHashSet<String>()
         folders.addAll(PrefManager.customGameManualFolders)
         for (root in scanRootPaths) {
-            File(root).listFiles { f -> f.isDirectory }?.forEach { folders.add(it.absolutePath) }
+            File(root).listFiles { f ->
+                f.isDirectory && f.name != FitGirlExtractor.STAGING
+            }?.forEach { folders.add(it.absolutePath) }
         }
         return folders
     }

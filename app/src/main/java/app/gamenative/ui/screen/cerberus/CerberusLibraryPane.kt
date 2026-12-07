@@ -441,6 +441,7 @@ private fun LibraryGameGridCard(
                     canOverride = !game.folder.isNullOrBlank(),
                     onMarkInstalled = onMarkInstalled,
                     onMarkAwaiting = onMarkAwaiting,
+                    launcher = game,
                 )
             }
         },

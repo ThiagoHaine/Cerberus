@@ -19,11 +19,13 @@ object IntentLaunchManager {
 
     private const val EXTRA_APP_ID = "app_id"
 
+    internal const val EXTRA_LIBRARY_ID = "library_id"
+    internal const val ACTION_LAUNCH_GAME = "app.cerberus.LAUNCH_GAME"
+
     private const val EXTRA_GAME_SOURCE = "game_source"
     private const val EXTRA_CONTAINER_CONFIG = "container_config"
     private const val EXTRA_EXEC_ARGS = "exec_args"
     private const val EXTRA_EXE = "exe"
-    private const val ACTION_LAUNCH_GAME = "app.cerberus.LAUNCH_GAME"
     private const val ACTION_VIEW = "android.intent.action.VIEW"
     private const val URI_SCHEME = "cerberus"
     private const val URI_HOST = "run"
@@ -33,6 +35,7 @@ object IntentLaunchManager {
         val appId: String,
         val containerConfig: ContainerData? = null,
         val execArgs: String? = null,
+        val libraryId: String? = null,
     )
 
     fun parseLaunchIntent(intent: Intent, context: Context): LaunchRequest? {
@@ -60,6 +63,11 @@ object IntentLaunchManager {
             execArgs = data.getQueryParameter("exec_args")
             containerConfig = null
         } else {
+            val libraryId = intent.getStringExtra(EXTRA_LIBRARY_ID)?.takeIf { it.isNotBlank() }
+            if (libraryId != null) {
+                Timber.d("[IntentLaunchManager]: Launching library game $libraryId")
+                return LaunchRequest(appId = "", libraryId = libraryId)
+            }
             exe = intent.getStringExtra(EXTRA_EXE)
             Timber.d("[IntentLaunchManager]: Extracted exe: $exe from intent extras")
             execArgs = intent.getStringExtra(EXTRA_EXEC_ARGS)?.replace("\\\"", "\"")

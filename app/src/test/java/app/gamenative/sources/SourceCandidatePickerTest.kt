@@ -30,6 +30,16 @@ class SourceCandidatePickerTest {
     }
 
     @Test
+    fun newestFirstPutsTheLatestDateOnTopAndMissingDatesLast() {
+        val older = candidate(id = 1, sourceId = 1, date = "2024-01-01")
+        val newer = candidate(id = 2, sourceId = 1, date = "02/11/2026")
+        val mid = candidate(id = 3, sourceId = 1, date = "2025-06-15")
+        val blank = candidate(id = 4, sourceId = 1, date = null)
+        val ordered = SourceCandidatePicker.newestFirst(listOf(older, blank, mid, newer))
+        assertEquals(listOf(newer.id, mid.id, older.id, blank.id), ordered.map { it.id })
+    }
+
+    @Test
     fun skipsItemsWithoutATorrentUri() {
         val http = candidate(id = 1, sourceId = 1, date = "2026-01-01", uri = "https://example.test/game.zip")
         val torrent = candidate(id = 2, sourceId = 1, date = "2020-01-01", uri = "https://example.test/files/game.torrent")

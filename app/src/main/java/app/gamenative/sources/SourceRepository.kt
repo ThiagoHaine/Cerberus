@@ -171,16 +171,18 @@ class SourceRepository internal constructor(
         val token1 = tokens.getOrElse(1) { "" }
         val token2 = tokens.getOrElse(2) { "" }
         val names = dao.sources().associate { it.id to it.name }
-        return dao.forGame(identity, token0, token1, token2)
-            .map { it.toModel(sourceName = names[it.sourceId].orEmpty()) }
-            .filter { candidate ->
-                candidate.catalogueIdentity == identity ||
-                    (
-                        token0.length >= 3 &&
-                            // Same fold rules on source title and Steam name (don't≡dont≡don t).
-                            CatalogueText.matchesGameTitle(candidate.title, title)
-                    )
-            }
+        return SourceCandidatePicker.newestFirst(
+            dao.forGame(identity, token0, token1, token2)
+                .map { it.toModel(sourceName = names[it.sourceId].orEmpty()) }
+                .filter { candidate ->
+                    candidate.catalogueIdentity == identity ||
+                        (
+                            token0.length >= 3 &&
+                                // Same fold rules on source title and Steam name (don't≡dont≡don t).
+                                CatalogueText.matchesGameTitle(candidate.title, title)
+                        )
+                },
+        )
     }
 
     suspend fun replace(

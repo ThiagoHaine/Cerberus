@@ -50,6 +50,32 @@ class SteamAppInfoTest {
     }
 
     @Test
+    fun clientIconPrefersTheSquareClientHashAndIgnoresAnythingElse() {
+        val body = """
+            {"status":"success","data":{"504230":{"common":{
+              "clienticon":"fbcf1fbb408b277b7fa0e601a3b87d82b6b2a531",
+              "icon":"04cb7aa0b497a3962e6b1655b7fd81a2cc95d18b"
+            }}}}
+        """.trimIndent()
+        val icon = SteamAppInfoParser.clientIcon(body, 504230)
+        assertEquals("fbcf1fbb408b277b7fa0e601a3b87d82b6b2a531", icon?.hash)
+        assertEquals("ico", icon?.extension)
+        assertEquals(
+            "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/504230/fbcf1fbb408b277b7fa0e601a3b87d82b6b2a531.ico",
+            icon?.url,
+        )
+        val community = """
+            {"status":"success","data":{"10":{"common":{"icon":"04cb7aa0b497a3962e6b1655b7fd81a2cc95d18b"}}}}
+        """.trimIndent()
+        assertEquals("jpg", SteamAppInfoParser.clientIcon(community, 10)?.extension)
+        val broken = """
+            {"status":"success","data":{"10":{"common":{"clienticon":"not-a-hash","icon":"../secret"}}}}
+        """.trimIndent()
+        assertNull(SteamAppInfoParser.clientIcon(broken, 10))
+        assertNull(SteamAppInfoParser.clientIcon("""{"status":"error"}""", 10))
+    }
+
+    @Test
     fun failedPayloadDoesNotInventALaunch() {
         assertNull(SteamAppInfoParser.parse("""{"status":"error"}""", 1))
         assertNull(SteamAppInfoParser.parse("not-json", 1))

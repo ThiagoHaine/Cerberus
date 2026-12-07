@@ -147,6 +147,28 @@ class SourceTest {
     }
 
     @Test
+    fun optionsForListsTheNewestUploadFirst() = runBlocking {
+        val repository = repository()
+        val document = """
+            {"downloads":[
+              {"title":"Old Build","fileSize":"1 GB","uploadDate":"2024-01-01","steamAppId":570,
+               "uris":["magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},
+              {"title":"No Date","fileSize":"1 GB","steamAppId":570,
+               "uris":["magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]},
+              {"title":"Newest Build","fileSize":"2 GB","uploadDate":"2026-11-02","steamAppId":570,
+               "uris":["magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"]},
+              {"title":"Mid Build","fileSize":"1 GB","uploadDate":"2025-06-15","steamAppId":570,
+               "uris":["magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd"]}
+            ]}
+        """.trimIndent()
+        repository.add("Releases", document = document)
+        assertEquals(
+            listOf("Newest Build", "Mid Build", "Old Build", "No Date"),
+            repository.optionsFor("steam:570", "Open Game").map { it.title },
+        )
+    }
+
+    @Test
     fun uniqueTitleLinksToCatalogueAndADisabledSourceHidesItsOptions() = runBlocking {
         val repository = repository()
         val document = """

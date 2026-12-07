@@ -25,6 +25,10 @@ internal object SourceCandidatePicker {
             .maxWithOrNull(order)
     }
 
+    /** Lista da ficha: data mais recente no topo. Sem data válida fica no fim. */
+    fun newestFirst(candidates: List<SourceCandidate>): List<SourceCandidate> =
+        candidates.sortedWith(order.reversed())
+
     fun downloadUri(candidate: SourceCandidate): String? =
         candidate.uris.firstOrNull { DownloadProtocol.isBitTorrent(it.trim()) }
 

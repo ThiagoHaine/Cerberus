@@ -45,7 +45,7 @@ class LibraryRepository internal constructor(
             lastHeartbeatAt = null,
             coverUrl = coverUrl,
         )
-        dao.upsert(game.toEntity())
+        save(dao.get(game.id)?.toModel(), game)
         return game
     }
 
@@ -74,9 +74,11 @@ class LibraryRepository internal constructor(
             coverUrl = coverUrl ?: existing?.coverUrl,
             runtimeProfile = existing?.runtimeProfile ?: "",
         )
-        dao.upsert(game.toEntity())
+        save(existing, game)
         return game
     }
+
+    suspend fun find(id: String): LibraryGame? = dao.get(id)?.toModel()
 
     suspend fun all(): List<LibraryGame> = dao.all().map { it.toModel() }
 
@@ -89,7 +91,7 @@ class LibraryRepository internal constructor(
                     app.gamenative.install.ExtractCompletion.AWAITING -> null
                 FitGirlExtractor.isFitGirl(folder) ||
                     File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
-                    File(folder, FitGirlExtractor.STAGING).isDirectory ->
+                    FitGirlExtractor.hasStaging(folder) ->
                     FitGirlExtractor.finalizeIfNeeded(folder)
                 app.gamenative.install.FreeArcExtractor.isSession(folder) ||
                     app.gamenative.install.FreeArcRepackDetector.matches(folder) ->
@@ -102,14 +104,15 @@ class LibraryRepository internal constructor(
             val current = row.toModel()
             if (current.installState == InstallState.READY.name && inspection.state == InstallState.FAILED) return@forEach
             if (inspection.state.name == current.installState && inspection.executable == current.executable) return@forEach
-            dao.upsert(
+            save(
+                current,
                 current.copy(
                     folder = inspection.folder,
                     installState = inspection.state.name,
                     executable = inspection.executable,
                     workingDirectory = inspection.workingDirectory,
                     launchArgs = inspection.launchArgs,
-                ).toEntity(),
+                ),
             )
         }
     }
@@ -123,7 +126,7 @@ class LibraryRepository internal constructor(
             launchArgs = inspection.launchArgs,
             installState = inspection.state.name,
         )
-        dao.upsert(game.toEntity())
+        save(current, game)
         return game
     }
 
@@ -141,21 +144,23 @@ class LibraryRepository internal constructor(
                             (
                                 FitGirlExtractor.isFitGirl(File(row.folder!!)) ||
                                     File(row.folder, FitGirlExtractorTool.EXE_NAME).isFile ||
-                                    File(row.folder, FitGirlExtractor.STAGING).isDirectory
+                                    FitGirlExtractor.hasStaging(File(row.folder))
                                 )
                         )
                 )
         }.forEach { row ->
             val folder = File(row.folder!!)
             val inspection = DownloadInstallBridge.reconcile(folder)
-            dao.upsert(
-                row.toModel().copy(
+            val current = row.toModel()
+            save(
+                current,
+                current.copy(
                     installState = inspection.state.name,
                     executable = inspection.executable,
                     workingDirectory = inspection.workingDirectory,
                     launchArgs = inspection.launchArgs,
                     folder = inspection.folder,
-                ).toEntity(),
+                ),
             )
         }
     }
@@ -198,7 +203,7 @@ class LibraryRepository internal constructor(
             launchArgs = inspection.launchArgs,
             installState = inspection.state.name,
         )
-        dao.upsert(updated.toEntity())
+        save(current, updated)
         return updated
     }
 
@@ -257,7 +262,7 @@ class LibraryRepository internal constructor(
         } else if (
             FitGirlExtractor.isFitGirl(folder) ||
             File(folder, FitGirlExtractorTool.EXE_NAME).isFile ||
-            File(folder, FitGirlExtractor.STAGING).isDirectory
+            FitGirlExtractor.hasStaging(folder)
         ) {
             FitGirlExtractor.finalizeIfNeeded(folder)
         } else {
@@ -362,6 +367,7 @@ class LibraryRepository internal constructor(
         val current = dao.get(id)?.toModel() ?: return
         current.folder?.let { uninstall(File(it), deleteFiles) }
         dao.delete(id)
+        runCatching { onRemoved?.invoke(id) }
     }
 
     /**
@@ -373,6 +379,7 @@ class LibraryRepository internal constructor(
         val catalogue = current.catalogueIdentity ?: current.id.takeIf { it.startsWith("steam:") }
         if (catalogue == null) {
             dao.delete(id)
+            runCatching { onRemoved?.invoke(id) }
             return
         }
         dao.upsert(
@@ -387,6 +394,7 @@ class LibraryRepository internal constructor(
                 lastHeartbeatAt = null,
             ).toEntity(),
         )
+        runCatching { onRemoved?.invoke(id) }
     }
 
     private fun closeSession(game: LibraryGame, now: Long): LibraryGame {
@@ -403,6 +411,21 @@ class LibraryRepository internal constructor(
 
     private suspend fun require(id: String) = dao.get(id)?.toModel() ?: error("Missing library game $id")
 
+    private suspend fun save(previous: LibraryGame?, next: LibraryGame) {
+        dao.upsert(next.toEntity())
+        if (!GameLauncherPolicy.shouldAutoPin(
+                previousState = previous?.installState,
+                newState = next.installState,
+                hasExecutable = !next.executable.isNullOrBlank(),
+                suppressed = false,
+                pinEnabled = false,
+            )
+        ) {
+            return
+        }
+        runCatching { onEnteredReady?.invoke(next) }
+    }
+
     companion object {
         const val MAX_SESSION_SECONDS = 6L * 60L * 60L
         private const val STALE_HEARTBEAT_MS = 120_000L
@@ -411,6 +434,14 @@ class LibraryRepository internal constructor(
 
         @Volatile
         private var watchedId: String? = null
+
+        @Volatile
+        var onEnteredReady: (suspend (LibraryGame) -> Unit)? = null
+
+        @Volatile
+        var onRemoved: (suspend (String) -> Unit)? = null
+
+        fun playingLibraryId(): String? = watchedId
 
         fun watch(context: Context, id: String) {
             heartbeat?.cancel()

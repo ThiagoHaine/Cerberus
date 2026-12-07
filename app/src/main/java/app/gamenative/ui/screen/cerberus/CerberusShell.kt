@@ -53,8 +53,10 @@ import app.gamenative.R
 import app.gamenative.events.AndroidEvent
 import app.gamenative.install.DownloadInstallBridge
 import app.gamenative.install.GameInstaller
+import app.gamenative.library.GameLauncherPolicy
 import app.gamenative.library.LibraryAction
 import app.gamenative.library.LibraryGame
+import app.gamenative.library.LibraryLaunchers
 import app.gamenative.library.LibraryRepository
 import app.gamenative.library.libraryAction
 import app.gamenative.torrent.TorrentEngine
@@ -95,12 +97,43 @@ fun CerberusShell(
 ) {
     val context = LocalContext.current
     val repository = remember { LibraryRepository.create(context) }
+    val appContext = context.applicationContext
+    remember(appContext) {
+        LibraryRepository.onEnteredReady = { game -> LibraryLaunchers.onBecameReady(appContext, game) }
+        LibraryRepository.onRemoved = { id -> LibraryLaunchers.disableQuietly(appContext, id) }
+        true
+    }
     val games by repository.observe().collectAsStateWithLifecycle(emptyList())
     var sectionName by rememberSaveable { mutableStateOf(CerberusSection.Home.name) }
     val section = CerberusSection.valueOf(sectionName)
     var showRuntime by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    val pendingLibraryLaunch by CerberusNavigation.pendingLibraryLaunch.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingLibraryLaunch) {
+        val id = pendingLibraryLaunch ?: return@LaunchedEffect
+        val game = withContext(Dispatchers.IO) { repository.find(id) }
+        when (
+            GameLauncherPolicy.launchStep(
+                gameFound = game != null,
+                hasFolder = !game?.folder.isNullOrBlank(),
+                hasExecutable = !game?.executable.isNullOrBlank(),
+                sessionRunning = PluviaApp.xEnvironment != null,
+                playingLibraryId = LibraryRepository.playingLibraryId(),
+                requestedId = id,
+            )
+        ) {
+            GameLauncherPolicy.LaunchStep.NotReady ->
+                notice = context.getString(R.string.cerberus_not_ready)
+            GameLauncherPolicy.LaunchStep.Blocked ->
+                notice = context.getString(R.string.cerberus_launcher_other_session)
+            GameLauncherPolicy.LaunchStep.Resume -> Unit
+            GameLauncherPolicy.LaunchStep.Play -> if (game != null) {
+                launchGame(context, repository, game, onClickPlay) { notice = it }
+            }
+        }
+        CerberusNavigation.consumeLibraryLaunch()
+    }
     var sessionFailure by remember { mutableStateOf<String?>(null) }
     var sheetIdentity by remember { mutableStateOf<String?>(null) }
     var configureGameId by remember { mutableStateOf<String?>(null) }
@@ -298,6 +331,7 @@ fun CerberusShell(
     }
 
     CerberusTheme {
+        CerberusAppUpdate(gameRunning = showRuntime || PluviaApp.xEnvironment != null)
         if (showRuntime) {
             Column(
                 modifier = Modifier
