@@ -3990,6 +3990,17 @@
     <string name="cerberus_reset_profile">Reset runtime profile</string>
     <string name="cerberus_install_failed">The installation did not finish. You can try again.</string>
     <string name="cerberus_unpack_stopped">The unpacker stopped before it finished. You can try again.</string>
+    <string name="cerberus_install_preparing">Preparing installation</string>
+    <string name="cerberus_install_analyzing">Checking volumes</string>
+    <string name="cerberus_install_extracting">Extracting files</string>
+    <string name="cerberus_install_done">Installation finished</string>
+    <string name="cerberus_install_elapsed">Elapsed %1$s</string>
+    <string name="cerberus_install_volume">Volume %1$s</string>
+    <string name="cerberus_install_logs">Installation logs</string>
+    <string name="cerberus_install_cancel">Cancel installation</string>
+    <string name="cerberus_install_copy">Copy logs</string>
+    <string name="cerberus_install_share">Share report</string>
+    <string name="cerberus_install_share_title">Installation report</string>
     <string name="cerberus_download_rates">%1$d B/s down · %2$d B/s up · %3$d peers</string>
     <string name="cerberus_settings_body">Manage download sources, runtime settings, display, and licenses.</string>
     <string name="cerberus_settings_group_content">Content &amp; Library</string>

@@ -71,6 +71,23 @@ class ExtractionRuntimeTest {
     }
 
     @Test
+    fun progressComesFromTheLogAndIgnoresABareNumber() {
+        val empty = ExtractionProgress.parse("")
+        assertEquals(ExtractionProgress.Stage.PREPARING, empty.stage)
+        assertNull(empty.percent)
+        val running = ExtractionProgress.parse("arc-unpack install fg-02.bin\n[##] 40%\n")
+        assertEquals(ExtractionProgress.Stage.EXTRACTING, running.stage)
+        assertEquals(40, running.percent)
+        assertEquals("fg-02.bin", running.volume)
+        val done = ExtractionProgress.parse("exit=0\n")
+        assertEquals(ExtractionProgress.Stage.DONE, done.stage)
+        val failed = ExtractionProgress.parse("error: disk full\nexit=1\n")
+        assertEquals(ExtractionProgress.Stage.FAILED, failed.stage)
+        assertNull(ExtractionProgress.parse("build 150%\n").percent)
+        assertTrue(ExtractionProgress.parse("evshim: noise\n").lines.isEmpty())
+    }
+
+    @Test
     fun headlessConhostSuppressionStaysOffForLegacyAndTheMarker() {
         val pack = File("build/extract-conhost").apply { deleteRecursively(); mkdirs() }
         assertTrue(ExtractionRuntime.suppressHeadlessConhost(pack))

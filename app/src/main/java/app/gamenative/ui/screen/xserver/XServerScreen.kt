@@ -3371,6 +3371,21 @@ fun XServerScreen(
                 onOpenKeyboard = { showSoftKeyboard(view, "floating_keyboard_button") },
             )
         }
+        app.gamenative.ui.screen.cerberus.ExtractionInstallOverlay(
+            container = container,
+            appId = appId,
+            onCancel = {
+                exit(
+                    ui.xServerView?.getxServer()?.winHandler,
+                    ui.frameRating,
+                    container,
+                    appId,
+                    onExit,
+                    navigateBack,
+                    "extract_cancel",
+                )
+            },
+        )
     }
 
     // Element Editor Dialog
@@ -5745,8 +5760,6 @@ private suspend fun setupWineSystemFiles(
         WineUtils.createExtractionDosdevices(context, container, prefix)
         envVars.put("WINEPREFIX", prefix.absolutePath)
     } else {
-        java.io.File(context.filesDir, "cerberus-skip-conhost").delete()
-        java.io.File(context.filesDir, "cerberus-first-conhost").delete()
         val desktopTheme = if (gameSession) WineThemeManager.GAME_SESSION_THEME else WineThemeManager.DEFAULT_DESKTOP_THEME
         WineThemeManager.apply(context, WineThemeManager.ThemeInfo(desktopTheme), screenInfo, !gameSession)
         WineStartMenuCreator.create(context, container)

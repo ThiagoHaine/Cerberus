@@ -72,9 +72,11 @@ object ExtractionRuntime {
             runCatching { com.winlator.core.WineUtils.changeServicesStatus(systemReg, true) }
         }
         File(context.filesDir, "cerberus-first-conhost").delete()
+        File(context.filesDir, "cerberus-skip-conhost").delete()
         val pack = app.gamenative.utils.ContainerUtils.getADrivePath(container.drives)?.let { File(it) }
-        val enable = File(context.filesDir, "cerberus-skip-conhost")
-        if (suppressHeadlessConhost(pack)) enable.writeText("1") else enable.delete()
+        val marker = File(prefix, ".cerberus-skip-conhost")
+        File(prefix, ".cerberus-first-conhost").delete()
+        if (suppressHeadlessConhost(pack)) marker.writeText("1") else marker.delete()
         return prefix
     }
 

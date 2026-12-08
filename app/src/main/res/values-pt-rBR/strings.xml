@@ -3748,6 +3748,17 @@
     <string name="cerberus_reset_profile">Restaurar perfil de runtime</string>
     <string name="cerberus_install_failed">A instalação não terminou. Você pode tentar novamente.</string>
     <string name="cerberus_unpack_stopped">A extração parou antes de terminar. Você pode tentar novamente.</string>
+    <string name="cerberus_install_preparing">Preparando instalação</string>
+    <string name="cerberus_install_analyzing">Identificando volumes</string>
+    <string name="cerberus_install_extracting">Extraindo arquivos</string>
+    <string name="cerberus_install_done">Instalação concluída</string>
+    <string name="cerberus_install_elapsed">Tempo decorrido %1$s</string>
+    <string name="cerberus_install_volume">Volume %1$s</string>
+    <string name="cerberus_install_logs">Logs de instalação</string>
+    <string name="cerberus_install_cancel">Cancelar instalação</string>
+    <string name="cerberus_install_copy">Copiar logs</string>
+    <string name="cerberus_install_share">Compartilhar relatório</string>
+    <string name="cerberus_install_share_title">Relatório de instalação</string>
     <string name="cerberus_download_rates">%1$d B/s descida · %2$d B/s subida · %3$d peers</string>
     <string name="cerberus_settings_body">Gerencie fontes de download, runtime Windows, exibição e licenças.</string>
     <string name="cerberus_settings_group_content">Conteúdo e Biblioteca</string>
