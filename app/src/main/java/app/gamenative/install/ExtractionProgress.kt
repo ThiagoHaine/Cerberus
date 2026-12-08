@@ -25,10 +25,19 @@ object ExtractionProgress {
         val volume: String?,
         val lines: List<String>,
         val exitCode: Int?,
+        val eta: String? = null,
     )
 
     private val percentPattern = Regex("""(?<![\d.])(\d{1,3})%""")
     private val volumePattern = Regex("""(fg[-_][A-Za-z0-9._-]*\.bin)""", RegexOption.IGNORE_CASE)
+    private val etaPattern = Regex("""ETA\s+(\S+)""")
+    private val repackSuffix = Regex("""\s*\[[^\]]*(?:FitGirl|Repack)[^\]]*\]\s*$""", RegexOption.IGNORE_CASE)
+
+    /** Folder names end with the repack tag. The install screen shows the game name. */
+    fun displayName(raw: String): String {
+        val stripped = raw.replace(repackSuffix, "").trim()
+        return stripped.ifBlank { raw.trim() }
+    }
 
     fun read(folder: File): Snapshot = parse(readTail(File(folder, FitGirlExtractorTool.LOG_NAME)))
 
@@ -42,8 +51,10 @@ object ExtractionProgress {
             .toList()
         var percent: Int? = null
         var volume: String? = null
+        var eta: String? = null
         for (line in lines) {
             volumePattern.find(line)?.groupValues?.get(1)?.let { volume = it }
+            etaPattern.find(line)?.groupValues?.get(1)?.let { eta = it }
             val values = percentPattern.findAll(line)
                 .mapNotNull { it.groupValues[1].toIntOrNull() }
                 .filter { it in 0..100 }
@@ -54,7 +65,7 @@ object ExtractionProgress {
         val stage = when {
             exit == 0 -> Stage.DONE
             exit != null -> Stage.FAILED
-            percent != null -> Stage.EXTRACTING
+            percent != null || volume != null -> Stage.EXTRACTING
             lines.any { line ->
                 line.contains("arc-unpack", ignoreCase = true) ||
                     line.contains(" list ", ignoreCase = true)
@@ -62,7 +73,7 @@ object ExtractionProgress {
             else -> Stage.PREPARING
         }
         val tail = if (lines.size > MAX_LINES) lines.takeLast(MAX_LINES) else lines
-        return Snapshot(stage, percent, volume, tail, exit)
+        return Snapshot(stage, percent, volume, tail, exit, eta)
     }
 
     private fun readTail(log: File): String {

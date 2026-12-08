@@ -3366,7 +3366,11 @@ fun XServerScreen(
             ManualResumeOverlay(onResume = ::resumeFromManualButton, immersive = immersiveHooks != null)
         }
 
-        if (!ui.isEditMode) {
+        val extractionUi = app.gamenative.install.ExtractionRuntime.isExtractionSession(
+            ContainerUtils.getADrivePath(container.drives)?.let { File(it) },
+            container.executablePath,
+        )
+        if (!ui.isEditMode && !extractionUi) {
             FloatingGameKeyboardButton(
                 onOpenKeyboard = { showSoftKeyboard(view, "floating_keyboard_button") },
             )
@@ -4798,6 +4802,18 @@ private fun setupXEnvironment(
                     xServer.screenInfo.height.toInt(),
                 )
             }
+            val headlessFitGirl = budgeted &&
+                guestExe.equals(app.gamenative.install.FitGirlExtractorTool.BAT_NAME, ignoreCase = true) &&
+                pack != null &&
+                app.gamenative.install.ExtractionRuntime.headlessRequested(pack)
+            if (headlessFitGirl && pack != null) {
+                val plan = app.gamenative.install.ExtractionRuntime.planFor(pack)
+                app.gamenative.install.FitGirlExtractor.stagingDir(pack).mkdirs()
+                File(pack, app.gamenative.install.FitGirlExtractorTool.LOG_NAME).delete()
+                gameExecutable = app.gamenative.install.FitGirlExtractorTool.headlessWineCommand(plan)
+                (guestProgramLauncherComponent as? BionicProgramLauncherComponent)
+                    ?.setGuestOutputLog(File(pack, app.gamenative.install.FitGirlExtractorTool.LOG_NAME))
+            }
             if (pack != null) app.gamenative.install.ExtractionProcessMonitor.start(pack)
         }
         // Keep container WINEDEBUG if set; otherwise leave PrefManager/default.
@@ -4920,6 +4936,8 @@ private fun setupXEnvironment(
     // environment.addComponent(SteamClientComponent(UnixSocketConfig.createSocket(SteamService.getAppDirPath(appId), "/steam_pipe")))
     // environment.addComponent(SteamClientComponent(UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.STEAM_PIPE_PATH)))
 
+    // Extraction does not play audio. Pulse stays available for the next game session.
+    if (!extractionSession) {
     // Microphone support is published through PulseAudio (module-pipe-source), which Wine/Proton's
     // winepulse.drv enumerates as a normal recording device. Opt-in per container.
     val micEnabled = container.getMicEnabled() &&
@@ -4961,6 +4979,7 @@ private fun setupXEnvironment(
     if (micEnabled) {
         environment.addComponent(MicrophoneComponent(PulseAudioComponent.getMicFifoFile(context)))
     }
+    }
 
     if (xServerState.value.graphicsDriver == "virgl") {
         environment.addComponent(
@@ -4996,6 +5015,13 @@ private fun setupXEnvironment(
             val pack = File(path)
             if (app.gamenative.install.ExtractionRuntime.isLauncher(container.executablePath)) {
                 app.gamenative.install.ExtractionRuntime.recordGuestStatus(pack, status)
+                val launcher = container.executablePath.replace('\\', '/').substringAfterLast('/')
+                if (status == 0 &&
+                    launcher.equals(app.gamenative.install.FitGirlExtractorTool.BAT_NAME, ignoreCase = true) &&
+                    app.gamenative.install.ExtractionRuntime.headlessRequested(pack)
+                ) {
+                    app.gamenative.install.ExtractCompletion.markSuccess(pack)
+                }
             }
         }
         PluviaApp.events.emit(AndroidEvent.GuestProgramTerminated)
@@ -5045,6 +5071,7 @@ private fun setupXEnvironment(
     if (preInstallCommands.isNotEmpty()) {
         chainPreInstallSteps(preInstallCommands)
     } else {
+        guestProgramLauncherComponent.setGuestExecutable(gameExecutable)
         guestProgramLauncherComponent.setTerminationCallback(gameTerminationCallback)
     }
 

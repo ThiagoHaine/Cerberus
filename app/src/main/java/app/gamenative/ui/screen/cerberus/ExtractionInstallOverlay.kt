@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,17 +33,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import app.gamenative.PluviaApp
 import app.gamenative.R
+import app.gamenative.events.AndroidEvent
 import app.gamenative.install.ExtractionProgress
 import app.gamenative.install.ExtractionRuntime
 import app.gamenative.utils.ContainerUtils
+import android.database.sqlite.SQLiteDatabase
 import com.winlator.container.Container
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
- * Native install surface drawn over the Wine session. The unpack log is the
- * console watcher file; this view does not start a terminal process.
+ * Native install surface for an extraction session. It reads the stdout log
+ * written by the launcher and does not start a terminal process.
  */
 @Composable
 fun ExtractionInstallOverlay(
@@ -51,13 +58,19 @@ fun ExtractionInstallOverlay(
 ) {
     val pack = ContainerUtils.getADrivePath(container.drives)?.let { File(it) }
     if (!ExtractionRuntime.isExtractionSession(pack, container.executablePath) || pack == null) return
-    val title = ContainerUtils.resolveGameName(appId).ifBlank { pack.name }
+    val title = ExtractionProgress.displayName(
+        ContainerUtils.resolveGameName(appId).ifBlank { pack.name },
+    )
+    val context = LocalContext.current
+    var coverUrl by remember { mutableStateOf<String?>(null) }
     var snapshot by remember { mutableStateOf(ExtractionProgress.parse("")) }
     var volumePercent by remember { mutableStateOf<Pair<String?, Int>?>(null) }
     val started = remember { SystemClock.elapsedRealtime() }
     var elapsedSec by remember { mutableStateOf(0L) }
     var logsOpen by remember { mutableStateOf(false) }
     LaunchedEffect(pack) {
+        PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+        coverUrl = withContext(Dispatchers.IO) { steamCoverFor(context, pack) }
         while (true) {
             val next = ExtractionProgress.read(pack)
             snapshot = next
@@ -84,7 +97,6 @@ fun ExtractionInstallOverlay(
         },
     )
     val shown = volumePercent?.second
-    val context = LocalContext.current
     CerberusTheme {
         Column(
             modifier = Modifier
@@ -94,16 +106,37 @@ fun ExtractionInstallOverlay(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = CerberusTokens.textPrimary,
-            )
-            Text(
-                text = stageText,
-                style = MaterialTheme.typography.titleMedium,
-                color = CerberusTokens.textSecondary,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(CerberusTokens.spaceMd),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CerberusCoverPoster(
+                    title = title,
+                    primaryUrl = coverUrl,
+                    modifier = Modifier.width(96.dp).height(144.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(CerberusTokens.spaceSm)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = CerberusTokens.textPrimary,
+                    )
+                    Text(
+                        text = stageText,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CerberusTokens.textSecondary,
+                    )
+                }
+            }
+            snapshot.lines.lastOrNull()?.let { latest ->
+                Text(
+                    text = latest,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CerberusTokens.textPrimary,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 2,
+                )
+            }
             snapshot.volume?.let { volume ->
                 Text(
                     text = stringResource(R.string.cerberus_install_volume, volume),
@@ -135,6 +168,13 @@ fun ExtractionInstallOverlay(
                 style = MaterialTheme.typography.bodyMedium,
                 color = CerberusTokens.textMuted,
             )
+            snapshot.eta?.let { eta ->
+                Text(
+                    text = stringResource(R.string.cerberus_install_eta, eta),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CerberusTokens.textPrimary,
+                )
+            }
             TextButton(onClick = { logsOpen = !logsOpen }) {
                 Text(
                     text = stringResource(R.string.cerberus_install_logs),
@@ -195,6 +235,34 @@ fun ExtractionInstallOverlay(
             }
         }
     }
+}
+
+private fun steamCoverFor(context: Context, pack: File): String? {
+    val database = context.getDatabasePath("cerberus-library.db")
+    if (!database.isFile) return null
+    val target = runCatching { pack.canonicalPath }.getOrDefault(pack.absolutePath)
+    return runCatching {
+        SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery(
+                "SELECT folder, catalogueIdentity, coverUrl FROM library_game",
+                null,
+            ).use { cursor ->
+                val folderIndex = cursor.getColumnIndex("folder")
+                val identityIndex = cursor.getColumnIndex("catalogueIdentity")
+                val coverIndex = cursor.getColumnIndex("coverUrl")
+                while (cursor.moveToNext()) {
+                    val folder = cursor.getString(folderIndex) ?: continue
+                    val stored = File(folder)
+                    val same = runCatching { stored.canonicalPath }.getOrDefault(stored.absolutePath) == target
+                    if (!same && stored.name != pack.name) continue
+                    val identity = cursor.getString(identityIndex)
+                    val cover = cursor.getString(coverIndex)
+                    return steamPortraitCoverUrl(identity, cover)
+                }
+                null
+            }
+        }
+    }.getOrNull()
 }
 
 private fun formatElapsed(seconds: Long): String {

@@ -100,6 +100,30 @@ class ExtractionRuntimeTest {
     }
 
     @Test
+    fun headlessLaunchIsTheDefaultAndAMarkerRestoresTheDesktop() {
+        val pack = File("build/extract-headless").apply { deleteRecursively(); mkdirs() }
+        assertTrue(ExtractionRuntime.headlessRequested(pack))
+        File(pack, ExtractionRuntime.KEEP_DESKTOP_MARKER).writeText("1")
+        assertFalse(ExtractionRuntime.headlessRequested(pack))
+        File(pack, ExtractionRuntime.KEEP_DESKTOP_MARKER).delete()
+        File(pack, ExtractionRuntime.LEGACY_MARKER).writeText("1")
+        assertFalse(ExtractionRuntime.headlessRequested(pack))
+        val command = FitGirlExtractorTool.headlessWineCommand(
+            ExtractionRuntime.Plan(jobs = 1, heavyJobs = 1, workers = 1),
+        )
+        assertTrue(command.startsWith("wine A:\\arc-unpack.exe install "))
+        assertTrue(command.contains("--jobs 1"))
+        assertFalse(command.contains("explorer"))
+        assertFalse(command.contains("cmd"))
+        val volumeOnly = ExtractionProgress.parse("fg-01.bin\n")
+        assertEquals(ExtractionProgress.Stage.EXTRACTING, volumeOnly.stage)
+        assertNull(volumeOnly.percent)
+        val timed = ExtractionProgress.parse("fg-01.bin [##] 10%  20 MiB/s  ETA 12:40\n")
+        assertEquals("12:40", timed.eta)
+        assertEquals("Cuphead", ExtractionProgress.displayName("Cuphead [FitGirl Repack]"))
+    }
+
+    @Test
     fun killedGuestStillRecordsExit137() {
         val pack = File("build/extract-status").apply { deleteRecursively(); mkdirs() }
         ExtractionRuntime.recordGuestStatus(pack, 137)

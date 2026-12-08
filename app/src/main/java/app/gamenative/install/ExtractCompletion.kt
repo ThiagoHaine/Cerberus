@@ -19,6 +19,12 @@ object ExtractCompletion {
 
     fun isMarked(folder: File): Boolean = File(folder, MARKER).isFile
 
+    /** Written by the headless launcher when arc-unpack returns 0. The bat still writes its own. */
+    fun markSuccess(folder: File) {
+        if (!folder.isDirectory) return
+        File(folder, MARKER).writeText("ok\n")
+    }
+
     fun wantsOfficialName(folder: File): Boolean =
         isMarked(folder) || readOverride(folder) == INSTALLED
 

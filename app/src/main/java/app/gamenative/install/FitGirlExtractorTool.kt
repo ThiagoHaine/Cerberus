@@ -246,6 +246,15 @@ object FitGirlExtractorTool {
         return bat
     }
 
+    /**
+     * Wine starts arc-unpack itself. The Android side owns the working directory,
+     * the log and the exit marker, so explorer, cmd and the console watcher stay out.
+     */
+    fun headlessWineCommand(plan: ExtractionRuntime.Plan): String {
+        val program = WindowsGuestCommand.desktopProgram(EXE_NAME)
+        return "wine $program ${budgetCommand(FitGirlExtractor.STAGING_GUEST, plan)}"
+    }
+
     fun budgetCommand(stagingName: String, plan: ExtractionRuntime.Plan): String {
         val dest = stagingName.replace(" ", "\\ ")
         return "install --no-elevate --memory-limit 4 --heavy-jobs ${plan.heavyJobs} --jobs ${plan.jobs} . $dest"

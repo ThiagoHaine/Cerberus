@@ -3753,6 +3753,7 @@
     <string name="cerberus_install_extracting">Extraindo arquivos</string>
     <string name="cerberus_install_done">Instalação concluída</string>
     <string name="cerberus_install_elapsed">Tempo decorrido %1$s</string>
+    <string name="cerberus_install_eta">Conclusão estimada %1$s</string>
     <string name="cerberus_install_volume">Volume %1$s</string>
     <string name="cerberus_install_logs">Logs de instalação</string>
     <string name="cerberus_install_cancel">Cancelar instalação</string>

@@ -29,6 +29,7 @@ object ExtractionRuntime {
     const val TRACE_NAME = "cerberus-proc-trace.txt"
     const val FREEARC_DONE = "cerberus-freearc.done"
     const val KEEP_CONHOST_MARKER = "cerberus-keep-conhost"
+    const val KEEP_DESKTOP_MARKER = "cerberus-keep-desktop"
     const val SKIP_HEADLESS_CONHOST = "CERBERUS_SKIP_HEADLESS_CONHOST"
 
     const val XTOOL_WORKERS = "ARC_UNPACK_XTOOL_WORKERS"
@@ -105,6 +106,15 @@ object ExtractionRuntime {
     fun suppressHeadlessConhost(folder: File?): Boolean {
         if (folder == null || legacyRequested(folder)) return false
         return !File(folder, KEEP_CONHOST_MARKER).isFile
+    }
+
+    /**
+     * FitGirl extraction launches arc-unpack directly. [KEEP_DESKTOP_MARKER] restores
+     * the explorer, cmd and console-log path. Game sessions never read this.
+     */
+    fun headlessRequested(folder: File?): Boolean {
+        if (folder == null || legacyRequested(folder)) return false
+        return !File(folder, KEEP_DESKTOP_MARKER).isFile
     }
 
     fun isLauncher(path: String?): Boolean {

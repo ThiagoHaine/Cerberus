@@ -17,7 +17,6 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <dlfcn.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,15 +59,14 @@ static int ends_with_ci(const char *text, const char *suffix) {
 }
 
 /*
- * Wine 9 starts one conhost.exe per console. Cuphead's codecs each get one.
- * The first conhost is the cmd console; later ones are only --server.
- * Exiting before wineserver init makes the parent's CreateProcess fail.
- * init_console ignores that and leaves existing std handles in place.
+ * Wine 9 starts one conhost.exe per console, and the desktop starts tabtip.exe.
+ * Extraction does not need either. Exiting before wineserver init makes the
+ * parent's CreateProcess fail. init_console ignores that and leaves the
+ * redirected stdout and stderr handles in place.
  *
  * Active only when this process inherited CERBERUS_SKIP_HEADLESS_CONHOST=1
  * or its WINEPREFIX contains .cerberus-skip-conhost. Game prefixes never
  * have that file, and a game session does not delete anything here.
- * The "first console" sentinel lives in that same prefix.
  */
 static int prefix_file(char *out, size_t cap, const char *prefix, const char *name) {
     size_t prefix_len = strlen(prefix);
@@ -79,27 +77,15 @@ static int prefix_file(char *out, size_t cap, const char *prefix, const char *na
     memcpy(out + prefix_len + 1, name, name_len + 1);
     return 1;
 }
-static int has_token(const char *buf, int n, const char *token) {
-    int i;
-    for (i = 0; i < n; ) {
-        const char *item = buf + i;
-        int len = (int)strlen(item);
-        if (strcmp(item, token) == 0) return 1;
-        i += len + 1;
-    }
-    return 0;
-}
-
 static void skip_headless_conhost(void) __attribute__((constructor));
 static void skip_headless_conhost(void) {
     const char *flag = getenv("CERBERUS_SKIP_HEADLESS_CONHOST");
     const char *prefix = getenv("WINEPREFIX");
     char enable[1024];
-    char sentinel[1024];
     char buf[16384];
     int fd, n, i;
     int conhost = 0;
-    int headless = 0;
+    int tabtip = 0;
     int enabled = flag && strcmp(flag, "1") == 0;
     if (!enabled && prefix && prefix_file(enable, sizeof(enable), prefix, ".cerberus-skip-conhost"))
         enabled = access(enable, F_OK) == 0;
@@ -114,19 +100,8 @@ static void skip_headless_conhost(void) {
         char *token = buf + i;
         int len = (int)strlen(token);
         if (ends_with_ci(token, "conhost.exe")) conhost = 1;
-        if (strcmp(token, "--headless") == 0) headless = 1;
+        if (ends_with_ci(token, "tabtip.exe")) tabtip = 1;
         i += len + 1;
     }
-    if (!conhost) return;
-    if (headless) _exit(0);
-    if (!has_token(buf, n, "--server")) return;
-    if (has_token(buf, n, "--unix") || has_token(buf, n, "--width") || has_token(buf, n, "--signal"))
-        return;
-    if (!prefix || !prefix_file(sentinel, sizeof(sentinel), prefix, ".cerberus-first-conhost")) return;
-    fd = open(sentinel, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
-    if (fd >= 0) {
-        close(fd);
-        return;
-    }
-    if (errno == EEXIST) _exit(0);
+    if (tabtip || conhost) _exit(0);
 }

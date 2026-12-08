@@ -82,6 +82,11 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     private final ContentProfile wineProfile;
     private Container container;
     private File workingDir;
+    private File guestOutputLog;
+
+    public void setGuestOutputLog(File guestOutputLog) {
+        this.guestOutputLog = guestOutputLog;
+    }
 
     public void setWineInfo(WineInfo wineInfo) {
         this.wineInfo = wineInfo;
@@ -532,6 +537,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             FileUtils.chmod(box64File, 0755);
         }
 
+        File outputLog = guestExecutable != null && guestExecutable.contains("arc-unpack.exe")
+                ? guestOutputLog : null;
         return ProcessHelper.exec(command, envVars.toStringArray(), workingDir != null ? workingDir : rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
@@ -540,7 +547,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
                 if (terminationCallback != null)
                     terminationCallback.call(status);
             }
-        });
+        }, outputLog);
     }
 
     // Gamescope payload paths: everything is payload-relative (build-host prefixes don't exist on device).

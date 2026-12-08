@@ -303,6 +303,10 @@ public abstract class ProcessHelper {
     }
 
     public static int exec(String command, String[] envp, File workingDir, Callback<Integer> terminationCallback) {
+        return exec(command, envp, workingDir, terminationCallback, null);
+    }
+
+    public static int exec(String command, String[] envp, File workingDir, Callback<Integer> terminationCallback, File outputLog) {
         int pid = -1;
         java.lang.Process process = null;
         try {
@@ -319,7 +323,11 @@ public abstract class ProcessHelper {
             pid = pidField.getInt(process);
             pidField.setAccessible(false);
 
-            if (!debugCallbacks.isEmpty()) {
+            if (outputLog != null) {
+                Object writeLock = new Object();
+                drainToFile(process.getInputStream(), outputLog, writeLock);
+                drainToFile(process.getErrorStream(), outputLog, writeLock);
+            } else if (!debugCallbacks.isEmpty()) {
                 createDebugThread(process.getInputStream());
                 createDebugThread(process.getErrorStream());
             }
@@ -414,6 +422,24 @@ public abstract class ProcessHelper {
         }
 
         return processes;
+    }
+
+    private static void drainToFile(InputStream inputStream, File outputLog, Object writeLock) {
+        Thread thread = new Thread(() -> {
+            byte[] buffer = new byte[8192];
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(outputLog, true)) {
+                int read;
+                while ((read = inputStream.read(buffer)) > 0) {
+                    synchronized (writeLock) {
+                        out.write(buffer, 0, read);
+                        out.flush();
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }, "cerberus-extract-log");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private static void createDebugThread(final InputStream inputStream) {
