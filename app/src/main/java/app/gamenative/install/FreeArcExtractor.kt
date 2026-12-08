@@ -111,11 +111,15 @@ object FreeArcExtractor {
             FreeArcCodecConfig.toml(FreeArcCodecConfig.winePath(codecs.absolutePath)),
             Charsets.US_ASCII,
         )
+        val done = ExtractionRuntime.completedFreeArcVolumes(work)
+        val pending = volumes.map { it.name }.filter { it !in done }
+        val names = if (done.isEmpty()) volumes.map { it.name } else pending
         val bat = FreeArcExtractorTool.writeLauncher(
             pack,
-            volumes.map { it.name },
+            names,
             FreeArcCodecConfig.winePath(work.absolutePath),
             FreeArcCodecConfig.winePath(output.absolutePath),
+            resume = done.isNotEmpty(),
         )
         GameInstaller.choose(pack, bat.name, launchArgs = "", source = "FREEARC", confirmed = false)
         writeState(pack, InstallState.AWAITING_SESSION.name, MESSAGE)
@@ -137,6 +141,7 @@ object FreeArcExtractor {
 
     fun beginInteractive(folder: File): InstallInspection {
         val pack = FreeArcRepackDetector.packRoot(folder) ?: folder
+        refreshPendingLauncher(pack)
         val bat = File(pack, FreeArcExtractorTool.BAT_NAME)
         if (bat.isFile) {
             GameInstaller.choose(pack, bat.name, launchArgs = "", source = "FREEARC", confirmed = false)
@@ -176,6 +181,13 @@ object FreeArcExtractor {
                 parsed.cancelled -> "The unpack was cancelled"
                 parsed.innoFailed -> "This Inno Setup installer is not supported"
                 else -> "Unpacking the volumes failed"
+            }
+            val work = sessionOf(pack)
+            val keep = work != null && ExtractionRuntime.completedFreeArcVolumes(work).isNotEmpty() &&
+                !parsed.cancelled && !parsed.innoFailed
+            if (keep) {
+                writeState(pack, InstallState.AWAITING_SESSION.name, message)
+                return awaiting(pack)
             }
             cleanup(pack)
             writeState(pack, InstallState.FAILED.name, message)
@@ -257,6 +269,22 @@ object FreeArcExtractor {
         }
         if (INSTALL_WINE_VERSION in candidates) return INSTALL_WINE_VERSION
         return candidates.sorted().lastOrNull() ?: INSTALL_WINE_VERSION
+    }
+
+    private fun refreshPendingLauncher(pack: File) {
+        val work = sessionOf(pack) ?: return
+        val done = ExtractionRuntime.completedFreeArcVolumes(work)
+        if (done.isEmpty()) return
+        val pending = FreeArcRepackDetector.volumes(pack).map { it.name }.filter { it !in done }
+        if (pending.isEmpty()) return
+        val output = File(work, OUTPUT)
+        FreeArcExtractorTool.writeLauncher(
+            pack,
+            pending,
+            FreeArcCodecConfig.winePath(work.absolutePath),
+            FreeArcCodecConfig.winePath(output.absolutePath),
+            resume = true,
+        )
     }
 
     private fun awaiting(pack: File): InstallInspection {

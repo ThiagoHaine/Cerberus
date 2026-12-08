@@ -148,6 +148,49 @@ public abstract class WineUtils {
         registryEditor.setHexValue("Control Panel\\Desktop\\WindowMetrics", "StatusFont", fontNormalData);
     }
 
+    /**
+     * Drive letters for an extraction prefix. Proton binaries stay in the shared
+     * imagefs; this prefix does not replace the game's `.wine`.
+     */
+    public static void createExtractionDosdevices(Context context, Container container, File winePrefix) throws IOException {
+        File dosdevices = new File(winePrefix, "dosdevices");
+        if (!dosdevices.isDirectory() && !dosdevices.mkdirs()) {
+            throw new IOException("Cannot create " + dosdevices.getAbsolutePath());
+        }
+        File[] existing = dosdevices.listFiles();
+        if (existing != null) {
+            for (File file : existing) {
+                if (file.getName().matches("[a-z]:")) file.delete();
+            }
+        }
+        File driveC = new File(winePrefix, "drive_c");
+        if (!driveC.isDirectory() && !driveC.mkdirs()) {
+            throw new IOException("Cannot create " + driveC.getAbsolutePath());
+        }
+        FileUtils.symlink("../drive_c", new File(dosdevices, "c:").getPath());
+        File imagefsRoot = ImageFs.find(context).getRootDir();
+        FileUtils.symlink(imagefsRoot.getAbsoluteFile().getCanonicalPath(), new File(dosdevices, "z:").getPath());
+        for (String[] drive : container.drivesIterator()) {
+            if (drive[1] == null || drive[1].isEmpty()) continue;
+            FileUtils.symlink(new File(drive[1]).getAbsolutePath(),
+                    new File(dosdevices, drive[0].toLowerCase(Locale.ENGLISH) + ":").getPath());
+        }
+        File systemReg = new File(winePrefix, "system.reg");
+        if (systemReg.isFile()) {
+            try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemReg)) {
+                for (String[] drive : container.drivesIterator()) {
+                    if (drive[1] == null || drive[1].isEmpty()) continue;
+                    registryEditor.setStringValue(
+                            "Software\\Wine\\Drives",
+                            drive[0].toLowerCase(Locale.ENGLISH) + ":",
+                            "hd");
+                }
+                registryEditor.setStringValue("Software\\Wine\\Drives", "c:", "hd");
+                registryEditor.setStringValue("Software\\Wine\\Drives", "z:", "hd");
+            }
+        }
+    }
+
     public static void applySystemTweaks(Context context, WineInfo wineInfo) {
         File rootDir = ImageFs.find(context).getRootDir();
         File systemRegFile = new File(rootDir, ImageFs.WINEPREFIX+"/system.reg");
@@ -438,8 +481,11 @@ public abstract class WineUtils {
     }
 
     public static void changeServicesStatus(Container container, boolean onlyEssential) {
+        changeServicesStatus(new File(container.getRootDir(), ".wine/system.reg"), onlyEssential);
+    }
+
+    public static void changeServicesStatus(File systemRegFile, boolean onlyEssential) {
         final String[] services = SERVICE_DEFAULTS;
-        File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
 
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
             registryEditor.setCreateKeyIfNotExist(false);

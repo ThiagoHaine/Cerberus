@@ -79,7 +79,7 @@ object FitGirlExtractor {
             ?: return failed(pack, "arc-unpack.exe is unavailable")
         val staging = stagingDir(pack)
         staging.mkdirs()
-        val bat = FitGirlExtractorTool.writeLauncherBat(pack, STAGING_GUEST)
+        val bat = FitGirlExtractorTool.writeSessionBat(pack, STAGING_GUEST)
         // Args live inside the bat (absolute %CD% paths + log). Empty launchArgs avoid the
         // "exe steals empty argv" Wine path that broke the first Skul spike.
         GameInstaller.choose(
@@ -254,8 +254,9 @@ object FitGirlExtractor {
             } else {
                 MESSAGE
             }
+            ExtractionRuntime.noteOutcome(folder)
             if (toolOnDisk != null && batOnDisk == null) {
-                FitGirlExtractorTool.writeLauncherBat(folder)
+                FitGirlExtractorTool.writeSessionBat(folder)
             }
             writeState(folder, InstallState.AWAITING_SESSION.name, message)
             return inspected.copy(
@@ -291,7 +292,8 @@ object FitGirlExtractor {
         stagingDir(folder).mkdirs()
         val exe = File(folder, FitGirlExtractorTool.EXE_NAME)
         val bat = if (exe.isFile) {
-            FitGirlExtractorTool.writeLauncherBat(folder, STAGING_GUEST)
+            ExtractionRuntime.noteOutcome(folder)
+            FitGirlExtractorTool.writeSessionBat(folder, STAGING_GUEST)
         } else {
             File(folder, FitGirlExtractorTool.BAT_NAME)
         }

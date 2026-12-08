@@ -502,6 +502,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             Log.e("BionicProgramLauncherComponent", e.getMessage());
             return -1;
         }
+        retargetExtractionOverlay(context, envVars);
 
         if (gamescopeMode) {
             applyGamescopeEnv(context, envVars, rootDir);
@@ -1049,6 +1050,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             Log.e("BionicProgramLauncherComponent", e.getMessage());
             return null;
         }
+        retargetExtractionOverlay(context, envVars);
         if (extraEnv != null) envVars.putAll(extraEnv);
         if (unsetEnv != null) for (String name : unsetEnv) envVars.remove(name);
         prependExecPassthrough(envVars);
@@ -1061,6 +1063,14 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
      * would become `box64 box64 wine-preloader` and crash. This preload lets that
      * re-exec reach the kernel unchanged. It has to stay first in LD_PRELOAD.
      */
+    private void retargetExtractionOverlay(Context context, EnvVars envVars) {
+        if (container == null || envVars == null) return;
+        String packPath = app.gamenative.utils.ContainerUtils.INSTANCE.getADrivePath(container.getDrives());
+        java.io.File pack = packPath == null ? null : new java.io.File(packPath);
+        if (!app.gamenative.install.ExtractionRuntime.INSTANCE.isExtractionSession(pack, container.getExecutablePath())) return;
+        app.gamenative.install.ExtractionRuntime.INSTANCE.retargetOverlay(context, container, envVars);
+    }
+
     private void prependExecPassthrough(EnvVars envVars) {
         String path = environment.getContext().getApplicationInfo().nativeLibraryDir + "/libcerberus_exec.so";
         if (!new File(path).exists()) return;

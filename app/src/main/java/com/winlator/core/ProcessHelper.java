@@ -641,4 +641,78 @@ public abstract class ProcessHelper {
         }
         return filteredPids;
     }
+
+    /** One readable process of this UID. cmdline NULs are spaces. */
+    public static final class ProcessSample {
+        public final int pid;
+        public final int ppid;
+        public final long rssKb;
+        public final String cmdline;
+
+        public ProcessSample(int pid, int ppid, long rssKb, String cmdline) {
+            this.pid = pid;
+            this.ppid = ppid;
+            this.rssKb = rssKb;
+            this.cmdline = cmdline == null ? "" : cmdline;
+        }
+    }
+
+    /**
+     * Processes this app can see under /proc. Android hides other UIDs, so the
+     * list is the app's own tree, not the device-wide phantom count.
+     */
+    public static ArrayList<ProcessSample> sampleOwnProcesses() {
+        ArrayList<ProcessSample> samples = new ArrayList<>();
+        File proc = new File("/proc");
+        String[] pids = proc.list(new FilenameFilter() {
+            public boolean accept(File dir, String name) {
+                return new File(dir, name).isDirectory() && name.matches("[0-9]+");
+            }
+        });
+        if (pids == null) return samples;
+        for (String pidText : pids) {
+            int pid;
+            try {
+                pid = Integer.parseInt(pidText);
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            String cmdline = readProcFile("/proc/" + pidText + "/cmdline").replace('\0', ' ').trim();
+            int ppid = 0;
+            long rss = 0;
+            String status = readProcFile("/proc/" + pidText + "/status");
+            for (String line : status.split("\n")) {
+                if (line.startsWith("PPid:")) {
+                    String value = line.substring("PPid:".length()).trim();
+                    try {
+                        ppid = Integer.parseInt(value);
+                    } catch (NumberFormatException ignored) {
+                    }
+                } else if (line.startsWith("VmRSS:")) {
+                    String[] parts = line.trim().split("\\s+");
+                    if (parts.length >= 2) {
+                        try {
+                            rss = Long.parseLong(parts[1]);
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                }
+            }
+            samples.add(new ProcessSample(pid, ppid, rss, cmdline));
+        }
+        return samples;
+    }
+
+    private static String readProcFile(String path) {
+        StringBuilder builder = new StringBuilder();
+        try (FileInputStream in = new FileInputStream(path)) {
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                builder.append(new String(buffer, 0, read));
+            }
+        } catch (IOException ignored) {
+        }
+        return builder.toString();
+    }
 }

@@ -59,13 +59,26 @@ object FreeArcExtractorTool {
         return null
     }
 
-    fun writeLauncher(folder: File, volumes: List<String>, workWine: String, outputWine: String): File {
+    fun writeLauncher(
+        folder: File,
+        volumes: List<String>,
+        workWine: String,
+        outputWine: String,
+        resume: Boolean = false,
+    ): File {
         val bat = File(folder, BAT_NAME)
-        bat.writeText(script(volumes, workWine, outputWine), Charsets.US_ASCII)
+        bat.writeText(script(volumes, workWine, outputWine, resume), Charsets.US_ASCII)
         return bat
     }
 
-    fun script(volumes: List<String>, workWine: String, outputWine: String): String {
+    fun script(
+        volumes: List<String>,
+        workWine: String,
+        outputWine: String,
+        resume: Boolean = false,
+    ): String {
+        val overwrite = if (resume) " --overwrite" else ""
+        val workers = ExtractionRuntime.workerLines(1)
         val extracts = volumes.mapIndexed { index, name ->
             """
             if exist "%WORK%\cancel" goto cancelled
@@ -75,9 +88,10 @@ object FreeArcExtractorTool {
             echo name=$name>> "%LOG%"
             echo Extracting volume ${index + 1} of ${volumes.size}
             "%WORK%\arc-unpack.exe" list "$name"
-            "%WORK%\arc-unpack.exe" extract --no-tune --jobs 1 --config "%WORK%\codecs.toml" --out "$outputWine" "$name"
+            "%WORK%\arc-unpack.exe" extract --no-tune --jobs 1$overwrite --heavy-jobs 1 --config "%WORK%\codecs.toml" --out "$outputWine" "$name"
             set ERR=%ERRORLEVEL%
             if not %ERR%==0 goto extract_fail
+            echo $name>> "%WORK%\${ExtractionRuntime.FREEARC_DONE}"
             """.trimIndent()
         }.joinToString("\r\n")
         val body = """
@@ -87,6 +101,7 @@ object FreeArcExtractorTool {
             set WORK=$workWine
             set LOG=%WORK%\$LOG_NAME
             echo phase=preparing> "%LOG%"
+            $workers
             del /q "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_STOP}" 2>nul
             if exist "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_NAME}" start /b "" "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_NAME}" "%LOG%" "%WORK%\${FitGirlExtractorTool.CONSOLE_LOG_STOP}"
             if exist "%WORK%\cancel" goto cancelled
@@ -115,7 +130,7 @@ object FreeArcExtractorTool {
             :extract_fail
             call :capture
             echo error=extract>> "%LOG%"
-            echo exit=1>> "%LOG%"
+            echo exit=%ERR%>> "%LOG%"
             exit /b 1
             :cancelled
             call :capture

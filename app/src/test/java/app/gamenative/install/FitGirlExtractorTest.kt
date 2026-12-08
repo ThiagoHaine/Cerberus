@@ -14,7 +14,7 @@ class FitGirlExtractorTest {
         val staging = File(pack, "cerberus-fg-staging")
         val args = FitGirlExtractor.guestArgs(staging, pack)
         assertEquals(
-            "install --no-elevate --memory-limit 4 --jobs 4 . ${FitGirlExtractor.STAGING_GUEST}",
+            "install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}",
             args,
         )
         assertFalse(args.contains("pause", ignoreCase = true))
@@ -28,7 +28,7 @@ class FitGirlExtractorTest {
         val staging = File(pack, FitGirlExtractor.STAGING)
         val args = FitGirlExtractor.guestArgs(staging, pack)
         assertEquals(
-            "install --no-elevate --memory-limit 4 --jobs 4 . ${FitGirlExtractor.STAGING_GUEST}",
+            "install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}",
             args,
         )
         assertFalse(args.contains("--no-script"))
@@ -40,13 +40,15 @@ class FitGirlExtractorTest {
         File(pack, "inner.fgpack").writeBytes(ByteArray(4))
         val bat = FitGirlExtractorTool.writeLauncherBat(pack)
         val text = bat.readText()
-        assertTrue(text.contains("install --no-elevate --memory-limit 4 --jobs 4 . ${FitGirlExtractor.STAGING_GUEST}"))
+        assertTrue(text.contains("install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}"))
         assertFalse(text.contains("mode con"))
         assertFalse(text.contains("--no-script"))
         assertFalse(text.contains("--components"))
-        assertTrue(text.contains(">${FitGirlExtractorTool.OUT_NAME} 2>&1 ${FitGirlExtractorTool.EXE_NAME} install --no-elevate --memory-limit 4 --jobs 4 . ${FitGirlExtractor.STAGING_GUEST}\r\n"))
+        assertFalse(text.contains("2>&1"))
+        assertFalse(text.contains(">${FitGirlExtractorTool.OUT_NAME}"))
+        assertTrue(text.contains("if exist ${FitGirlExtractorTool.CONSOLE_LOG_NAME} start /b ${FitGirlExtractorTool.CONSOLE_LOG_NAME} ${FitGirlExtractorTool.LOG_NAME} ${FitGirlExtractorTool.CONSOLE_LOG_STOP}"))
+        assertTrue(text.contains("${FitGirlExtractorTool.EXE_NAME} install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}\r\n"))
         assertFalse(text.contains("echo("))
-        assertTrue(text.contains("type ${FitGirlExtractorTool.OUT_NAME}"))
         assertFalse(text.contains("cerberus-arc-unpack-con.bat"))
         assertTrue(text.contains("echo exit=%ERR%"))
         assertTrue(text.contains("echo ok"))
@@ -61,13 +63,14 @@ class FitGirlExtractorTest {
         val bat = FitGirlExtractorTool.writeLauncherBat(pack)
         val text = bat.readText()
         assertTrue(
-            text.contains("install --no-elevate --memory-limit 4 --jobs 4 . ${FitGirlExtractor.STAGING_GUEST}"),
+            text.contains("install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}"),
         )
         assertFalse(text.contains("--no-script"))
         assertFalse(text.contains("cerberus-fg-held"))
         assertFalse(text.contains("CERBERUS_WROTE"))
-        assertTrue(text.contains("2>&1"))
-        assertTrue(text.contains("type ${FitGirlExtractorTool.OUT_NAME}"))
+        assertFalse(text.contains("2>&1"))
+        assertTrue(text.contains("if exist ${FitGirlExtractorTool.CONSOLE_LOG_NAME} start /b ${FitGirlExtractorTool.CONSOLE_LOG_NAME} ${FitGirlExtractorTool.LOG_NAME} ${FitGirlExtractorTool.CONSOLE_LOG_STOP}"))
+        assertTrue(text.contains("${FitGirlExtractorTool.EXE_NAME} install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}\r\n"))
     }
 
     @Test

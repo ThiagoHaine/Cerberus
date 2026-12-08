@@ -15,8 +15,11 @@
  * GPL-3.0-or-later, same terms as Cerberus.
  */
 #define _GNU_SOURCE
+#include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -42,4 +45,72 @@ static int next_exec(const char *path, char *const argv[], char *const envp[]) {
 int execve(const char *path, char *const argv[], char *const envp[]) {
     if (is_box(path)) return raw_exec(path, argv, envp);
     return next_exec(path, argv, envp);
+}
+
+static int ends_with_ci(const char *text, const char *suffix) {
+    size_t text_len = strlen(text);
+    size_t suffix_len = strlen(suffix);
+    size_t i;
+    if (text_len < suffix_len) return 0;
+    text += text_len - suffix_len;
+    for (i = 0; i < suffix_len; i++) {
+        if (tolower((unsigned char)text[i]) != tolower((unsigned char)suffix[i])) return 0;
+    }
+    return 1;
+}
+
+/*
+ * Wine 9 starts one conhost.exe per console. Cuphead's codecs each get one,
+ * and those processes stay up for the whole decode. The first conhost is the
+ * cmd console cerberus-console-log reads; later ones are only --server.
+ * Exiting before wineserver init makes the parent's CreateProcess fail.
+ * init_console ignores that and leaves existing std handles in place.
+ * Games do not set CERBERUS_SKIP_HEADLESS_CONHOST. The sentinel is removed
+ * at the start of each extraction session.
+ */
+static int has_token(const char *buf, int n, const char *token) {
+    int i;
+    for (i = 0; i < n; ) {
+        const char *item = buf + i;
+        int len = (int)strlen(item);
+        if (strcmp(item, token) == 0) return 1;
+        i += len + 1;
+    }
+    return 0;
+}
+
+static void skip_headless_conhost(void) __attribute__((constructor));
+static void skip_headless_conhost(void) {
+    static const char sentinel[] = "/data/data/app.cerberus/files/cerberus-first-conhost";
+    static const char enable[] = "/data/data/app.cerberus/files/cerberus-skip-conhost";
+    const char *flag = getenv("CERBERUS_SKIP_HEADLESS_CONHOST");
+    char buf[16384];
+    int fd, n, i;
+    int conhost = 0;
+    int headless = 0;
+    if ((!flag || strcmp(flag, "1") != 0) && access(enable, F_OK) != 0) return;
+    fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    n = (int)read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0) return;
+    buf[n] = '\0';
+    for (i = 0; i < n; ) {
+        char *token = buf + i;
+        int len = (int)strlen(token);
+        if (ends_with_ci(token, "conhost.exe")) conhost = 1;
+        if (strcmp(token, "--headless") == 0) headless = 1;
+        i += len + 1;
+    }
+    if (!conhost) return;
+    if (headless) _exit(0);
+    if (!has_token(buf, n, "--server")) return;
+    if (has_token(buf, n, "--unix") || has_token(buf, n, "--width") || has_token(buf, n, "--signal"))
+        return;
+    fd = open(sentinel, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        close(fd);
+        return;
+    }
+    if (errno == EEXIST) _exit(0);
 }

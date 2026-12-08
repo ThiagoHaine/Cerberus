@@ -78,6 +78,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -214,6 +218,7 @@ import com.winlator.inputcontrols.ExternalController
 import com.winlator.inputcontrols.InputControlsManager
 import com.winlator.inputcontrols.TouchMouse
 import com.winlator.widget.FrameRating
+import com.winlator.inputcontrols.Binding
 import com.winlator.widget.InputControlsView
 import com.winlator.widget.TouchpadView
 import com.winlator.renderer.ASurfaceRenderer
@@ -2539,7 +2544,11 @@ fun XServerScreen(
                                     gameSession = !bootToContainer,
                                 )
                             }
-                            if (isGamescopeSession) {
+                            val extractionLaunch = app.gamenative.install.ExtractionRuntime.isExtractionSession(
+                                ContainerUtils.getADrivePath(container.drives)?.let { File(it) },
+                                container.executablePath,
+                            )
+                            if (isGamescopeSession && !extractionLaunch) {
                                 runBlocking {
                                     var lastPercent = -1
                                     GamescopePayload.ensure(context) { progress ->
@@ -2551,10 +2560,12 @@ fun XServerScreen(
                                     }
                                 }
                             }
-                            if (xServerState.value.audioDriver == Container.AUDIO_DRIVER_GNAUDIO) {
-                                GameNativeAudio.install(context, container, xServerState.value.wineInfo)
-                            } else {
-                                GameNativeAudio.uninstall(context)
+                            if (!extractionLaunch) {
+                                if (xServerState.value.audioDriver == Container.AUDIO_DRIVER_GNAUDIO) {
+                                    GameNativeAudio.install(context, container, xServerState.value.wineInfo)
+                                } else {
+                                    GameNativeAudio.uninstall(context)
+                                }
                             }
                             extractArm64ecInputDLLs(context, container) // REQUIRED: Uses updated xinput1_3 main.c from x86_64 build, prevents crashes with 3+ players, avoids need for input shim dlls.
                             extractx86_64InputDlls(context, container)
@@ -4172,15 +4183,41 @@ private fun describeControllerSources(device: InputDevice): String {
 }
 
 /**
- * Round, see-through control pinned to the top-end of the game surface.
+ * Round, see-through control on the game surface.
  * A left click inside the game cannot tell a text field from the world, so the
  * soft keyboard opens only from this button (or from the Quick Menu / gestures).
+ * With the virtual gamepad on screen it sits halfway between R3 and B, clear of RT.
+ * With the virtual gamepad off it stays at the top-end.
  */
 @Composable
 private fun BoxScope.FloatingGameKeyboardButton(onOpenKeyboard: () -> Unit) {
     val shape = androidx.compose.foundation.shape.CircleShape
+    var parentInWindow by remember { mutableStateOf(Offset.Zero) }
+    var anchor by remember { mutableStateOf<Offset?>(null) }
     Box(
         modifier = Modifier
+            .align(Alignment.TopStart)
+            .size(0.dp)
+            .onGloballyPositioned { parentInWindow = it.positionInWindow() },
+    )
+    SideEffect {
+        anchor = keyboardButtonAnchor(parentInWindow)
+    }
+    DisposableEffect(parentInWindow) {
+        val view = PluviaApp.inputControlsView
+        if (view == null) {
+            onDispose { }
+        } else {
+            val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                anchor = keyboardButtonAnchor(parentInWindow)
+            }
+            view.addOnLayoutChangeListener(listener)
+            onDispose { view.removeOnLayoutChangeListener(listener) }
+        }
+    }
+    val placed = anchor
+    val placement = if (placed == null) {
+        Modifier
             .align(Alignment.TopEnd)
             .windowInsetsPadding(
                 androidx.compose.foundation.layout.WindowInsets.statusBars.union(
@@ -4188,6 +4225,17 @@ private fun BoxScope.FloatingGameKeyboardButton(onOpenKeyboard: () -> Unit) {
                 ),
             )
             .padding(top = 8.dp, end = 12.dp)
+    } else {
+        Modifier.offset {
+            val sizePx = 48.dp.roundToPx()
+            IntOffset(
+                (placed.x - sizePx / 2f).roundToInt(),
+                (placed.y - sizePx / 2f).roundToInt(),
+            )
+        }
+    }
+    Box(
+        modifier = placement
             .size(48.dp)
             .focusProperties { canFocus = false }
             .clip(shape)
@@ -4211,6 +4259,36 @@ private fun BoxScope.FloatingGameKeyboardButton(onOpenKeyboard: () -> Unit) {
             modifier = Modifier.size(26.dp),
         )
     }
+}
+
+/**
+ * Center of the gap between the on-screen R3 and B buttons, in the overlay's
+ * coordinate space. Null when the virtual gamepad is hidden or those buttons
+ * are not in the active profile.
+ */
+private fun keyboardButtonAnchor(parentInWindow: Offset): Offset? {
+    val view = PluviaApp.inputControlsView ?: return null
+    if (!view.isShowTouchscreenControls || view.width <= 0) return null
+    val profile = view.profile ?: return null
+    if (!profile.isVirtualGamepad || !profile.isElementsLoaded) return null
+    var r3: com.winlator.inputcontrols.ControlElement? = null
+    var faceB: com.winlator.inputcontrols.ControlElement? = null
+    for (element in profile.elements) {
+        val slots = element.bindingCount
+        for (index in 0 until slots) {
+            val binding = element.getBindingAt(index)
+            if (binding == Binding.GAMEPAD_BUTTON_R3 && r3 == null) r3 = element
+            if (binding == Binding.GAMEPAD_BUTTON_B && faceB == null) faceB = element
+        }
+    }
+    val rightStickClick = r3 ?: return null
+    val buttonB = faceB ?: return null
+    val location = IntArray(2)
+    view.getLocationInWindow(location)
+    return Offset(
+        location[0] + (rightStickClick.x + buttonB.x) / 2f - parentInWindow.x,
+        location[1] + (rightStickClick.y + buttonB.y) / 2f - parentInWindow.y,
+    )
 }
 
 /**
@@ -4513,6 +4591,20 @@ private fun setupXEnvironment(
     envVars.put("MESA_DEBUG", "silent")
     envVars.put("MESA_NO_ERROR", "1")
     envVars.put("WINEPREFIX", imageFs.wineprefix)
+    val extractionFolder = ContainerUtils.getADrivePath(container.drives)?.let { File(it) }
+    val extractionSession = app.gamenative.install.ExtractionRuntime.isExtractionSession(
+        extractionFolder,
+        container.executablePath,
+    )
+    if (extractionSession) {
+        val prefix = app.gamenative.install.ExtractionRuntime.winePrefix(context)
+        prefix.mkdirs()
+        envVars.put("WINEPREFIX", prefix.absolutePath)
+        val workers = app.gamenative.install.ExtractionRuntime.planFor(extractionFolder!!).workers
+        for ((key, value) in app.gamenative.install.ExtractionRuntime.workerEnv(workers)) {
+            envVars.put(key, value)
+        }
+    }
     if (container.isSdlControllerAPI){
         if (container.inputType == PreferredInputApi.XINPUT.ordinal || container.inputType == PreferredInputApi.AUTO.ordinal){
             envVars.put("SDL_XINPUT_ENABLED", "1")
@@ -4672,12 +4764,26 @@ private fun setupXEnvironment(
         if (guestExe.equals(app.gamenative.install.FitGirlExtractorTool.BAT_NAME, ignoreCase = true) ||
             app.gamenative.install.FreeArcExtractorTool.isLauncherName(guestExe)
         ) {
-            // Proton cmd has no `mode`. The console opens at HKCU\Console\WindowSize.
-            app.gamenative.install.FitGirlExtractorTool.applyConsoleSize(
-                File(container.rootDir, ".wine/user.reg"),
-                xServer.screenInfo.width.toInt(),
-                xServer.screenInfo.height.toInt(),
-            )
+            val pack = ContainerUtils.getADrivePath(container.drives)?.let { File(it) }
+            val budgeted = app.gamenative.install.ExtractionRuntime.isExtractionSession(pack, guestExe)
+            if (budgeted) {
+                (guestProgramLauncherComponent as? BionicProgramLauncherComponent)?.setGamescopeModeOverride(false)
+                val prefix = app.gamenative.install.ExtractionRuntime.winePrefix(context)
+                envVars.put("WINEPREFIX", prefix.absolutePath)
+                app.gamenative.install.FitGirlExtractorTool.applyConsoleSize(
+                    File(prefix, "user.reg"),
+                    xServer.screenInfo.width.toInt(),
+                    xServer.screenInfo.height.toInt(),
+                )
+            } else {
+                // Proton cmd has no `mode`. The console opens at HKCU\Console\WindowSize.
+                app.gamenative.install.FitGirlExtractorTool.applyConsoleSize(
+                    File(container.rootDir, ".wine/user.reg"),
+                    xServer.screenInfo.width.toInt(),
+                    xServer.screenInfo.height.toInt(),
+                )
+            }
+            if (pack != null) app.gamenative.install.ExtractionProcessMonitor.start(pack)
         }
         // Keep container WINEDEBUG if set; otherwise leave PrefManager/default.
         // Portal Knights memory-debug: force +virtual when container asks for it after putAll.
@@ -4726,7 +4832,11 @@ private fun setupXEnvironment(
         }
         guestProgramLauncherComponent.setPreUnpack {
             // First: the launcher has just stopped every Wine process, and the steps below may start Wine again.
-            if (guestProgramLauncherComponent is BionicProgramLauncherComponent && !bootToContainer && !testGraphics) {
+            val extractionLaunch = app.gamenative.install.ExtractionRuntime.isExtractionSession(
+                ContainerUtils.getADrivePath(container.drives)?.let { File(it) },
+                container.executablePath,
+            )
+            if (guestProgramLauncherComponent is BionicProgramLauncherComponent && !bootToContainer && !testGraphics && !extractionLaunch) {
                 FexCodeCaches.buildBeforeLaunch(context, guestProgramLauncherComponent) { launchCancel.get() }
             }
             unpackExecutableFile(
@@ -4742,7 +4852,7 @@ private fun setupXEnvironment(
             if (container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer) {
                 runSteamHostCegPass(appId, imageFs, guestProgramLauncherComponent, onGameLaunchError)
             }
-            if (guestProgramLauncherComponent is BionicProgramLauncherComponent && !bootToContainer && !testGraphics) {
+            if (guestProgramLauncherComponent is BionicProgramLauncherComponent && !bootToContainer && !testGraphics && !extractionLaunch) {
                 FossilizeManager.prepareBeforeLaunch(context, container, guestProgramLauncherComponent) { launchCancel.get() }
             }
             if (preInstallCommands.isNotEmpty()) {
@@ -4866,6 +4976,12 @@ private fun setupXEnvironment(
         if (status != 0) {
             Timber.e("Guest program terminated with status: $status")
             onGameLaunchError?.invoke("Game terminated with error status: $status")
+        }
+        ContainerUtils.getADrivePath(container.drives)?.let { path ->
+            val pack = File(path)
+            if (app.gamenative.install.ExtractionRuntime.isLauncher(container.executablePath)) {
+                app.gamenative.install.ExtractionRuntime.recordGuestStatus(pack, status)
+            }
         }
         PluviaApp.events.emit(AndroidEvent.GuestProgramTerminated)
     }
@@ -5081,6 +5197,7 @@ private fun exit(
     reason: String,
 ) {
     Timber.i("Exit called: $reason")
+    app.gamenative.install.ExtractionProcessMonitor.stop()
 
     if (!isExiting.compareAndSet(false, true)) {
         Timber.i("Exit already in progress, ignoring duplicate request")
@@ -5481,6 +5598,10 @@ private suspend fun setupWineSystemFiles(
     gameSession: Boolean,
 ) {
     val imageFs = ImageFs.find(context)
+    val extractionSession = app.gamenative.install.ExtractionRuntime.isExtractionSession(
+        ContainerUtils.getADrivePath(container.drives)?.let { File(it) },
+        container.executablePath,
+    )
     val appVersion = AppUtils.getVersionCode(context).toString()
     val imgVersion = imageFs.getVersion().toString()
     var containerDataChanged = false
@@ -5493,7 +5614,7 @@ private suspend fun setupWineSystemFiles(
     val variantChanged = !markersMissing && container.containerVariant != appliedContainerVariant
     val wineVersionChanged = !markersMissing && container.wineVersion != appliedWineVersion
 
-    if (firstBoot || imgVersionChanged || variantChanged || wineVersionChanged) {
+    if (!extractionSession && (firstBoot || imgVersionChanged || variantChanged || wineVersionChanged)) {
         applyGeneralPatches(context, container, imageFs, xServerState.value.wineInfo, containerManager, onExtractFileListener)
         container.putExtra("appliedContainerVariant", container.containerVariant)
         container.putExtra("appliedWineVersion", container.wineVersion)
@@ -5534,7 +5655,7 @@ private suspend fun setupWineSystemFiles(
     Timber.i("xServerState.value.dxwrapper is " + xServerState.value.dxwrapper)
     Timber.i("container.getExtra(\"dxwrapper\") is " + container.getExtra("dxwrapper"))
 
-    if (needReextract) {
+    if (needReextract && !extractionSession) {
         extractDXWrapperFiles(
             context,
             firstTimeBoot,
@@ -5551,10 +5672,10 @@ private suspend fun setupWineSystemFiles(
 
     if (xServerState.value.dxwrapper == "cnc-ddraw") envVars.put("CNC_DDRAW_CONFIG_FILE", "C:\\ProgramData\\cnc-ddraw\\ddraw.ini")
 
-    PhysXLayout.applyForLaunch(container)
+    if (!extractionSession) PhysXLayout.applyForLaunch(container)
     // val wincomponents = if (shortcut != null) shortcut.getExtra("wincomponents", container.winComponents) else container.winComponents
     val wincomponents = container.winComponents
-    if (!wincomponents.equals(container.getExtra("wincomponents"))) {
+    if (!extractionSession && !wincomponents.equals(container.getExtra("wincomponents"))) {
         val previousWinComponents = container.getExtra("wincomponents", Container.FALLBACK_WINCOMPONENTS)
         val failedWinComponents = extractWinComponentFiles(context, firstTimeBoot, imageFs, container, containerManager, onExtractFileListener)
         container.putExtra("wincomponents", WinComponentInstall.appliedValue(wincomponents, previousWinComponents, failedWinComponents))
@@ -5562,19 +5683,21 @@ private suspend fun setupWineSystemFiles(
     }
     // every launch, not only on a wincomponents change: containers made before the Wine 10 CLSID fix still
     // carry the winegstreamer.dll value, and a Wine version change moves the right DLL under the same toggle
-    WineUtils.setWinComponentRegistryKeys(
-        File(imageFs.rootDir, ImageFs.WINEPREFIX + "/system.reg"),
-        "wmdecoder",
-        KeyValueSet(wincomponents).firstOrNull { it[0] == "wmdecoder" }?.get(1) == "1",
-        hasBuiltinWmDecoderDlls(imageFs),
-    )
+    if (!extractionSession) {
+        WineUtils.setWinComponentRegistryKeys(
+            File(imageFs.rootDir, ImageFs.WINEPREFIX + "/system.reg"),
+            "wmdecoder",
+            KeyValueSet(wincomponents).firstOrNull { it[0] == "wmdecoder" }?.get(1) == "1",
+            hasBuiltinWmDecoderDlls(imageFs),
+        )
+    }
 
-    OpenALRedist.applyForLaunch(container)
+    if (!extractionSession) OpenALRedist.applyForLaunch(container)
     // OpenAL audio: extract native DLLs if WINEDLLOVERRIDES mentions openal32 or soft_oal
     val dllOverrides = EnvVars(container.envVars).get("WINEDLLOVERRIDES")
     val needsOpenalDlls = dllOverrides.contains("openal32") || dllOverrides.contains("soft_oal")
     val openalState = if (needsOpenalDlls) "yes" else "no"
-    if (openalState != container.getExtra("openal_dlls") || firstTimeBoot) {
+    if (!extractionSession && (openalState != container.getExtra("openal_dlls") || firstTimeBoot)) {
         if (needsOpenalDlls) {
             val windowsDir = File(imageFs.rootDir, ImageFs.WINEPREFIX + "/drive_c/windows")
 
@@ -5602,11 +5725,11 @@ private suspend fun setupWineSystemFiles(
         containerDataChanged = true
     }
 
-    if (container.isLaunchRealSteam || container.isLaunchBionicSteam) {
+    if (!extractionSession && (container.isLaunchRealSteam || container.isLaunchBionicSteam)) {
         extractSteamFiles(context, container, onExtractFileListener)
     }
     // Online-Fix loaders need GameOverlayRenderer64.dll under the Wine Steam tree.
-    app.gamenative.utils.OnlineFixSteamBootstrap.ensure(context, container)
+    if (!extractionSession) app.gamenative.utils.OnlineFixSteamBootstrap.ensure(context, container)
 
     // If bionic mode is off, scrub any bionic-installed files from a previous
     // enable. The Wine-side lsteamclient.dll comes from Proton's own tree in
@@ -5617,18 +5740,24 @@ private suspend fun setupWineSystemFiles(
     }
 
     // Better to directly update registry on every launch, no need to rely on container `desktopTheme` value
-    val desktopTheme = if (gameSession) WineThemeManager.GAME_SESSION_THEME else WineThemeManager.DEFAULT_DESKTOP_THEME
-    WineThemeManager.apply(context, WineThemeManager.ThemeInfo(desktopTheme), screenInfo, !gameSession)
-
-    WineStartMenuCreator.create(context, container)
-    WineUtils.createDosdevicesSymlinks(context, container)
-
-    // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
-    CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
+    if (extractionSession) {
+        val prefix = app.gamenative.install.ExtractionRuntime.prepareSidecar(context, container)
+        WineUtils.createExtractionDosdevices(context, container, prefix)
+        envVars.put("WINEPREFIX", prefix.absolutePath)
+    } else {
+        java.io.File(context.filesDir, "cerberus-skip-conhost").delete()
+        java.io.File(context.filesDir, "cerberus-first-conhost").delete()
+        val desktopTheme = if (gameSession) WineThemeManager.GAME_SESSION_THEME else WineThemeManager.DEFAULT_DESKTOP_THEME
+        WineThemeManager.apply(context, WineThemeManager.ThemeInfo(desktopTheme), screenInfo, !gameSession)
+        WineStartMenuCreator.create(context, container)
+        WineUtils.createDosdevicesSymlinks(context, container)
+        // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
+        CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
+    }
 
     val effectiveStartupSelection = container.startupSelection
     val startupSelection = effectiveStartupSelection.toString()
-    if (startupSelection != container.getExtra("startupSelection")) {
+    if (!extractionSession && startupSelection != container.getExtra("startupSelection")) {
         WineUtils.changeServicesStatus(container, effectiveStartupSelection != Container.STARTUP_SELECTION_NORMAL)
         container.putExtra("startupSelection", startupSelection)
         containerDataChanged = true

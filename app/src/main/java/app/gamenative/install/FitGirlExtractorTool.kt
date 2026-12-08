@@ -16,7 +16,9 @@ import timber.log.Timber
  * (FreeArc + post-install steps) under Wine without the interactive ISDone UI.
  *
  * Launch goes through [BAT_NAME] so Wine gets a stable cwd and absolute paths
- * (same pattern as the Skul spike). Stdout/stderr land in [LOG_NAME].
+ * (same pattern as the Skul spike). arc-unpack stays on the console, so the
+ * percentage stays visible. [CONSOLE_LOG_NAME] copies that same screen into
+ * [LOG_NAME] for the error dialog.
  */
 object FitGirlExtractorTool {
     const val VERSION = "1.0.14"
@@ -129,13 +131,14 @@ object FitGirlExtractorTool {
      * Light jobs each start a Box64 process, and Android 12+ kills the whole
      * guest once those children pass the phantom-process limit (about 32,
      * status 137, "Trimming phantom processes"). The Wine tree is already about
-     * a dozen processes. Four blocks in parallel stay under that cap and still
-     * extract several volumes together. A pack that does not fit on disk fails
-     * here on purpose; the launcher keeps arc-unpack's own text for the user.
+     * a dozen processes. Four blocks plus the install script's codec children
+     * crossed that cap: the trimmer killed wineserver. Two blocks still overlap
+     * volumes and leave room under the cap. A pack that does not fit on disk
+     * fails here on purpose; the launcher keeps arc-unpack's own text for the user.
      */
     fun installCommand(stagingName: String): String {
         val dest = stagingName.replace(" ", "\\ ")
-        return "install --no-elevate --memory-limit 4 --jobs 4 . $dest"
+        return "install --no-elevate --memory-limit 4 --jobs 2 . $dest"
     }
 
     /**
@@ -171,11 +174,10 @@ object FitGirlExtractorTool {
     data class ConsoleFit(val cols: Int, val lines: Int)
 
     /**
-     * Batch wrapper: cwd on the pack. stdout and stderr go to [OUT_NAME] and are copied
-     * into [LOG_NAME] when the guest exits, so a failure that never reaches the console
-     * buffer still shows up in the notice. The redirection is written before the program
-     * name: `echo exit=1>` is a handle redirect and drops the digit.
-     * Proton cmd has no `mode`; the console size is HKCU\Console.
+     * Batch wrapper: cwd on the pack. arc-unpack is not redirected — the percentage
+     * bar only draws on a real console. [CONSOLE_LOG_NAME] watches that console and
+     * rewrites [LOG_NAME], which the close dialog reads. Proton cmd has no `mode`;
+     * the console size is HKCU\Console.
      */
     fun writeLauncherBat(folder: File, stagingName: String = FitGirlExtractor.STAGING_GUEST): File {
         val bat = File(folder, BAT_NAME)
@@ -187,17 +189,69 @@ object FitGirlExtractorTool {
             cd /d "%~dp0"
             if not exist "$stagingName" mkdir "$stagingName"
             del /q $LOG_NAME $OUT_NAME $CONSOLE_LOG_STOP 2>nul
-            >$OUT_NAME 2>&1 $EXE_NAME $command
+            if exist $CONSOLE_LOG_NAME start /b $CONSOLE_LOG_NAME $LOG_NAME $CONSOLE_LOG_STOP
+            $EXE_NAME $command
             set ERR=%ERRORLEVEL%
-            >$LOG_NAME type $OUT_NAME
+            >$CONSOLE_LOG_STOP echo stop
+            ping -n 3 127.0.0.1 >nul
             >>$LOG_NAME echo exit=%ERR%
             if not %ERR%==0 >>$LOG_NAME echo arc-unpack failed with exit %ERR%
             if %ERR%==0 >"%~dp0${ExtractCompletion.MARKER}" echo ok
+            del /q $CONSOLE_LOG_STOP 2>nul
             exit /b %ERR%
         """.trimIndent().replace("\n", "\r\n") + "\r\n"
         bat.writeText(body, Charsets.US_ASCII)
         return bat
     }
+
+    /**
+     * Legacy bat when [ExtractionRuntime.LEGACY_MARKER] is present. Otherwise the
+     * install command carries the process budget and the documented worker caps.
+     */
+    fun writeSessionBat(folder: File, stagingName: String = FitGirlExtractor.STAGING_GUEST): File {
+        if (ExtractionRuntime.legacyRequested(folder)) return writeLauncherBat(folder, stagingName)
+        return writeBudgetBat(folder, stagingName, ExtractionRuntime.planFor(folder))
+    }
+
+    fun writeBudgetBat(
+        folder: File,
+        stagingName: String = FitGirlExtractor.STAGING_GUEST,
+        plan: ExtractionRuntime.Plan,
+    ): File {
+        val bat = File(folder, BAT_NAME)
+        val command = budgetCommand(stagingName, plan)
+        val lists = FitGirlRepackDetector.volumes(folder).joinToString("\r\n") { volume ->
+            "$EXE_NAME list \"${volume.name}\" >> $CHAINS_LOG"
+        }
+        val listBlock = if (lists.isEmpty()) "" else lists + "\r\n"
+        val workers = ExtractionRuntime.workerLines(plan.workers)
+        val body = """
+            @echo off
+            cd /d "%~dp0"
+            if not exist "$stagingName" mkdir "$stagingName"
+            del /q $LOG_NAME $OUT_NAME $CONSOLE_LOG_STOP 2>nul
+            if exist $CONSOLE_LOG_NAME start /b $CONSOLE_LOG_NAME $LOG_NAME $CONSOLE_LOG_STOP
+            $workers
+            $listBlock$EXE_NAME $command
+            set ERR=%ERRORLEVEL%
+            >$CONSOLE_LOG_STOP echo stop
+            ping -n 3 127.0.0.1 >nul
+            >>$LOG_NAME echo exit=%ERR%
+            if not %ERR%==0 >>$LOG_NAME echo arc-unpack failed with exit %ERR%
+            if %ERR%==0 >"%~dp0${ExtractCompletion.MARKER}" echo ok
+            del /q $CONSOLE_LOG_STOP 2>nul
+            exit /b %ERR%
+        """.trimIndent().replace("\n", "\r\n") + "\r\n"
+        bat.writeText(body, Charsets.US_ASCII)
+        return bat
+    }
+
+    fun budgetCommand(stagingName: String, plan: ExtractionRuntime.Plan): String {
+        val dest = stagingName.replace(" ", "\\ ")
+        return "install --no-elevate --memory-limit 4 --heavy-jobs ${plan.heavyJobs} --jobs ${plan.jobs} . $dest"
+    }
+
+    private const val CHAINS_LOG = ExtractionRuntime.CHAINS_NAME
 
     fun readLogTail(folder: File, maxChars: Int = 1200): String? {
         val log = File(folder, LOG_NAME)
