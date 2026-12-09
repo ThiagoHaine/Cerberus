@@ -12,10 +12,12 @@ import timber.log.Timber
 
 object AppUpdateInstaller {
     fun canRequestInstall(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return try {
             context.packageManager.canRequestPackageInstalls()
-        } else {
-            true
+        } catch (error: Exception) {
+            Timber.w(error, "Update install permission check failed")
+            false
         }
     }
 
