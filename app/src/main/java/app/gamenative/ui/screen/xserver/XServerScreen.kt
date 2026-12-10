@@ -2585,7 +2585,12 @@ fun XServerScreen(
                                 )
                             }
 
-                            changeWineAudioDriver(xServerState.value.audioDriver, container, ImageFs.find(context))
+                            // Extraction uses the sidecar prefix and does not play audio. The shared
+                            // home/xuser/.wine prefix does not exist until a game has launched, and
+                            // editing it aborts the session before arc-unpack starts.
+                            if (!extractionLaunch) {
+                                changeWineAudioDriver(xServerState.value.audioDriver, container, ImageFs.find(context))
+                            }
                             setImagefsContainerVariant(context, container)
                             PluviaApp.xEnvironment = setupXEnvironment(
                                 context,
@@ -2671,6 +2676,13 @@ fun XServerScreen(
                             }
                         } catch (e: Exception) {
                             Timber.e(e, "Error during wine setup operations")
+                            ContainerUtils.getADrivePath(container.drives)?.let { path ->
+                                val pack = File(path)
+                                if (app.gamenative.install.ExtractionRuntime.isExtractionSession(pack, container.executablePath)) {
+                                    val log = File(pack, app.gamenative.install.FitGirlExtractorTool.LOG_NAME)
+                                    log.appendText("error: ${e.message}\r\nexit=1\r\n")
+                                }
+                            }
                             try {
                                 PluviaApp.xEnvironment?.stopEnvironmentComponents()
                             } catch (cleanupEx: Exception) {
@@ -5409,27 +5421,35 @@ private fun unpackExecutableFile(
 ) {
     val imageFs = ImageFs.find(context)
     var output = StringBuilder()
-    val monoMsi = File(imageFs.getRootDir(), "opt/mono-gecko-offline/wine-mono-11.0.0-x86.msi")
-    WineMsiCache.deleteCachedCopies(imageFs, monoMsi)
-    WineMono.ensureBase(container, monoMsi, guestProgramLauncherComponent)
-    WineMono.markOwnInstall(container, imageFs)
-    if (needsUnpacking || containerVariantChanged){
-        try {
-            BootProgress.phase(BootProgress.Phase.MONO)
-            // msiexec reports nothing back, so track the prefix directory it writes into instead.
-            BootProgress.watchOutput(File(imageFs.wineprefix, "drive_c/windows/mono"))
-            val monoOutput = WineMono.install(container, imageFs, monoMsi, guestProgramLauncherComponent)
-            output.append(monoOutput)
-            Timber.i("Result of mono command " + output)
-        } catch (e: Exception) {
-            Timber.e("Error during mono installation: $e")
-        }
+    // arc-unpack is a native PE. Installing Mono here runs wine msiexec against the
+    // shared base prefix before the extractor starts. Game launches keep the install.
+    val extractionLaunch = app.gamenative.install.ExtractionRuntime.isExtractionSession(
+        app.gamenative.utils.ContainerUtils.getADrivePath(container.drives)?.let { File(it) },
+        container.executablePath,
+    )
+    if (!extractionLaunch) {
+        val monoMsi = File(imageFs.getRootDir(), "opt/mono-gecko-offline/wine-mono-11.0.0-x86.msi")
+        WineMsiCache.deleteCachedCopies(imageFs, monoMsi)
+        WineMono.ensureBase(container, monoMsi, guestProgramLauncherComponent)
+        WineMono.markOwnInstall(container, imageFs)
+        if (needsUnpacking || containerVariantChanged) {
+            try {
+                BootProgress.phase(BootProgress.Phase.MONO)
+                // msiexec reports nothing back, so track the prefix directory it writes into instead.
+                BootProgress.watchOutput(File(imageFs.wineprefix, "drive_c/windows/mono"))
+                val monoOutput = WineMono.install(container, imageFs, monoMsi, guestProgramLauncherComponent)
+                output.append(monoOutput)
+                Timber.i("Result of mono command " + output)
+            } catch (e: Exception) {
+                Timber.e("Error during mono installation: $e")
+            }
 
-        // Install redistributables if shared depots are present
-        try {
-            installRedistributables(context, container, appId, guestProgramLauncherComponent, imageFs)
-        } catch (e: Exception) {
-            Timber.tag("installRedist").e(e, "Error installing redistributables: ${e.message}")
+            // Install redistributables if shared depots are present
+            try {
+                installRedistributables(context, container, appId, guestProgramLauncherComponent, imageFs)
+            } catch (e: Exception) {
+                Timber.tag("installRedist").e(e, "Error installing redistributables: ${e.message}")
+            }
         }
     }
     if (!needsUnpacking || ContainerUtils.extractGameSourceFromContainerId(appId) != GameSource.STEAM){

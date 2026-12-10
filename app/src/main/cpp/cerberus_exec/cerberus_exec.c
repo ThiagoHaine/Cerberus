@@ -9,8 +9,16 @@
  * emulate its own ARM64 binary. That SIGSEGV kills the unpack with no
  * message on the console.
  *
- * This library is the first LD_PRELOAD. An exec of box64 or box86 goes
- * straight to the kernel; every other exec is left to the next hook.
+ * This library is the first LD_PRELOAD. An exec of box64 or box86 is sent
+ * to /system/bin/linker64. The guest still sees the box path as argv[0] and
+ * the same following arguments. Android 14+ (the Motorola
+ * edge is 17) denies a direct exec of a binary under the app's files dir
+ * for untrusted_app; the same exec works from run-as. Wine then reports
+ * "could not exec the wine loader" and never prints "Wine preloader
+ * detected". linker64 is a system binary, so that exec is allowed, and the
+ * guest still sees argv[1] as the x86_64 program. If linker64 cannot be
+ * executed, the direct exec is tried. Every other exec is left to the next
+ * hook.
  *
  * GPL-3.0-or-later, same terms as Cerberus.
  */
@@ -22,6 +30,10 @@
 #include <string.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+
+#ifndef AT_EMPTY_PATH
+#define AT_EMPTY_PATH 0x1000
+#endif
 
 static int is_box(const char *path) {
     const char *base;
@@ -41,9 +53,39 @@ static int next_exec(const char *path, char *const argv[], char *const envp[]) {
     return next(path, argv, envp);
 }
 
+/* linker64 <box> <guest argv...>. argv[0] of the emulator stays the box path. */
+static int exec_through_linker(const char *path, char *const argv[], char *const envp[]) {
+    static const char linker[] = "/system/bin/linker64";
+    int argc = 0;
+    int i;
+    char **nav;
+    if (!path || !path[0]) return raw_exec(path, argv, envp);
+    if (argv) while (argv[argc]) argc++;
+    nav = malloc((size_t)(argc + 3) * sizeof(*nav));
+    if (!nav) return raw_exec(path, argv, envp);
+    nav[0] = (char *)linker;
+    nav[1] = (char *)path;
+    for (i = 1; i < argc; i++) nav[i + 1] = argv[i];
+    nav[argc + 1] = NULL;
+    if (raw_exec(linker, nav, envp) == -1) {
+        free(nav);
+        return raw_exec(path, argv, envp);
+    }
+    free(nav);
+    return -1;
+}
+
 int execve(const char *path, char *const argv[], char *const envp[]) {
-    if (is_box(path)) return raw_exec(path, argv, envp);
+    if (is_box(path)) return exec_through_linker(path, argv, envp);
     return next_exec(path, argv, envp);
+}
+
+int execveat(int dirfd, const char *pathname, char *const argv[], char *const envp[], int flags) {
+    int (*next)(int, const char *, char *const[], char *const[], int) = dlsym(RTLD_NEXT, "execveat");
+    if (!(flags & AT_EMPTY_PATH) && is_box(pathname) && (dirfd == AT_FDCWD || (pathname && pathname[0] == '/')))
+        return exec_through_linker(pathname, argv, envp);
+    if (!next) return -1;
+    return next(dirfd, pathname, argv, envp, flags);
 }
 
 static int ends_with_ci(const char *text, const char *suffix) {
