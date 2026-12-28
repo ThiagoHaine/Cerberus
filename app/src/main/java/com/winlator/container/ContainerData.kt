@@ -31,7 +31,7 @@ data class ContainerData(
     val micEnabled: Boolean = false,
     val wincomponents: String = Container.DEFAULT_WINCOMPONENTS,
     val drives: String = Container.DEFAULT_DRIVES,
-    val execArgs: String = "",
+    val execArgs: String = "-dx11",
     val executablePath: String = "",
     val installPath: String = "",
     val showFPS: Boolean = false,

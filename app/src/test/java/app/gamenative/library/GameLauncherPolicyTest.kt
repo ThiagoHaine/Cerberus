@@ -2,10 +2,16 @@ package app.gamenative.library
 
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.gamenative.utils.IcoDecoder
 import app.gamenative.utils.IntentLaunchManager
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -14,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 
 @RunWith(RobolectricTestRunner::class)
 class GameLauncherPolicyTest {
@@ -22,6 +29,38 @@ class GameLauncherPolicyTest {
         assertTrue(pin(previous = "INSTALLING", state = "READY", executable = true))
         assertTrue(pin(previous = null, state = "READY", executable = true))
         assertFalse(pin(previous = "READY", state = "READY", executable = true))
+    }
+
+    @Test
+    fun aFinishedInstallIsOfferedAShortcutUntilThePersonRefusesFromTheMenu() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val game = LibraryGame(
+            id = "steam:570",
+            title = "Dota 2",
+            catalogueIdentity = "steam:570",
+            folder = "/games/dota",
+            executable = "dota.exe",
+            workingDirectory = "",
+            launchArgs = "",
+            favorite = false,
+            playTimeSeconds = 0,
+            lastPlayedAt = null,
+            installState = "READY",
+            sessionStartedAt = null,
+            lastHeartbeatAt = null,
+            coverUrl = null,
+        )
+        assertFalse(LibraryLaunchers.shouldPrompt(context, game.copy(executable = " ")))
+        assertFalse(LibraryLaunchers.shouldPrompt(context, game.copy(installState = "INSTALLING")))
+        LauncherSuppressionStore.allow(context, game.id)
+        val offered = CoroutineScope(Dispatchers.Main).async {
+            LibraryLaunchers.shouldPrompt(context, game)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(withTimeout(5_000) { offered.await() })
+        LauncherSuppressionStore.suppress(context, game.id)
+        assertFalse(LibraryLaunchers.shouldPrompt(context, game))
+        LauncherSuppressionStore.allow(context, game.id)
     }
 
     @Test

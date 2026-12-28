@@ -27,6 +27,8 @@ data class InstallInspection(
  */
 object GameInstaller {
     const val MARKER = ".cerberus-launch.txt"
+    /** Prefill for a playable game. Unpack sessions keep their own arguments. */
+    const val DEFAULT_GAME_EXEC_ARGS = "-dx11"
 
     fun scanExecutables(folder: File): List<String> {
         if (!folder.isDirectory) return emptyList()
@@ -331,8 +333,9 @@ object GameInstaller {
 
     private fun launchArgsFor(folder: File, preferred: String): String {
         val saved = readMarker(folder)
-        if (saved?.executable?.replace('\\', '/')?.equals(preferred, ignoreCase = true) == true) {
-            return saved.launchArgs
+        val savedMatches = saved?.executable?.replace('\\', '/')?.equals(preferred, ignoreCase = true) == true
+        if (savedMatches && !saved?.launchArgs.isNullOrBlank()) {
+            return saved!!.launchArgs
         }
         if (FitGirlExtractorTool.isToolName(preferred.substringAfterLast('/'))) {
             return if (preferred.equals(FitGirlExtractorTool.BAT_NAME, ignoreCase = true)) {
@@ -341,7 +344,8 @@ object GameInstaller {
                 FitGirlExtractor.guestArgs(File(folder, FitGirlExtractor.STAGING))
             }
         }
-        return ""
+        if (FreeArcExtractorTool.isLauncherName(preferred)) return ""
+        return DEFAULT_GAME_EXEC_ARGS
     }
 
     private fun writeMarker(

@@ -463,8 +463,8 @@ public abstract class WineUtils {
             "Spooler:3",
             "StiSvc:3",
             "TermService:3",
-            "winebus:3",
-            "winehid:3",
+            "winebus:2",
+            "winehid:2",
             "Winmgmt:3",
             "wuauserv:3",
     };
@@ -492,10 +492,181 @@ public abstract class WineUtils {
 
             for (String service : services) {
                 String name = service.substring(0, service.indexOf(":"));
-                int value = onlyEssential ? 4 : Character.getNumericValue(service.charAt(service.length()-1));
-                registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\"+name, "Start", value);
+                int value = onlyEssential && !isGamepadService(name)
+                    ? 4
+                    : Character.getNumericValue(service.charAt(service.length()-1));
+                setServiceStart(registryEditor, name, value);
             }
         }
+    }
+
+    /**
+     * Proton 11 exposes the virtual Xbox pad through winebus. Demand-start leaves
+     * Unreal and Unity titles that never open XInput without a HID gamepad, while
+     * titles that do open XInput still work. Auto-start creates the device before
+     * the game enumerates controllers.
+     *
+     * Thin prefixes also keep leftover drivers from an older Wine in the overlay
+     * upper layer. Those copies shadow the current Proton drivers and make
+     * winebus fail with STATUS_DLL_INIT_FAILED, so the virtual pad never appears.
+     */
+    public static void ensureGamepadServices(Container container) {
+        if (container == null) return;
+        ensureCurrentWineDrivers(container);
+        ensureGamepadServices(new File(container.getRootDir(), ".wine/system.reg"));
+    }
+
+    public static int ensureCurrentWineDrivers(Container container) {
+        if (container == null || container.getRootDir() == null) return 0;
+        String basePrefix = container.getBasePrefix();
+        if (basePrefix == null || basePrefix.isEmpty()) return 0;
+        return ensureCurrentWineDrivers(new File(container.getRootDir(), ".wine"), new File(basePrefix));
+    }
+
+    static int ensureCurrentWineDrivers(File upperWine, File baseWine) {
+        if (upperWine == null || baseWine == null) return 0;
+        return dropStaleDrivers(
+            new File(upperWine, "drive_c/windows/system32/drivers"),
+            new File(baseWine, "drive_c/windows/system32/drivers")
+        );
+    }
+
+    private static int dropStaleDrivers(File upperDir, File baseDir) {
+        if (upperDir == null || baseDir == null || !upperDir.isDirectory() || !baseDir.isDirectory()) return 0;
+        File[] files = upperDir.listFiles();
+        if (files == null) return 0;
+        int removed = 0;
+        for (File upper : files) {
+            if (!upper.isFile()) continue;
+            File base = new File(baseDir, upper.getName());
+            if (!base.isFile()) continue;
+            if (FileUtils.contentEquals(upper, base)) continue;
+            if (upper.delete()) {
+                removed++;
+                Timber.i("Removed stale Wine driver %s", upper.getName());
+            }
+        }
+        return removed;
+    }
+
+    /**
+     * FEX and wowbox64 are installed into the shared {@code xuser} prefix. Thin
+     * containers redirect that prefix through the overlay, whose lower layer is
+     * the Proton base prefix. Without these DLLs in the lower {@code system32},
+     * ARM64EC fails with {@code c0000135} looking for {@code libarm64ecfex.dll}.
+     */
+    static final String[] OVERLAY_EMULATOR_DLLS = {
+        "libarm64ecfex.dll",
+        "libwow64fex.dll",
+        "wowbox64.dll",
+    };
+
+    public static int ensureOverlayEmulatorDlls(Context context, Container container) {
+        if (context == null || container == null || !container.isOverlay()) return 0;
+        File source = new File(ImageFs.find(context).getRootDir(), "home/xuser/.wine/drive_c/windows/system32");
+        return ensureOverlayEmulatorDlls(source, new File(container.getBasePrefix()));
+    }
+
+    static int ensureOverlayEmulatorDlls(File sourceSystem32, File overlayLowerWine) {
+        if (sourceSystem32 == null || overlayLowerWine == null || !sourceSystem32.isDirectory()) return 0;
+        File destDir = new File(overlayLowerWine, "drive_c/windows/system32");
+        if (!destDir.isDirectory() && !destDir.mkdirs()) return 0;
+        int copied = 0;
+        for (String name : OVERLAY_EMULATOR_DLLS) {
+            File src = new File(sourceSystem32, name);
+            if (FileUtils.isSymlink(src)) {
+                try {
+                    src = src.getCanonicalFile();
+                }
+                catch (IOException ignored) {
+                    continue;
+                }
+            }
+            if (!src.isFile()) continue;
+            File dst = new File(destDir, name);
+            if (dst.isFile() && dst.length() == src.length() && dst.lastModified() >= src.lastModified()) continue;
+            if (FileUtils.copy(src, dst)) {
+                copied++;
+                Timber.i("Copied overlay emulator DLL %s", name);
+            }
+        }
+        return copied;
+    }
+
+    /**
+     * DXVK is extracted into the shared {@code xuser} prefix. Overlay containers
+     * never see that tree, so Direct3D 11 titles load Wine's builtin DLLs and
+     * fail graphics initialization.
+     */
+    static final String[] OVERLAY_DXWRAPPER_DLLS = {
+        "d3d8.dll", "d3d9.dll", "d3d10.dll", "d3d10_1.dll", "d3d10core.dll",
+        "d3d11.dll", "d3d12.dll", "d3d12core.dll", "dxgi.dll", "ddraw.dll",
+    };
+
+    public static int ensureOverlayDxWrapperDlls(Context context, Container container) {
+        if (context == null || container == null || !container.isOverlay()) return 0;
+        File sourceWindows = new File(ImageFs.find(context).getRootDir(), "home/xuser/.wine/drive_c/windows");
+        int copied = 0;
+        File rootUpper = container.getRootDir() != null ? new File(container.getRootDir(), ".wine") : null;
+        if (rootUpper != null) copied += ensureOverlayDxWrapperDlls(sourceWindows, rootUpper);
+        File sharedUpper = new File(
+            ImageFs.getImageFsSharedDir(context),
+            "home/" + (container.getRootDir() != null ? container.getRootDir().getName() : container.id) + "/.wine"
+        );
+        if (sharedUpper.isDirectory() && (rootUpper == null || !sharedUpper.getAbsolutePath().equals(rootUpper.getAbsolutePath()))) {
+            copied += ensureOverlayDxWrapperDlls(sourceWindows, sharedUpper);
+        }
+        return copied;
+    }
+
+    static int ensureOverlayDxWrapperDlls(File sourceWindows, File upperWine) {
+        if (sourceWindows == null || upperWine == null || !sourceWindows.isDirectory()) return 0;
+        int copied = 0;
+        for (String arch : new String[]{"system32", "syswow64"}) {
+            File sourceDir = new File(sourceWindows, arch);
+            File destDir = new File(upperWine, "drive_c/windows/" + arch);
+            if (!sourceDir.isDirectory()) continue;
+            if (!destDir.isDirectory() && !destDir.mkdirs()) continue;
+            for (String name : OVERLAY_DXWRAPPER_DLLS) {
+                File src = new File(sourceDir, name);
+                if (FileUtils.isSymlink(src)) {
+                    try {
+                        src = src.getCanonicalFile();
+                    }
+                    catch (IOException ignored) {
+                        continue;
+                    }
+                }
+                if (!src.isFile()) continue;
+                File dst = new File(destDir, name);
+                if (dst.isFile() && dst.length() == src.length() && dst.lastModified() >= src.lastModified()) continue;
+                if (FileUtils.copy(src, dst)) {
+                    copied++;
+                    Timber.i("Copied overlay dxwrapper DLL %s/%s", arch, name);
+                }
+            }
+        }
+        return copied;
+    }
+
+    public static void ensureGamepadServices(File systemRegFile) {
+        if (systemRegFile == null || !systemRegFile.isFile()) return;
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            registryEditor.setCreateKeyIfNotExist(false);
+            setServiceStart(registryEditor, "PlugPlay", 2);
+            setServiceStart(registryEditor, "winebus", 2);
+            setServiceStart(registryEditor, "winehid", 2);
+        }
+    }
+
+    private static void setServiceStart(WineRegistryEditor registryEditor, String name, int value) {
+        // Wine prefixes store services under ControlSet001; CurrentControlSet is only a symlink key.
+        registryEditor.setDwordValue("System\\ControlSet001\\Services\\"+name, "Start", value);
+        registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\"+name, "Start", value);
+    }
+
+    private static boolean isGamepadService(String name) {
+        return "PlugPlay".equals(name) || "winebus".equals(name) || "winehid".equals(name);
     }
 
     private static void setupSystemFonts(WineRegistryEditor registryEditor) {

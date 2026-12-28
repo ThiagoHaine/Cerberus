@@ -3,6 +3,7 @@ package app.gamenative.gamefixes
 import android.content.Context
 import app.gamenative.data.GameSource
 import app.gamenative.install.FitGirlExtractorTool
+import app.gamenative.install.FreeArcExtractorTool
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.CustomGameScanner
 import com.winlator.container.Container
@@ -31,7 +32,7 @@ object GameFixesRegistry {
         if (exe.isEmpty()) return
         val catalogId = exe.substringAfterLast('\\').substringAfterLast('/').lowercase()
         // Never rewrite FitGirl unpack helpers; they are not game executables.
-        if (FitGirlExtractorTool.isToolName(catalogId)) {
+        if (FitGirlExtractorTool.isToolName(catalogId) || FreeArcExtractorTool.isLauncherName(catalogId)) {
             Timber.i("GameFixesRegistry: Skipping fixes for install tool: $catalogId")
             return
         }

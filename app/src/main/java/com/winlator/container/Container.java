@@ -153,7 +153,7 @@ public class Container {
 
     private String graphicsDriverVersion = "25.1.0"; // Default version or fallback
 
-    private String execArgs = ""; // Default exec arguments
+    private String execArgs = "-dx11"; // DirectX 11 is the safer Wine default; the player can clear it.
     private String executablePath = ""; // Executable path for container
     private boolean sdlControllerAPI;
     private boolean fasterExternalLoading;

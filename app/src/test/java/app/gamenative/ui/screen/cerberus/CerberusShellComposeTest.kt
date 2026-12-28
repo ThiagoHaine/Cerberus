@@ -26,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [33], qualifiers = "en")
 class CerberusShellComposeTest {
     @get:Rule
     val rule = createComposeRule()
@@ -79,6 +79,7 @@ class CerberusShellComposeTest {
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h891dp")
     fun libraryHidesRawInternalStatesAndShowsHumanLabels() {
         val sample = listOf(
             LibraryGame(
@@ -114,8 +115,10 @@ class CerberusShellComposeTest {
             }
         }
         rule.onNodeWithText("Celeste").assertIsDisplayed()
-        rule.onAllNodesWithText("Not installed").onFirst().assertIsDisplayed()
+        // Catalogue cards omit the status row; the human action is Download.
+        rule.onAllNodesWithText("Download").onFirst().assertIsDisplayed()
         assertEquals(0, rule.onAllNodesWithText("CATALOGUE").fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText("Not installed").fetchSemanticsNodes().size)
     }
 
     @Test

@@ -4034,6 +4034,8 @@
     <string name="cerberus_launcher_unsupported">This home screen does not accept pinned shortcuts.</string>
     <string name="cerberus_launcher_other_session">Another game is already running.</string>
     <string name="cerberus_launcher_fallback_name">Game</string>
+    <string name="cerberus_launcher_offer_title">Installation complete</string>
+    <string name="cerberus_launcher_offer_body">Add a home screen shortcut for %1$s?</string>
     <string name="cerberus_status_installing">Installing…</string>
     <string name="cerberus_status_awaiting_session">Installer pending</string>
     <string name="cerberus_status_missing">Folder missing</string>

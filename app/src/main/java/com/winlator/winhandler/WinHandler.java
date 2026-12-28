@@ -812,9 +812,17 @@ public class WinHandler {
                             }
                             break;
                         case BOTH:
-                            if (!isXInput) {
+                            // XInput stays available. DirectInput stays available until this
+                            // process has already claimed XInput, so Unity/Unreal titles that
+                            // only poll DirectInput still see the pad, without a second device
+                            // in games that already use XInput.
+                            boolean claimedXInput = this.xinputProcesses.contains(Integer.valueOf(processId));
+                            if (isXInput) {
+                                if (!claimedXInput) {
+                                    this.xinputProcesses.add(Integer.valueOf(processId));
+                                }
+                            } else if (claimedXInput) {
                                 enabled = false;
-                                break;
                             }
                             break;
                     }

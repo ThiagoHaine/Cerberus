@@ -69,7 +69,7 @@ object GameExecutableResolver {
         }
         val auxiliary = listOf(
             "setup", "install", "unins", "uninstall", "crash", "updater", "update",
-            "vcredist", "dxsetup", "config", "quicksfv", "dotnet",
+            "vcredist", "dxsetup", "config", "quicksfv", "dotnet", "handler.exe",
         )
         if (auxiliary.any { name.contains(it) } || path.contains("/redist/", ignoreCase = true) || path.contains("_CommonRedist", ignoreCase = true)) {
             reasons += "auxiliary"

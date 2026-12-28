@@ -302,6 +302,14 @@ object BestConfigService {
             filteredJson.put("graphicsDriverVersion", ContainerUtils.WRAPPER_ADRENO_A12)
         }
 
+        if (!GPUInformation.isAdrenoGPU(context)) {
+            val current = GPUInformation.getRenderer(context).orEmpty()
+            val driver = filteredJson.optString("graphicsDriver", "")
+            if (ContainerUtils.shouldReplaceMismatchedWrapper(current, matchedGpu, driver, false)) {
+                filteredJson.put("graphicsDriver", "Wrapper-gamenative")
+            }
+        }
+
         if (BuildConfig.XR_BUILD && MainActivity.isMetaQuest()) {
             val kvs = KeyValueSet(filteredJson.optString("graphicsDriverConfig", ""))
             val isTurnip = filteredJson.optString("graphicsDriverVersion", "").contains("turnip", ignoreCase = true) ||

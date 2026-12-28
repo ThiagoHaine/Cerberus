@@ -110,9 +110,11 @@ class ExtractionRuntimeTest {
         assertFalse(ExtractionRuntime.headlessRequested(pack))
         val command = FitGirlExtractorTool.headlessWineCommand(
             ExtractionRuntime.Plan(jobs = 1, heavyJobs = 1, workers = 1),
+            pack,
         )
         assertTrue(command.startsWith("wine A:\\arc-unpack.exe install "))
         assertTrue(command.contains("--jobs 1"))
+        assertTrue(command.contains(FitGirlExtractor.stagingGuest(pack)))
         assertFalse(command.contains("explorer"))
         assertFalse(command.contains("cmd"))
         val volumeOnly = ExtractionProgress.parse("fg-01.bin\n")
@@ -158,7 +160,7 @@ class ExtractionRuntimeTest {
 
         File(pack, ExtractionRuntime.LEGACY_MARKER).writeText("1")
         val legacy = FitGirlExtractorTool.writeSessionBat(pack).readText()
-        assertTrue(legacy.contains("install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}"))
+        assertTrue(legacy.contains("install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.stagingGuest(pack)}"))
         assertFalse(legacy.contains("--heavy-jobs"))
         assertFalse(legacy.contains("ARC_UNPACK_XTOOL_WORKERS"))
     }

@@ -206,12 +206,18 @@ internal object CerberusInstalls {
         val existed = ContainerUtils.hasContainer(context, item.appId)
         runCatching { ContainerUtils.getOrCreateContainer(context, item.appId) }
             .onFailure { Timber.tag("CerberusInstall").w(it, "Container was not created for %s", item.appId) }
-        if (!existed && ContainerUtils.hasContainer(context, item.appId)) {
+        if (ContainerUtils.hasContainer(context, item.appId)) {
             val container = ContainerUtils.getContainer(context, item.appId)
-            if (!container.isLoadMods) {
+            var dirty = false
+            if (!existed && !container.isLoadMods) {
                 container.setLoadMods(true)
-                container.saveData()
+                dirty = true
             }
+            if (container.execArgs.isNullOrBlank()) {
+                container.execArgs = GameInstaller.DEFAULT_GAME_EXEC_ARGS
+                dirty = true
+            }
+            if (dirty) container.saveData()
         }
         pointContainerAt(context, item.appId, target)
         return target
@@ -254,12 +260,13 @@ internal object CerberusInstalls {
         for (game in games) {
             val own = game.folder?.let { resolvePlayableFolder(File(it)) }
             if (playable(own)) {
-                if (game.installState != InstallState.READY.name) {
-                    own?.let { folder ->
-                        val inspected = GameInstaller.inspect(folder)
-                        if (inspected.state == InstallState.READY) {
+                own?.let { folder ->
+                    val inspected = GameInstaller.inspect(folder)
+                    if (inspected.state == InstallState.READY) {
+                        if (game.installState != InstallState.READY.name) {
                             repository.adoptReadyFolder(game.id, inspected)
                         }
+                        prepareRuntime(context, folder)
                     }
                 }
                 continue
@@ -299,7 +306,11 @@ internal object CerberusInstalls {
             )
         }
         val extracted = if (executed.state == InstallState.AWAITING_SESSION) {
-            app.gamenative.install.InnoSetupExtractor.unpackInstaller(context, File(executed.folder)) ?: executed
+            app.gamenative.install.InnoSetupExtractor.unpackInstaller(
+                context,
+                File(executed.folder),
+                onProgress,
+            ) ?: executed
         } else {
             executed
         }

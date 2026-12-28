@@ -42,13 +42,17 @@ object InnoSetupExtractor {
      * FitGirl and FreeArc packs stay on their own unpackers. A plain GOG setup
      * returns the inspection after extract. Null means this folder is not that case.
      */
-    suspend fun unpackInstaller(context: Context, folder: File): InstallInspection? {
+    suspend fun unpackInstaller(
+        context: Context,
+        folder: File,
+        onProgress: (Int) -> Unit = {},
+    ): InstallInspection? {
         if (!folder.isDirectory) return null
         if (FitGirlRepackDetector.matches(folder) || FreeArcRepackDetector.matches(folder)) return null
         val relative = PayloadLocator.primaryInstaller(GameInstaller.scanExecutables(folder)) ?: return null
         val installer = File(folder, relative.replace('/', File.separatorChar))
         if (!isInno(installer)) return null
-        val failure = extract(context, installer, folder)
+        val failure = extract(context, installer, folder, onProgress)
         if (failure != null) {
             return GameInstaller.inspect(folder).copy(state = InstallState.FAILED, message = failure)
         }
@@ -80,13 +84,18 @@ object InnoSetupExtractor {
         if (PayloadLocator.isInstaller(executable)) marker.delete()
     }
 
-    suspend fun extract(context: Context, installer: File, destination: File): String? {
+    suspend fun extract(
+        context: Context,
+        installer: File,
+        destination: File,
+        onProgress: (Int) -> Unit = {},
+    ): String? {
         if (!isInno(installer)) return "Not an Inno Setup installer"
         if (!destination.mkdirs() && !destination.isDirectory) return "The destination cannot be created"
         val staging = File(destination, STAGING)
         staging.deleteRecursively()
         staging.mkdirs()
-        val failure = runExtract(context.applicationContext, installer, staging)
+        val failure = runExtract(context.applicationContext, installer, staging, onProgress)
         if (failure != null) {
             staging.deleteRecursively()
             return failure
@@ -99,8 +108,14 @@ object InnoSetupExtractor {
         return null
     }
 
-    private suspend fun runExtract(app: Context, installer: File, staging: File): String? =
+    private suspend fun runExtract(
+        app: Context,
+        installer: File,
+        staging: File,
+        onProgress: (Int) -> Unit,
+    ): String? =
         suspendCancellableCoroutine { continuation ->
+            var lastPercent = -1
             val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", installer)
             var boundOk = false
             var unbound = false
@@ -120,7 +135,13 @@ object InnoSetupExtractor {
                         uri,
                         staging,
                         object : ExtractCallback {
-                            override fun onProgress(value: Long, max: Long, file: String) = Unit
+                            override fun onProgress(value: Long, max: Long, file: String) {
+                                if (max <= 0L) return
+                                val percent = ((value * 100L) / max).toInt().coerceIn(0, 100)
+                                if (percent == lastPercent) return
+                                lastPercent = percent
+                                onProgress(percent)
+                            }
 
                             override fun onSuccess() {
                                 Timber.tag("CerberusInstall").i("innoextract finished installer=%s", installer.name)

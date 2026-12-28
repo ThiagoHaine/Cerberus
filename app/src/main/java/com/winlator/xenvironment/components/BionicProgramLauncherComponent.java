@@ -43,6 +43,7 @@ import com.winlator.core.ProcessHelper;
 import com.winlator.core.SharedComponents;
 import com.winlator.core.TarCompressorUtils;
 import com.winlator.core.WineInfo;
+import com.winlator.core.WineUtils;
 import com.winlator.fexcore.FEXCoreManager;
 import com.winlator.fexcore.FEXCorePreset;
 import com.winlator.fexcore.FEXCorePresetManager;
@@ -876,6 +877,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         containerDataChanged = true;
         if (containerDataChanged) container.saveData();
+        WineUtils.ensureOverlayEmulatorDlls(context, container);
     }
 
     private void addBox64EnvVars(EnvVars envVars, boolean enableLogs) {

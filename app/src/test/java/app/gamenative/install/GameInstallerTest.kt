@@ -35,6 +35,13 @@ class GameInstallerTest {
         assertEquals("bin", chosen.workingDirectory)
         assertEquals("-windowed", chosen.launchArgs)
 
+        val gog = File(root, "gog").apply { mkdirs() }
+        File(gog, "MinaTheHollower.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        File(gog, "handler.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        val gogReady = GameInstaller.inspect(gog)
+        assertEquals(InstallState.READY, gogReady.state)
+        assertEquals("MinaTheHollower.exe", gogReady.executable)
+
         File(game, "Second.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
         File(game, GameInstaller.MARKER).delete()
         val pending = GameInstaller.inspect(game)

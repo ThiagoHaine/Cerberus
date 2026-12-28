@@ -132,6 +132,13 @@ class DownloadPipelineTest {
                 officialPath = "Stardew Valley.exe",
             ),
         )
+        assertEquals(
+            "MinaTheHollower.exe",
+            GameExecutableResolver.select(
+                "Mina the Hollower",
+                listOf("MinaTheHollower.exe", "handler.exe"),
+            )?.relativePath,
+        )
     }
 
     @Test

@@ -99,6 +99,7 @@ internal fun CerberusDownloadsPane(
     var installerGame by remember { mutableStateOf<app.gamenative.library.LibraryGame?>(null) }
     var extracting by remember { mutableStateOf(false) }
     var extractingJobId by remember { mutableStateOf<Long?>(null) }
+    var extractPercent by remember { mutableStateOf(-1) }
     var recorded by remember { mutableStateOf<List<LibraryGame>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val knownGames = remember(recorded, games) { (recorded + games).distinctBy { it.id } }
@@ -131,6 +132,7 @@ internal fun CerberusDownloadsPane(
         }
         extracting = true
         extractingJobId = job.id
+        extractPercent = 0
         passwordJob = null
         val main = Handler(Looper.getMainLooper())
         var lastPercent = -1
@@ -141,6 +143,7 @@ internal fun CerberusDownloadsPane(
                         if (percent > lastPercent) {
                             lastPercent = percent
                             main.post {
+                                extractPercent = percent
                                 onInstalled(context.getString(R.string.cerberus_archive_extracting_progress, percent))
                             }
                         }
@@ -157,6 +160,7 @@ internal fun CerberusDownloadsPane(
             }
             extracting = false
             extractingJobId = null
+            extractPercent = -1
             if (inspection.message == DownloadInstallBridge.PASSWORD_REQUIRED) {
                 passwordJob = job
                 passwordRejected = !password.isNullOrEmpty()
@@ -167,10 +171,19 @@ internal fun CerberusDownloadsPane(
             if (inspection.state.name == InstallState.READY.name || inspection.state.name == InstallState.AWAITING_SESSION.name) {
                 TorrentService.command(context, TorrentService.ACTION_RELEASE, job.id)
             }
+            val cover = job.catalogueIdentity
+                ?.removePrefix("steam:")
+                ?.toIntOrNull()
+                ?.let { appId ->
+                    runCatching {
+                        app.gamenative.catalogue.CatalogueRepository.get(context).details(appId).headerUrl
+                    }.getOrNull()
+                }
             val saved = LibraryRepository.create(context).recordInstall(
                 job.name,
                 job.catalogueIdentity,
                 inspection,
+                cover,
             )
             recorded = listOf(saved) + recorded
             if (inspection.state == InstallState.AWAITING_SESSION ||
@@ -286,6 +299,7 @@ internal fun CerberusDownloadsPane(
                     onConfigure = { gameFor(job)?.let { installerGame = it } },
                     installed = gameFor(job),
                     extracting = extractingJobId == job.id,
+                    extractPercent = if (extractingJobId == job.id) extractPercent else -1,
                     onSelectFiles = { filesDialogJob = job },
                 )
             }
@@ -442,9 +456,13 @@ private fun DownloadJobCard(
     onPlay: () -> Unit = {},
     onConfigure: () -> Unit = {},
     extracting: Boolean = false,
+    extractPercent: Int = -1,
 ) {
     val status = cerberusTorrentStatus(job.state)
-    val progress = if (job.totalBytes > 0L) {
+    val showingExtract = extracting && extractPercent in 0..100
+    val progress = if (showingExtract) {
+        extractPercent / 100f
+    } else if (job.totalBytes > 0L) {
         (job.downloadedBytes.toFloat() / job.totalBytes.toFloat()).coerceIn(0f, 1f)
     } else if (job.state == TorrentState.COMPLETED) {
         1f
@@ -494,12 +512,16 @@ private fun DownloadJobCard(
                         )
                         CerberusStatusBadge(visual = status)
                     }
-                    val sizeLine = buildString {
-                        append(formatBytes(job.downloadedBytes))
-                        if (job.totalBytes > 0L) {
-                            append(" / ")
-                            append(formatBytes(job.totalBytes))
-                            append(" (${(progress * 100).toInt()}%)")
+                    val sizeLine = if (showingExtract) {
+                        stringResource(R.string.cerberus_archive_extracting_progress, extractPercent)
+                    } else {
+                        buildString {
+                            append(formatBytes(job.downloadedBytes))
+                            if (job.totalBytes > 0L) {
+                                append(" / ")
+                                append(formatBytes(job.totalBytes))
+                                append(" (${(progress * 100).toInt()}%)")
+                            }
                         }
                     }
                     Text(

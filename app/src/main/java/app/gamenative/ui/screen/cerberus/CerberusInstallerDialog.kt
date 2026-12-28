@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
+import app.gamenative.install.GameInstaller
 import app.gamenative.library.LibraryGame
 
 /**
@@ -73,7 +74,13 @@ internal fun CerberusInstallerDialog(
     var showAdvanced by remember { mutableStateOf(false) }
     var showTraditionalConfirm by remember { mutableStateOf(false) }
     var workingDir by remember(game.id) { mutableStateOf(game.workingDirectory) }
-    var launchArgs by remember(game.id) { mutableStateOf(game.launchArgs) }
+    var launchArgs by remember(game.id) {
+        mutableStateOf(
+            game.launchArgs.ifBlank {
+                if (game.installState == "READY") GameInstaller.DEFAULT_GAME_EXEC_ARGS else ""
+            },
+        )
+    }
 
     val awaitingInstaller = game.installState == "AWAITING_SESSION"
     val fitGirlAwaiting = fitGirlRepack && awaitingInstaller

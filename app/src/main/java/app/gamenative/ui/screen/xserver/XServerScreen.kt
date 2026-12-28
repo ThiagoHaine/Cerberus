@@ -150,6 +150,7 @@ import app.gamenative.utils.downloader.CoreDriverDownloader
 import app.gamenative.utils.protonFixes.CommonControlsV6
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.DebugReportUtils
+import app.gamenative.utils.DotNetGlobalization
 import app.gamenative.utils.GameSessionId
 import app.gamenative.utils.GuestOutputTail
 import app.gamenative.utils.DebugRunParams
@@ -633,6 +634,8 @@ fun XServerScreen(
             else PrefManager.allowedOrientation,
         ),
     )
+
+    ContainerUtils.correctGraphicsDriverForCurrentGpu(context, container)
 
     val xServerState = rememberSaveable(stateSaver = XServerState.Saver) {
         mutableStateOf(
@@ -4650,8 +4653,10 @@ private fun setupXEnvironment(
             envVars.put("SDL_DIRECTINPUT_ENABLED", "1")
             envVars.put("SDL_JOYSTICK_HIDAPI", "1")
         }
-        envVars.put("SDL_JOYSTICK_WGI", "0")
-        envVars.put("SDL_JOYSTICK_RAWINPUT", "0")
+        val preferModernApis = container.inputType == PreferredInputApi.BOTH.ordinal ||
+            container.inputType == PreferredInputApi.AUTO.ordinal
+        envVars.put("SDL_JOYSTICK_WGI", if (preferModernApis) "1" else "0")
+        envVars.put("SDL_JOYSTICK_RAWINPUT", if (preferModernApis) "1" else "0")
         envVars.put("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
         envVars.put("SDL_HINT_FORCE_RAISEWINDOW", "0")
         envVars.put("SDL_ALLOW_TOPMOST", "0")
@@ -4791,6 +4796,7 @@ private fun setupXEnvironment(
         if (!container.isLaunchRealSteam && !container.isLaunchBionicSteam) envVars.put("PROTON_DISABLE_LSTEAMCLIENT", "1")
 
         envVars.putAll(container.envVars)
+        DotNetGlobalization.applyIfUnset(envVars)
         val guestExe = container.executablePath.replace('\\', '/').substringAfterLast('/')
         if (guestExe.equals(app.gamenative.install.FitGirlExtractorTool.BAT_NAME, ignoreCase = true) ||
             app.gamenative.install.FreeArcExtractorTool.isLauncherName(guestExe)
@@ -4822,7 +4828,7 @@ private fun setupXEnvironment(
                 val plan = app.gamenative.install.ExtractionRuntime.planFor(pack)
                 app.gamenative.install.FitGirlExtractor.stagingDir(pack).mkdirs()
                 File(pack, app.gamenative.install.FitGirlExtractorTool.LOG_NAME).delete()
-                gameExecutable = app.gamenative.install.FitGirlExtractorTool.headlessWineCommand(plan)
+                gameExecutable = app.gamenative.install.FitGirlExtractorTool.headlessWineCommand(plan, pack)
                 (guestProgramLauncherComponent as? BionicProgramLauncherComponent)
                     ?.setGuestOutputLog(File(pack, app.gamenative.install.FitGirlExtractorTool.LOG_NAME))
             }
@@ -5216,12 +5222,11 @@ private fun getWineStartCommand(
         val executableDir = gameFolderPath + "/" + executablePath.substringBeforeLast("/", "").substringBeforeLast("\\", "")
         guestProgramLauncherComponent.workingDir = File(if (executableDir.endsWith("/")) gameFolderPath else executableDir)
         envVars.put("WINEPATH", "A:\\")
-        // The file manager stays open because it is the desktop program. winhandler
-        // starts the exe and then exits, which closes the session. The game itself
-        // has to be that program, quoted the same way as wfm.exe.
-        val guest = app.gamenative.install.WindowsGuestCommand.desktopProgram(executablePath)
+        // winhandler stays alive as the desktop program, starts the game, and
+        // completes the INIT handshake that XInput and DirectInput need.
+        val guest = app.gamenative.install.WindowsGuestCommand.argument(executablePath)
         Timber.tag("XServerScreen").i("custom game command=%s folder=%s", guest, gameFolderPath)
-        return guest
+        return "winhandler.exe $guest"
     } else {
         Timber.tag("XServerScreen").e("Refusing to launch $appId: only a local Windows game is supported")
         "\"wfm.exe\""
@@ -5731,6 +5736,7 @@ private suspend fun setupWineSystemFiles(
         container.putExtra("dxwrapper", xServerState.value.dxwrapper)
         containerDataChanged = true
     }
+    WineUtils.ensureOverlayDxWrapperDlls(context, container)
 
     if (xServerState.value.dxwrapper == "cnc-ddraw") envVars.put("CNC_DDRAW_CONFIG_FILE", "C:\\ProgramData\\cnc-ddraw\\ddraw.ini")
 
@@ -5813,6 +5819,7 @@ private suspend fun setupWineSystemFiles(
         WineUtils.createDosdevicesSymlinks(context, container)
         // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
         CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
+        if (gameSession) WineUtils.ensureGamepadServices(container)
     }
 
     val effectiveStartupSelection = container.startupSelection

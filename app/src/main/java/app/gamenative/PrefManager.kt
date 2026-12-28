@@ -934,7 +934,7 @@ object PrefManager {
 
     private val EXEC_ARGS = stringPreferencesKey("exec_args")
     var execArgs: String
-        get() = getPref(EXEC_ARGS, "")
+        get() = getPref(EXEC_ARGS, app.gamenative.install.GameInstaller.DEFAULT_GAME_EXEC_ARGS)
         set(value) {
             setPref(EXEC_ARGS, value)
         }

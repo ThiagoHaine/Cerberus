@@ -42,6 +42,43 @@ object ContainerUtils {
         val name: String,
     )
 
+    /**
+     * A known config matched to another GPU can leave `Wrapper` on a Mali device.
+     * Mali defaults to `Wrapper-gamenative`; `Wrapper` failed to create a D3D11 device
+     * for Gang Beasts on Mali-G615.
+     */
+    fun shouldReplaceMismatchedWrapper(
+        currentRenderer: String,
+        matchedGpu: String,
+        graphicsDriver: String,
+        adreno: Boolean,
+    ): Boolean {
+        if (adreno) return false
+        if (!graphicsDriver.equals("Wrapper", ignoreCase = true)) return false
+        if (matchedGpu.isBlank() || currentRenderer.isBlank()) return false
+        return !matchedGpu.contains(currentRenderer, ignoreCase = true) &&
+            !currentRenderer.contains(matchedGpu, ignoreCase = true)
+    }
+
+    fun correctGraphicsDriverForCurrentGpu(context: Context, container: Container): Boolean {
+        val current = GPUInformation.getRenderer(context).orEmpty()
+        val matched = container.getExtra("configMatchedGpu")
+        if (!shouldReplaceMismatchedWrapper(current, matched, container.graphicsDriver, GPUInformation.isAdrenoGPU(context))) {
+            return false
+        }
+        container.graphicsDriver = "Wrapper-gamenative"
+        val config = KeyValueSet(container.graphicsDriverConfig)
+        if (config.get("bcnEmulationType").isEmpty() || config.get("bcnEmulationType").equals("software", ignoreCase = true)) {
+            config.put("bcnEmulationType", "compute")
+            config.put("bcnEmulationCache", "1")
+        }
+        container.graphicsDriverConfig = config.toString()
+        container.putExtra("lastInstalledMainWrapper", "Wrapper-gamenative")
+        container.saveData()
+        Timber.i("Graphics driver Wrapper replaced with Wrapper-gamenative for $current (config matched $matched)")
+        return true
+    }
+
     const val WRAPPER_TURNIP_CAPABLE = "Turnip v26.2.0 R4"
     const val WRAPPER_ADRENO_85X = "Rutabaga-26.10.10"
     const val WRAPPER_ADRENO_8ELITE_GEN5 = "Turnip Adreno Driver T26 (@Mr_Purple_666)"

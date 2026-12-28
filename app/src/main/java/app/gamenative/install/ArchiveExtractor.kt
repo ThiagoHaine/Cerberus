@@ -90,7 +90,7 @@ internal object ArchiveExtractor {
                             }
                             output.write(buffer, 0, read)
                             progress(written)
-                            if (declared > 0L) fraction((written.toFloat() / declared).coerceIn(0f, 1f))
+                            if (declared > 0L) fraction(byteFraction(written, declared))
                         }
                     }
                 }
@@ -122,6 +122,9 @@ internal object ArchiveExtractor {
                 Archive.readAddPassphrase(handle, password.toByteArray(Charsets.UTF_8))
             }
             Archive.readOpenFileName(handle, archive.absolutePath.toByteArray(Charsets.UTF_8), 1024L * 1024L)
+            // Bytes read from the archive, including sibling volumes. Output size is larger
+            // than the compressed file, so written/length reaches the ceiling at the start.
+            val span = archiveByteSpan(archive)
             var written = 0L
             while (true) {
                 if (cancelled()) {
@@ -169,8 +172,8 @@ internal object ArchiveExtractor {
                         buffer.get(bytes)
                         output.write(bytes)
                         progress(written)
-                        val span = archive.length().coerceAtLeast(1L)
-                        fraction((written.toFloat() / span).coerceIn(0f, 0.99f))
+                        val consumed = runCatching { Archive.filterBytes(handle, -1) }.getOrDefault(0L)
+                        if (consumed > 0L) fraction(byteFraction(consumed, span))
                     }
                 }
             }
@@ -205,8 +208,8 @@ internal object ArchiveExtractor {
         val callback = object : UnrarCallback {
             override fun isNextVolumeReady(nextVolume: Volume): Boolean = !cancelled()
             override fun volumeProgressChanged(current: Long, total: Long) {
-                val span = if (total > 0L) total else archive.length().coerceAtLeast(1L)
-                volumeFraction = (current.toFloat() / span.toFloat()).coerceIn(0f, 1f)
+                val span = if (total > 0L) total else archiveByteSpan(archive)
+                volumeFraction = byteFraction(current, span)
                 fraction(volumeFraction)
             }
         }
@@ -242,7 +245,7 @@ internal object ArchiveExtractor {
                         return failed(destination, "Not enough free space")
                     }
                     progress(written)
-                    val unpackFraction = (written.toFloat() / totalUnpack.toFloat()).coerceIn(0f, 1f)
+                    val unpackFraction = byteFraction(written, totalUnpack)
                     fraction(maxOf(volumeFraction, unpackFraction))
                 }
             }
@@ -263,6 +266,55 @@ internal object ArchiveExtractor {
             return inspection.copy(state = InstallState.INSTALLING, message = "Extracted")
         }
         return inspection
+    }
+
+    /** Share of [total] already done. Zero when the total is unknown, never a ceiling short of the end. */
+    fun byteFraction(done: Long, total: Long): Float {
+        if (done <= 0L || total <= 0L) return 0f
+        return (done.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
+    }
+
+    /**
+     * Compressed bytes libarchive will read. Split archives keep the rest of the
+     * set beside the first volume; the first file alone would finish the bar early.
+     */
+    fun archiveByteSpan(archive: File): Long {
+        val sum = archivePeers(archive).sumOf { file -> if (file.isFile) file.length() else 0L }
+        return sum.coerceAtLeast(archive.length()).coerceAtLeast(1L)
+    }
+
+    fun archivePeers(archive: File): List<File> {
+        val folder = archive.parentFile ?: return listOf(archive)
+        val name = archive.name
+        val partRar = Regex("""(?i)^(.+)\.part\d+\.rar$""").matchEntire(name)
+        if (partRar != null) {
+            val stem = Regex.escape(partRar.groupValues[1])
+            return peers(folder, archive, Regex("(?i)^$stem\\.part\\d+\\.rar$"))
+        }
+        val split7z = Regex("""(?i)^(.+\.7z)\.\d{3}$""").matchEntire(name)
+        if (split7z != null) {
+            val stem = Regex.escape(split7z.groupValues[1])
+            return peers(folder, archive, Regex("(?i)^$stem\\.\\d{3}$"))
+        }
+        val rar = Regex("""(?i)^(.+)\.(?:rar|r\d{2})$""").matchEntire(name)
+        if (rar != null) {
+            val stem = Regex.escape(rar.groupValues[1])
+            return peers(folder, archive, Regex("(?i)^$stem\\.(?:rar|r\\d{2})$"))
+        }
+        val zip = Regex("""(?i)^(.+)\.(?:zip|z\d{2})$""").matchEntire(name)
+        if (zip != null) {
+            val stem = Regex.escape(zip.groupValues[1])
+            return peers(folder, archive, Regex("(?i)^$stem\\.(?:zip|z\\d{2})$"))
+        }
+        return listOf(archive)
+    }
+
+    private fun peers(folder: File, archive: File, pattern: Regex): List<File> {
+        val found = folder.listFiles()
+            ?.filter { it.isFile && pattern.matches(it.name) }
+            .orEmpty()
+            .sortedBy { it.name.lowercase() }
+        return found.ifEmpty { listOf(archive) }
     }
 
     fun safeChild(root: File, entryName: String): File? {

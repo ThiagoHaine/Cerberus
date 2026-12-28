@@ -179,7 +179,7 @@ object FitGirlExtractorTool {
      * rewrites [LOG_NAME], which the close dialog reads. Proton cmd has no `mode`;
      * the console size is HKCU\Console.
      */
-    fun writeLauncherBat(folder: File, stagingName: String = FitGirlExtractor.STAGING_GUEST): File {
+    fun writeLauncherBat(folder: File, stagingName: String = FitGirlExtractor.stagingGuest(folder)): File {
         val bat = File(folder, BAT_NAME)
         val command = installCommand(stagingName)
         // Use relative REPACK/TARGET after cd. Wine cmd mangles "%CD%\..." when the pack
@@ -208,14 +208,14 @@ object FitGirlExtractorTool {
      * Legacy bat when [ExtractionRuntime.LEGACY_MARKER] is present. Otherwise the
      * install command carries the process budget and the documented worker caps.
      */
-    fun writeSessionBat(folder: File, stagingName: String = FitGirlExtractor.STAGING_GUEST): File {
+    fun writeSessionBat(folder: File, stagingName: String = FitGirlExtractor.stagingGuest(folder)): File {
         if (ExtractionRuntime.legacyRequested(folder)) return writeLauncherBat(folder, stagingName)
         return writeBudgetBat(folder, stagingName, ExtractionRuntime.planFor(folder))
     }
 
     fun writeBudgetBat(
         folder: File,
-        stagingName: String = FitGirlExtractor.STAGING_GUEST,
+        stagingName: String = FitGirlExtractor.stagingGuest(folder),
         plan: ExtractionRuntime.Plan,
     ): File {
         val bat = File(folder, BAT_NAME)
@@ -250,9 +250,9 @@ object FitGirlExtractorTool {
      * Wine starts arc-unpack itself. The Android side owns the working directory,
      * the log and the exit marker, so explorer, cmd and the console watcher stay out.
      */
-    fun headlessWineCommand(plan: ExtractionRuntime.Plan): String {
+    fun headlessWineCommand(plan: ExtractionRuntime.Plan, pack: File): String {
         val program = WindowsGuestCommand.desktopProgram(EXE_NAME)
-        return "wine $program ${budgetCommand(FitGirlExtractor.STAGING_GUEST, plan)}"
+        return "wine $program ${budgetCommand(FitGirlExtractor.stagingGuest(pack), plan)}"
     }
 
     fun budgetCommand(stagingName: String, plan: ExtractionRuntime.Plan): String {

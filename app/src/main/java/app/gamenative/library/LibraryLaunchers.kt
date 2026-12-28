@@ -27,20 +27,15 @@ import timber.log.Timber
  * the Cerberus icon.
  */
 internal object LibraryLaunchers {
-    suspend fun onBecameReady(context: Context, game: LibraryGame) {
-        if (LauncherSuppressionStore.isSuppressed(context, game.id)) return
-        if (isEnabled(context, game.id)) return
-        if (!GameLauncherPolicy.shouldAutoPin(
-                previousState = null,
-                newState = game.installState,
-                hasExecutable = !game.executable.isNullOrBlank(),
-                suppressed = false,
-                pinEnabled = false,
-            )
-        ) {
-            return
-        }
-        publish(context, game, manual = false)
+    /**
+     * Whether the shell should ask before pinning. The shortcut itself is unchanged;
+     * only an explicit yes, or the status-menu actions, call [create].
+     */
+    suspend fun shouldPrompt(context: Context, game: LibraryGame): Boolean {
+        if (game.installState != GameLauncherPolicy.READY || game.executable.isNullOrBlank()) return false
+        if (LauncherSuppressionStore.isSuppressed(context, game.id)) return false
+        if (isEnabled(context, game.id)) return false
+        return true
     }
 
     suspend fun create(context: Context, game: LibraryGame) {

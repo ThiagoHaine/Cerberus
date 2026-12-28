@@ -194,6 +194,10 @@ public class ControllerManager {
      */
     public static boolean isGameController(InputDevice device) {
         if (device == null) return false;
+        // Wayfinder and similar helpers disable AYN's original pad and leave a
+        // clone in its place. The disabled node still appears in getInputDeviceIds(),
+        // and assigning it as Player 2 makes Wine enumerate a second, idle Xbox pad.
+        if (!device.isEnabled()) return false;
 
         boolean isGamepad = device.supportsSource(InputDevice.SOURCE_GAMEPAD);
         boolean isJoystick = device.supportsSource(InputDevice.SOURCE_JOYSTICK);

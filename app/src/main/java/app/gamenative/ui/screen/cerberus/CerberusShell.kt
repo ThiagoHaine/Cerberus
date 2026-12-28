@@ -73,6 +73,55 @@ import timber.log.Timber
 
 private enum class CerberusSection { Home, Explore, Library, Downloads, Sources, Settings }
 
+private data class LauncherOffer(val id: String, val title: String)
+
+@Composable
+private fun LauncherOfferDialog(
+    gameTitle: String,
+    onConfirm: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val title = gameTitle.ifBlank { stringResource(R.string.cerberus_launcher_fallback_name) }
+    AlertDialog(
+        onDismissRequest = onDecline,
+        containerColor = CerberusTokens.bgSurfaceElevated,
+        titleContentColor = CerberusTokens.textPrimary,
+        textContentColor = CerberusTokens.textSecondary,
+        shape = RoundedCornerShape(CerberusTokens.radiusXl),
+        title = {
+            Text(
+                text = stringResource(R.string.cerberus_launcher_offer_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = CerberusTokens.textPrimary,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.cerberus_launcher_offer_body, title),
+                style = MaterialTheme.typography.bodyMedium,
+                color = CerberusTokens.textSecondary,
+            )
+        },
+        confirmButton = {
+            CerberusPrimaryButton(
+                text = stringResource(R.string.yes),
+                onClick = onConfirm,
+            )
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDecline,
+                modifier = Modifier.heightIn(min = CerberusTokens.touch),
+            ) {
+                Text(
+                    text = stringResource(R.string.no),
+                    color = CerberusTokens.textSecondary,
+                )
+            }
+        },
+    )
+}
+
 private fun CerberusSection.destination(): CerberusDestination? = when (this) {
     CerberusSection.Home -> CerberusDestination.Home
     CerberusSection.Explore -> CerberusDestination.Explore
@@ -98,8 +147,21 @@ fun CerberusShell(
     val context = LocalContext.current
     val repository = remember { LibraryRepository.create(context) }
     val appContext = context.applicationContext
+    val pendingLauncherId = rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingLauncherTitle = rememberSaveable { mutableStateOf("") }
+    val queuedLauncherOffers = remember { mutableStateListOf<LauncherOffer>() }
     remember(appContext) {
-        LibraryRepository.onEnteredReady = { game -> LibraryLaunchers.onBecameReady(appContext, game) }
+        LibraryRepository.onEnteredReady = { game ->
+            if (LibraryLaunchers.shouldPrompt(appContext, game)) withContext(Dispatchers.Main.immediate) {
+                val offer = LauncherOffer(game.id, game.title)
+                if (pendingLauncherId.value == null) {
+                    pendingLauncherId.value = offer.id
+                    pendingLauncherTitle.value = offer.title
+                } else if (pendingLauncherId.value != offer.id && queuedLauncherOffers.none { it.id == offer.id }) {
+                    queuedLauncherOffers.add(offer)
+                }
+            }
+        }
         LibraryRepository.onRemoved = { id -> LibraryLaunchers.disableQuietly(appContext, id) }
         true
     }
@@ -218,6 +280,7 @@ fun CerberusShell(
         repository.finishOpenSessions()
         repository.reconcileInterrupted()
         repository.refreshFromDisk()
+        repository.refreshCatalogueArt(context)
         repository.settleOutstanding(context)
         CerberusInstalls.restoreReadyDownloads(context, repository)
         CerberusSessionSignals.setInGame(context, false)
@@ -330,8 +393,32 @@ fun CerberusShell(
         }
     }
 
+    fun advanceLauncherOffer() {
+        val next = queuedLauncherOffers.removeFirstOrNull()
+        if (next == null) {
+            pendingLauncherId.value = null
+            pendingLauncherTitle.value = ""
+        } else {
+            pendingLauncherId.value = next.id
+            pendingLauncherTitle.value = next.title
+        }
+    }
+
     CerberusTheme {
         CerberusAppUpdate(gameRunning = showRuntime || PluviaApp.xEnvironment != null)
+        pendingLauncherId.value?.let { libraryId ->
+            LauncherOfferDialog(
+                gameTitle = pendingLauncherTitle.value,
+                onConfirm = {
+                    advanceLauncherOffer()
+                    scope.launch {
+                        val game = withContext(Dispatchers.IO) { repository.find(libraryId) } ?: return@launch
+                        LibraryLaunchers.create(context, game)
+                    }
+                },
+                onDecline = { advanceLauncherOffer() },
+            )
+        }
         if (showRuntime) {
             Column(
                 modifier = Modifier
@@ -819,15 +906,35 @@ private suspend fun launchGame(
             val installer = app.gamenative.install.PayloadLocator.primaryInstaller(GameInstaller.scanExecutables(folder))
                 ?.let { File(folder, it.replace('/', File.separatorChar)) }
             if (installer != null && app.gamenative.install.InnoSetupExtractor.isInno(installer)) {
-                onNotice(context.getString(R.string.cerberus_inno_extracting))
-                val unpacked = app.gamenative.install.InnoSetupExtractor.unpackInstaller(context, folder)
+                onNotice(context.getString(R.string.cerberus_archive_extracting_progress, 0))
+                val main = android.os.Handler(android.os.Looper.getMainLooper())
+                var lastPercent = -1
+                val unpacked = app.gamenative.install.InnoSetupExtractor.unpackInstaller(context, folder) { percent ->
+                    if (percent <= lastPercent) return@unpackInstaller
+                    lastPercent = percent
+                    val text = context.getString(R.string.cerberus_archive_extracting_progress, percent)
+                    main.post { onNotice(text) }
+                }
                 if (unpacked != null) {
-                    repository.recordInstall(game.title, game.catalogueIdentity, unpacked, game.coverUrl)
-                    if (unpacked.state == app.gamenative.install.InstallState.FAILED) {
-                        onNotice(unpacked.message.ifBlank { context.getString(R.string.cerberus_inno_failed) })
+                    val appId = game.catalogueIdentity?.removePrefix("steam:")?.toLongOrNull()
+                    val settled = if (unpacked.state == app.gamenative.install.InstallState.FAILED) {
+                        unpacked
+                    } else {
+                        app.gamenative.download.InstallationPipeline(
+                            app.gamenative.download.SteamAppInfoProvider.create(context),
+                        ).prepare(
+                            folder = File(unpacked.folder),
+                            appId = appId,
+                            options = app.gamenative.download.DownloadPreferences.options(context),
+                            gameName = game.title,
+                        )
+                    }
+                    repository.recordInstall(game.title, game.catalogueIdentity, settled, game.coverUrl)
+                    if (settled.state == app.gamenative.install.InstallState.FAILED) {
+                        onNotice(settled.message.ifBlank { context.getString(R.string.cerberus_inno_failed) })
                         return
                     }
-                    if (unpacked.state != app.gamenative.install.InstallState.READY) {
+                    if (settled.state != app.gamenative.install.InstallState.READY) {
                         onNotice(context.getString(R.string.cerberus_choose_exe))
                         return
                     }

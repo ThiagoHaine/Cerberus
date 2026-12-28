@@ -3792,6 +3792,8 @@
     <string name="cerberus_launcher_unsupported">Esta tela inicial não aceita atalhos fixados.</string>
     <string name="cerberus_launcher_other_session">Outro jogo já está em execução.</string>
     <string name="cerberus_launcher_fallback_name">Jogo</string>
+    <string name="cerberus_launcher_offer_title">Instalação concluída</string>
+    <string name="cerberus_launcher_offer_body">Quer adicionar um atalho de %1$s na tela inicial?</string>
     <string name="cerberus_status_installing">Instalando…</string>
     <string name="cerberus_status_awaiting_session">Instalador pendente</string>
     <string name="cerberus_status_missing">Pasta não encontrada</string>

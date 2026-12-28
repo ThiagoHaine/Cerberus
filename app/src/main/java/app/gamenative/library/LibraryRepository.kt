@@ -82,6 +82,28 @@ class LibraryRepository internal constructor(
 
     suspend fun all(): List<LibraryGame> = dao.all().map { it.toModel() }
 
+    /**
+     * Newer Steam titles no longer publish the unhashed library_600x900 URL.
+     * The hashed header from the public appdetails cache is what Explore already shows.
+     */
+    suspend fun refreshCatalogueArt(context: Context) {
+        val catalogue = app.gamenative.catalogue.CatalogueRepository.get(context)
+        dao.all().forEach { row ->
+            val appId = GameLauncherPolicy.steamAppId(row.catalogueIdentity, row.id)?.toInt() ?: return@forEach
+            val current = row.toModel()
+            if (!current.coverUrl.isNullOrBlank() && current.coverUrl.contains("/apps/$appId/") &&
+                current.coverUrl.substringAfter("/apps/$appId/").contains('/')
+            ) {
+                return@forEach
+            }
+            val details = runCatching { catalogue.details(appId) }.getOrNull() ?: return@forEach
+            val cover = details.headerUrl?.takeIf { it.isNotBlank() } ?: details.capsuleUrl?.takeIf { it.isNotBlank() }
+                ?: return@forEach
+            if (cover == current.coverUrl) return@forEach
+            save(current, current.copy(coverUrl = cover, title = details.name.ifBlank { current.title }))
+        }
+    }
+
     suspend fun refreshFromDisk() {
         dao.all().filter { it.folder != null }.forEach { row ->
             val folder = File(row.folder!!)

@@ -1,6 +1,7 @@
 package app.gamenative.install
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PayloadLocatorTest {
@@ -14,5 +15,12 @@ class PayloadLocatorTest {
             ),
         )
         assertEquals("Moonlighter GOG/setup_moonlighter_1.14.37_(48034).exe", chosen)
+    }
+
+    @Test
+    fun gogHandlerIsNotAGameExecutable() {
+        assertTrue(PayloadLocator.isAuxiliary("handler.exe"))
+        assertTrue(!PayloadLocator.isGameExecutable("handler.exe"))
+        assertTrue(PayloadLocator.isGameExecutable("MinaTheHollower.exe"))
     }
 }

@@ -5,6 +5,7 @@ import app.gamenative.PrefManager
 import com.winlator.container.Container
 import com.winlator.xenvironment.ImageFs
 import java.io.File
+import java.security.MessageDigest
 import timber.log.Timber
 
 /**
@@ -26,18 +27,33 @@ object FitGirlExtractor {
      * A leading dot in the name confuses some Wine/codec paths.
      */
     const val STAGING = "cerberus-fg-staging"
-    /** Wine path. `Z:` is the imagefs root, so this is outside drive `A:`. */
+    /** Shared parent on `Z:`. Each pack unpacks into its own child of this folder. */
     const val STAGING_GUEST = "Z:\\home\\xuser\\$STAGING"
     private const val LEGACY_STAGING = ".cerberus-fg-staging"
+    private const val OWNER_MARKER = ".cerberus-fg-owner"
 
-    /** Host folder matching [STAGING_GUEST]: `{app}/files/imagefs/home/xuser`. */
+    /**
+     * Host folder for this pack only: `{app}/files/imagefs/home/xuser/cerberus-fg-staging/<id>`.
+     * A shared staging directory let `refreshFromDisk` promote one game into another pack.
+     */
     fun stagingDir(pack: File): File {
         val appRoot = pack.parentFile?.parentFile ?: return File(pack, STAGING)
-        return File(appRoot, "files/imagefs/home/xuser/$STAGING")
+        return File(File(appRoot, "files/imagefs/home/xuser/$STAGING"), stagingId(pack))
+    }
+
+    /** Wine path matching [stagingDir]. `Z:` is the imagefs root, outside drive `A:`. */
+    fun stagingGuest(pack: File): String = "$STAGING_GUEST\\${stagingId(pack)}"
+
+    fun stagingId(pack: File): String {
+        val path = runCatching { pack.canonicalFile.absolutePath }.getOrDefault(pack.absolutePath)
+        return MessageDigest.getInstance("SHA-256")
+            .digest(path.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
     }
 
     fun hasStaging(pack: File): Boolean =
-        stagingDir(pack).isDirectory ||
+        ownedStaging(pack) != null ||
             File(pack, STAGING).isDirectory ||
             File(pack, LEGACY_STAGING).isDirectory
     const val MESSAGE = "Extract FitGirl volumes without the installer"
@@ -79,7 +95,8 @@ object FitGirlExtractor {
             ?: return failed(pack, "arc-unpack.exe is unavailable")
         val staging = stagingDir(pack)
         staging.mkdirs()
-        val bat = FitGirlExtractorTool.writeSessionBat(pack, STAGING_GUEST)
+        writeOwner(staging, pack)
+        val bat = FitGirlExtractorTool.writeSessionBat(pack, stagingGuest(pack))
         // Args live inside the bat (absolute %CD% paths + log). Empty launchArgs avoid the
         // "exe steals empty argv" Wine path that broke the first Skul spike.
         GameInstaller.choose(
@@ -118,7 +135,7 @@ object FitGirlExtractor {
     fun guestArgs(
         @Suppress("UNUSED_PARAMETER") staging: File,
         @Suppress("UNUSED_PARAMETER") pack: File = staging.parentFile ?: staging,
-    ): String = FitGirlExtractorTool.installCommand(STAGING_GUEST)
+    ): String = FitGirlExtractorTool.installCommand(stagingGuest(pack))
 
     /**
      * Pin the container to Proton x86_64 + Box64 for `arc-unpack.exe`.
@@ -201,8 +218,8 @@ object FitGirlExtractor {
      * is "game .exe on disk", not "bins gone".
      */
     fun finalizeIfNeeded(folder: File): InstallInspection {
-        val outside = stagingDir(folder)
-        val staging = if (outside.isDirectory) outside else File(folder, STAGING)
+        val outside = ownedStaging(folder)
+        val staging = outside ?: File(folder, STAGING)
         var promoted = false
         if (staging.isDirectory) {
             val stagedExecutables = GameInstaller.scanExecutables(staging)
@@ -289,11 +306,13 @@ object FitGirlExtractor {
     }
 
     fun beginInteractive(folder: File): InstallInspection {
-        stagingDir(folder).mkdirs()
+        val staging = stagingDir(folder)
+        staging.mkdirs()
+        writeOwner(staging, folder)
         val exe = File(folder, FitGirlExtractorTool.EXE_NAME)
         val bat = if (exe.isFile) {
             ExtractionRuntime.noteOutcome(folder)
-            FitGirlExtractorTool.writeSessionBat(folder, STAGING_GUEST)
+            FitGirlExtractorTool.writeSessionBat(folder, stagingGuest(folder))
         } else {
             File(folder, FitGirlExtractorTool.BAT_NAME)
         }
@@ -325,6 +344,27 @@ object FitGirlExtractor {
 
     /** unarc.dll takes ANSI paths; reject obvious non-Latin-1 folder names. */
     fun isAnsiSafe(path: String): Boolean = path.all { ch -> ch.code in 32..126 || ch == '/' || ch == '\\' }
+
+    /**
+     * Staging that belongs to [pack]. A directory without an owner marker is accepted
+     * only at this pack's own path, so a leftover shared folder cannot be promoted
+     * into the wrong game.
+     */
+    private fun ownedStaging(pack: File): File? {
+        val staging = stagingDir(pack)
+        if (!staging.isDirectory) return null
+        val owner = File(staging, OWNER_MARKER)
+        if (!owner.isFile) return staging
+        val recorded = owner.readText().trim()
+        val expected = runCatching { pack.canonicalFile.absolutePath }.getOrDefault(pack.absolutePath)
+        return staging.takeIf { recorded.equals(expected, ignoreCase = true) }
+    }
+
+    private fun writeOwner(staging: File, pack: File) {
+        if (!staging.isDirectory && !staging.mkdirs()) return
+        val path = runCatching { pack.canonicalFile.absolutePath }.getOrDefault(pack.absolutePath)
+        File(staging, OWNER_MARKER).writeText(path)
+    }
 
     private fun writeState(folder: File, state: String, message: String) {
         if (!folder.mkdirs() && !folder.isDirectory) return

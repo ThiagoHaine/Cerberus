@@ -473,6 +473,9 @@ public class ExternalController {
     public static boolean isGameController(InputDevice device) {
         if (device == null) return false;
         if (device.isVirtual()) return false;
+        // Keep the same disabled-pad filter as ControllerManager so a hidden
+        // handheld clone cannot be adopted as the live Player 1 device.
+        if (!device.isEnabled()) return false;
 
         boolean isGamepad = device.supportsSource(InputDevice.SOURCE_GAMEPAD);
         boolean isJoystick = device.supportsSource(InputDevice.SOURCE_JOYSTICK);

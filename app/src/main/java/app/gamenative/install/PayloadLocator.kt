@@ -47,6 +47,8 @@ internal object PayloadLocator {
     fun isAuxiliary(relativePath: String): Boolean {
         val normalized = relativePath.replace('\\', '/')
         val name = normalized.substringAfterLast('/').lowercase()
+        // GOG offline installers drop a small helper next to the game. It is not playable.
+        if (name == "handler.exe") return true
         if (auxiliaryFolder.containsMatchIn(normalized) ||
             normalized.contains("_CommonRedist", ignoreCase = true)
         ) {

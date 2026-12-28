@@ -14,7 +14,7 @@ class FitGirlExtractorTest {
         val staging = File(pack, "cerberus-fg-staging")
         val args = FitGirlExtractor.guestArgs(staging, pack)
         assertEquals(
-            "install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}",
+            "install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.stagingGuest(pack)}",
             args,
         )
         assertFalse(args.contains("pause", ignoreCase = true))
@@ -28,7 +28,7 @@ class FitGirlExtractorTest {
         val staging = File(pack, FitGirlExtractor.STAGING)
         val args = FitGirlExtractor.guestArgs(staging, pack)
         assertEquals(
-            "install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}",
+            "install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.stagingGuest(pack)}",
             args,
         )
         assertFalse(args.contains("--no-script"))
@@ -40,14 +40,14 @@ class FitGirlExtractorTest {
         File(pack, "inner.fgpack").writeBytes(ByteArray(4))
         val bat = FitGirlExtractorTool.writeLauncherBat(pack)
         val text = bat.readText()
-        assertTrue(text.contains("install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}"))
+        assertTrue(text.contains("install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.stagingGuest(pack)}"))
         assertFalse(text.contains("mode con"))
         assertFalse(text.contains("--no-script"))
         assertFalse(text.contains("--components"))
         assertFalse(text.contains("2>&1"))
         assertFalse(text.contains(">${FitGirlExtractorTool.OUT_NAME}"))
         assertTrue(text.contains("if exist ${FitGirlExtractorTool.CONSOLE_LOG_NAME} start /b ${FitGirlExtractorTool.CONSOLE_LOG_NAME} ${FitGirlExtractorTool.LOG_NAME} ${FitGirlExtractorTool.CONSOLE_LOG_STOP}"))
-        assertTrue(text.contains("${FitGirlExtractorTool.EXE_NAME} install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}\r\n"))
+        assertTrue(text.contains("${FitGirlExtractorTool.EXE_NAME} install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.stagingGuest(pack)}\r\n"))
         assertFalse(text.contains("echo("))
         assertFalse(text.contains("cerberus-arc-unpack-con.bat"))
         assertTrue(text.contains("echo exit=%ERR%"))
@@ -63,14 +63,40 @@ class FitGirlExtractorTest {
         val bat = FitGirlExtractorTool.writeLauncherBat(pack)
         val text = bat.readText()
         assertTrue(
-            text.contains("install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}"),
+            text.contains("install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.stagingGuest(pack)}"),
         )
         assertFalse(text.contains("--no-script"))
         assertFalse(text.contains("cerberus-fg-held"))
         assertFalse(text.contains("CERBERUS_WROTE"))
         assertFalse(text.contains("2>&1"))
         assertTrue(text.contains("if exist ${FitGirlExtractorTool.CONSOLE_LOG_NAME} start /b ${FitGirlExtractorTool.CONSOLE_LOG_NAME} ${FitGirlExtractorTool.LOG_NAME} ${FitGirlExtractorTool.CONSOLE_LOG_STOP}"))
-        assertTrue(text.contains("${FitGirlExtractorTool.EXE_NAME} install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.STAGING_GUEST}\r\n"))
+        assertTrue(text.contains("${FitGirlExtractorTool.EXE_NAME} install --no-elevate --memory-limit 4 --jobs 2 . ${FitGirlExtractor.stagingGuest(pack)}\r\n"))
+    }
+
+    @Test
+    fun finalizeDoesNotPromoteAnotherPackStaging() {
+        val root = File("build/fitgirl-cross-pack").apply { deleteRecursively(); mkdirs() }
+        val games = File(root, "CustomGames").apply { mkdirs() }
+        val stardew = File(games, "Stardew Valley [FitGirl Repack]").apply { mkdirs() }
+        val human = File(games, "Human Fall Flat [FitGirl Repack]").apply { mkdirs() }
+        writeInno(File(stardew, "setup.exe"))
+        File(stardew, "fg-01.bin").writeBytes(ByteArray(16))
+        writeInno(File(human, "setup.exe"))
+        File(human, "fg-01.bin").writeBytes(ByteArray(16))
+        val humanStaging = FitGirlExtractor.stagingDir(human).apply { mkdirs() }
+        File(humanStaging, "Human.exe").writeBytes(byteArrayOf(0x4D, 0x5A))
+        File(humanStaging, ".cerberus-fg-owner").writeText(human.canonicalFile.absolutePath)
+
+        val stardewReady = FitGirlExtractor.finalizeIfNeeded(stardew)
+        assertFalse(File(stardew, "Human.exe").isFile)
+        assertTrue(stardewReady.state != InstallState.READY)
+        assertTrue(File(humanStaging, "Human.exe").isFile)
+
+        val humanReady = FitGirlExtractor.finalizeIfNeeded(human)
+        assertEquals(InstallState.READY, humanReady.state)
+        assertEquals("Human.exe", humanReady.executable)
+        assertTrue(File(human, "Human.exe").isFile)
+        assertFalse(File(stardew, "Human.exe").isFile)
     }
 
     @Test

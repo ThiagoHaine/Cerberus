@@ -92,9 +92,15 @@ public class WineRegistryEditor implements Closeable {
     @Override
     public void close() {
         if (modified && cloneFile.exists()) {
-            cloneFile.renameTo(file);
+            replaceFile(cloneFile, file);
         }
         else cloneFile.delete();
+    }
+
+    private static boolean replaceFile(File source, File destination) {
+        if (source.renameTo(destination)) return true;
+        if (!FileUtils.copy(source, destination)) return false;
+        return source.delete() || !source.exists();
     }
 
     private void resetLastParentKeyPositionIfNeed(String newKey) {
@@ -152,7 +158,7 @@ public class WineRegistryEditor implements Closeable {
 
         if (success) {
             modified = true;
-            tempFile.renameTo(cloneFile);
+            replaceFile(tempFile, cloneFile);
             return new Location(offset, totalLength, totalLength);
         }
         else {
@@ -299,7 +305,7 @@ public class WineRegistryEditor implements Closeable {
 
         if (success) {
             modified = true;
-            tempFile.renameTo(cloneFile);
+            replaceFile(tempFile, cloneFile);
         }
         else tempFile.delete();
     }
@@ -415,7 +421,7 @@ public class WineRegistryEditor implements Closeable {
         }
         if (success) {
             this.modified = true;
-            tempFile.renameTo(this.cloneFile);
+            replaceFile(tempFile, this.cloneFile);
         } else {
             tempFile.delete();
         }
@@ -478,7 +484,7 @@ public class WineRegistryEditor implements Closeable {
 
         if (success) {
             modified = true;
-            tempFile.renameTo(cloneFile);
+            replaceFile(tempFile, cloneFile);
         }
         else tempFile.delete();
         return success;
